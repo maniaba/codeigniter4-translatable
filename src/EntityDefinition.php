@@ -81,7 +81,9 @@ final readonly class EntityDefinition
 
     public function assertModel(Model $model): void
     {
-        if ($model->db !== $this->db || $model->table !== $this->table || $model->primaryKey !== $this->primaryKey) {
+        if ($model->db !== $this->db || $model->table !== $this->table || $model->primaryKey !== $this->primaryKey
+            || ($model->useSoftDeletes ? $model->deletedField : null) !== $this->deletedField
+        ) {
             throw InvalidDefinition::because('ambiguousConnection', [$model::class]);
         }
     }

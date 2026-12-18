@@ -6,6 +6,7 @@ namespace Maniaba\Translatable\Tests\Integration;
 
 use CodeIgniter\Config\Factories;
 use CodeIgniter\Database\Query;
+use CodeIgniter\Database\Exceptions\DatabaseException;
 use CodeIgniter\Events\Events;
 use CodeIgniter\Test\CIUnitTestCase;
 use Config\Database;
@@ -15,6 +16,7 @@ use Maniaba\Translatable\Exceptions\InvalidTranslation;
 use Maniaba\Translatable\Exceptions\IncompleteProjection;
 use Maniaba\Translatable\Exceptions\SourceNotFound;
 use Maniaba\Translatable\Exceptions\SourceRevisionConflict;
+use Maniaba\Translatable\Exceptions\StorageFailure;
 use Maniaba\Translatable\Exceptions\UnboundEntity;
 use Maniaba\Translatable\Tests\Support\Article;
 use Maniaba\Translatable\Tests\Support\ArticleModel;
@@ -113,6 +115,90 @@ final class ManualTranslationTest extends CIUnitTestCase
             self::assertTrue($db->transRollback());
         }
         self::assertSame([], $this->service->listTranslations($reference));
+    }
+
+    public function testConcurrentUpsertsKeepOneCompleteSubmission(): void
+    {
+        $id = $this->sourceRecords();
+        $reference = $this->service->reference(new PortalModel(), $id);
+        $children = [];
+
+        try {
+            foreach (['eins', 'zwei'] as $value) {
+                $process = proc_open(
+                    [PHP_BINARY, __DIR__ . '/../Support/ConcurrentWrite.php', self::$database->localization['DBPrefix'], (string) $id, $value],
+                    [['pipe', 'r'], ['pipe', 'w'], ['pipe', 'w']],
+                    $pipes,
+                );
+                self::assertIsResource($process);
+                $children[] = [$process, $pipes];
+                stream_set_timeout($pipes[1], 5);
+                self::assertSame("ready\n", fgets($pipes[1]), stream_get_meta_data($pipes[1])['timed_out'] ? 'Worker timed out.' : '');
+            }
+
+            foreach ($children as [, $pipes]) {
+                fwrite($pipes[0], "start\n");
+            }
+
+            foreach ($children as [$process, $pipes]) {
+                stream_set_timeout($pipes[2], 10);
+                $message = stream_get_contents($pipes[2]);
+                self::assertFalse(stream_get_meta_data($pipes[2])['timed_out'], 'Concurrent write timed out.');
+                self::assertSame(0, proc_close($process), $message);
+            }
+        } finally {
+            foreach ($children as [$process, $pipes]) {
+                if (is_resource($process)) {
+                    proc_terminate($process);
+                    proc_close($process);
+                }
+                foreach ($pipes as $pipe) {
+                    if (is_resource($pipe)) {
+                        fclose($pipe);
+                    }
+                }
+            }
+        }
+
+        $saved = $this->service->listTranslations($reference, 'de');
+        self::assertCount(2, $saved);
+        self::assertContains($saved[0]->translated_value, ['eins', 'zwei']);
+        self::assertSame($saved[0]->translated_value, $saved[1]->translated_value);
+    }
+
+    public function testRepositoryRollsBackIfTheWriteCannotFinish(): void
+    {
+        $id = $this->sourceRecords();
+        $reference = $this->service->reference(new PortalModel(), $id);
+        $listener = function (Query $query): void {
+            $sql = $query->getQuery();
+            if (str_contains($sql, 'ON DUPLICATE KEY UPDATE') && str_contains($sql, $this->translations->table)) {
+                throw new DatabaseException('Simulated failure after database write.');
+            }
+        };
+        Events::on('DBQuery', $listener);
+
+        try {
+            $this->service->putMany($reference, 'de', ['title' => 'Titel', 'body' => 'Text']);
+            self::fail('The failed write returned successfully.');
+        } catch (StorageFailure) {
+            self::assertSame(0, Database::connect('localization')->transDepth);
+            self::assertSame([], $this->service->listTranslations($reference));
+        } finally {
+            Events::removeListener('DBQuery', $listener);
+        }
+    }
+
+    public function testRegisteredModelAliasUsesTheCanonicalSource(): void
+    {
+        $this->translations->entities[ArticleModel::class] = ['aliasOf' => PortalModel::class];
+        $id = $this->sourceRecords();
+        $model = new ArticleModel();
+        $reference = $this->service->reference(new PortalModel(), $id);
+        $this->service->put($reference, 'de', 'title', 'Titel');
+
+        self::assertEquals($reference, $model->find($id)->translationReference());
+        self::assertSame('Titel', $model->find($id)->translated('title', 'de'));
     }
 
     public function testStaleWritePreservesManualTranslation(): void

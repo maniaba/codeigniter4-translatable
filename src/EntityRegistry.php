@@ -53,19 +53,29 @@ final class EntityRegistry
     {
         $definitions = [];
         $identities = [];
+        $aliases = [];
 
         foreach ($this->config->entities as $key => $binding) {
             $class = is_int($key) ? ($binding['model'] ?? '') : $key;
             if (! is_array($binding) || ! is_string($class) || ! is_subclass_of($class, Model::class)
-                || isset($definitions[$class])
+                || isset($definitions[$class]) || isset($aliases[$class])
                 || array_diff(array_keys($binding), [
                     'model', 'key', 'fields', 'sourceLocale', 'sourceLocaleField', 'sourceConnection',
-                    'primaryKeyType', 'sourceFactory', 'sourceScope',
+                    'primaryKeyType', 'sourceFactory', 'sourceScope', 'aliasOf',
                 ]) !== []
                 || (isset($binding['sourceFactory']) && (! isset($binding['sourceConnection']) || ! is_callable($binding['sourceFactory'])))
                 || (isset($binding['sourceScope']) && ! is_callable($binding['sourceScope']))
             ) {
                 throw InvalidDefinition::because('invalidDefinition', [is_string($class) ? $class : '']);
+            }
+
+            if (isset($binding['aliasOf'])) {
+                if (! is_string($binding['aliasOf']) || array_diff(array_keys($binding), ['aliasOf', 'model']) !== []) {
+                    throw InvalidDefinition::because('invalidDefinition', [$class]);
+                }
+                $aliases[$class] = $binding['aliasOf'];
+
+                continue;
             }
 
             foreach (['key', 'sourceConnection', 'sourceLocale', 'sourceLocaleField', 'primaryKeyType'] as $option) {
@@ -86,6 +96,14 @@ final class EntityRegistry
             }
             $identities[$definition->connection][$definition->key] = true;
             $definitions[$class] = $definition;
+        }
+
+        foreach ($aliases as $class => $canonical) {
+            if (! isset($definitions[$canonical]) || isset($aliases[$canonical])) {
+                throw InvalidDefinition::because('invalidDefinition', [$class]);
+            }
+
+            $definitions[$class] = $definitions[$canonical];
         }
 
         return $definitions;
