@@ -13,6 +13,7 @@ use CodeIgniter\I18n\Time;
 use CodeIgniter\Test\CIUnitTestCase;
 use Config\Database;
 use Config\Services as AppServices;
+use Error;
 use Maniaba\Translatable\Config\Translatable;
 use Maniaba\Translatable\EntityReference;
 use Maniaba\Translatable\Exceptions\IncompleteProjection;
@@ -152,6 +153,23 @@ final class ManualTranslationTest extends CIUnitTestCase
         }
 
         $this->assertSame($stored->id, $this->service->find($reference, 'de', 'title')->id);
+    }
+
+    public function testModelReadPropagatesApplicationErrors(): void
+    {
+        $reference = $this->service->reference(new PortalModel(), $this->sourceRecords());
+        $error     = new Error('Application query listener failed.');
+        $listener  = static fn () => throw $error;
+        Events::on('DBQuery', $listener);
+
+        try {
+            $this->service->find($reference, 'de', 'title');
+            $this->fail('The read must propagate the application error.');
+        } catch (Error $caught) {
+            $this->assertSame($error, $caught);
+        } finally {
+            Events::removeListener('DBQuery', $listener);
+        }
     }
 
     public function testTranslationDatesAreReadAsUtcAndPreserveMicrosecondsOnUpsert(): void

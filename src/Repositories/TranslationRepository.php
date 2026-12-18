@@ -6,8 +6,10 @@ namespace Maniaba\Translatable\Repositories;
 
 use CodeIgniter\Database\BaseConnection;
 use CodeIgniter\Database\Exceptions\DatabaseException;
+use CodeIgniter\Database\Query;
 use CodeIgniter\Database\RawSql;
 use CodeIgniter\I18n\Time;
+use Error;
 use InvalidArgumentException;
 use Maniaba\Translatable\Contracts\TranslationRepositoryInterface;
 use Maniaba\Translatable\Entities\Translation;
@@ -29,27 +31,45 @@ final readonly class TranslationRepository implements TranslationRepositoryInter
             return [];
         }
 
-        return $this->model->where(['db_connection' => $dbConnection, 'entity_type' => $entityType, 'locale' => $locale])
-            ->whereIn('entity_id', $entityIds)
-            ->whereIn('field_name', $fields)
-            ->selectTranslations();
+        $previousQuery = $this->model->db->getLastQuery();
+
+        try {
+            return $this->model->where(['db_connection' => $dbConnection, 'entity_type' => $entityType, 'locale' => $locale])
+                ->whereIn('entity_id', $entityIds)
+                ->whereIn('field_name', $fields)
+                ->findAll();
+        } catch (DatabaseException|Error $e) {
+            throw $this->storageFailure($e, $previousQuery);
+        }
     }
 
     public function find(EntityReference $reference, string $locale, string $field): ?Translation
     {
-        return $this->model->whereEntityReference($reference)
-            ->where(['locale' => $locale, 'field_name' => $field])
-            ->selectTranslations(1)[0] ?? null;
+        $previousQuery = $this->model->db->getLastQuery();
+
+        try {
+            return $this->model->whereEntityReference($reference)
+                ->where(['locale' => $locale, 'field_name' => $field])
+                ->first();
+        } catch (DatabaseException|Error $e) {
+            throw $this->storageFailure($e, $previousQuery);
+        }
     }
 
     public function listTranslations(EntityReference $reference, ?string $locale = null): array
     {
-        $model = $this->model->whereEntityReference($reference);
-        if ($locale !== null) {
-            $model->where('locale', $locale);
-        }
+        $previousQuery = $this->model->db->getLastQuery();
 
-        return $model->orderBy('locale')->orderBy('field_name')->selectTranslations();
+        try {
+            $model = $this->model->whereEntityReference($reference);
+            if ($locale !== null) {
+                $model->where('locale', $locale);
+            }
+
+            return $model->orderBy('locale')->orderBy('field_name')->findAll();
+        } catch (DatabaseException|Error $e) {
+            throw $this->storageFailure($e, $previousQuery);
+        }
     }
 
     public function upsertMany(array $translations): array
@@ -74,6 +94,8 @@ final readonly class TranslationRepository implements TranslationRepositoryInter
         $sorted = $rows;
         ksort($sorted, SORT_STRING);
 
+        $previousQuery = $db->getLastQuery();
+
         try {
             if (! $db->transStatus() || ($owner && ! $db->transBegin())) {
                 throw StorageFailure::because('storageFailure');
@@ -89,10 +111,13 @@ final readonly class TranslationRepository implements TranslationRepositoryInter
                 throw StorageFailure::because('storageFailure');
             }
 
+            $previousQuery = $db->getLastQuery();
+
+            /** @var list<Translation> $saved */
             $saved = $this->model->whereEntityReference($reference)
                 ->whereIn('locale', array_unique(array_column($rows, 'locale')))
                 ->whereIn('field_name', array_unique(array_column($rows, 'field_name')))
-                ->selectTranslations();
+                ->findAll();
             $byKey = [];
 
             foreach ($saved as $translation) {
@@ -107,10 +132,8 @@ final readonly class TranslationRepository implements TranslationRepositoryInter
             }
 
             return array_values(array_replace($rows, $byKey));
-        } catch (DatabaseException $e) {
-            $this->model->builder()->resetQuery();
-
-            throw StorageFailure::because('storageFailure', previous: $e);
+        } catch (DatabaseException|Error $e) {
+            throw $this->storageFailure($e, $previousQuery);
         } finally {
             if ($owner && $db->transDepth > 0) {
                 $db->transRollback();
@@ -214,5 +237,18 @@ final readonly class TranslationRepository implements TranslationRepositoryInter
 
             throw StorageFailure::because('storageFailure', previous: $e);
         }
+    }
+
+    private function storageFailure(DatabaseException|Error $e, ?Query $previousQuery): StorageFailure
+    {
+        $db = $this->model->db;
+        $this->model->builder()->resetQuery();
+
+        // CI4 model reads can raise an Error when a database query returns false.
+        if ($e instanceof Error && ($db->resultID !== false || $db->getLastQuery() === $previousQuery)) {
+            throw $e;
+        }
+
+        return StorageFailure::because('storageFailure', previous: $e);
     }
 }
