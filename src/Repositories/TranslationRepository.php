@@ -7,11 +7,13 @@ namespace Maniaba\Translatable\Repositories;
 use CodeIgniter\Database\BaseBuilder;
 use CodeIgniter\Database\BaseConnection;
 use CodeIgniter\Database\Exceptions\DatabaseException;
+use CodeIgniter\Database\RawSql;
 use CodeIgniter\I18n\Time;
 use InvalidArgumentException;
 use Maniaba\Translatable\Config\Translatable;
 use Maniaba\Translatable\Contracts\TranslationRepositoryInterface;
 use Maniaba\Translatable\Entities\Translation;
+use Maniaba\Translatable\EntityDefinition;
 use Maniaba\Translatable\EntityReference;
 use Maniaba\Translatable\Exceptions\StorageFailure;
 use Maniaba\Translatable\Models\TranslationModel;
@@ -125,6 +127,49 @@ final class TranslationRepository implements TranslationRepositoryInterface
         return $this->connection() === $db;
     }
 
+    /**
+     * @internal The service checks that the source and storage share this connection.
+     */
+    public function matchingTranslation(EntityDefinition $source, string $locale, string $field, string $value, ?string $likeSide): RawSql
+    {
+        $db         = $this->connection();
+        $outerTable = $db->protectIdentifiers($source->table, true, false);
+        $outerId    = $db->escapeIdentifier($outerTable) . '.' . $db->escapeIdentifier($source->primaryKey);
+        $alias      = strcasecmp($outerTable, 'translation_match') === 0 ? 'translation_match_row' : 'translation_match';
+        $innerId    = $db->escapeIdentifier($alias) . '.' . $db->escapeIdentifier('entity_id');
+
+        // Use the same character comparison as the stored identifier. The length check
+        // keeps padding in a textual primary key from matching a different identity.
+        $sourceId = "CAST({$outerId} AS CHAR CHARACTER SET utf8mb4)";
+        $aliases  = $db->aliasedTables;
+
+        try {
+            $subquery = $this->translationModel()->builder($this->config->table . ' ' . $alias)
+                ->select('1', false)
+                ->where([
+                    'db_connection' => $source->connection,
+                    'entity_type'   => $source->key,
+                    'locale'        => $locale,
+                    'field_name'    => $field,
+                ], null, true)
+                ->where(new RawSql("{$innerId} = {$sourceId} COLLATE utf8mb4_bin"))
+                ->where(new RawSql("OCTET_LENGTH({$innerId}) = OCTET_LENGTH({$sourceId})"));
+
+            if ($likeSide === null) {
+                $subquery->where('translated_value', $value, true);
+            } else {
+                // Builder adds the wildcards for the selected side and quotes the bind.
+                $escape = $db->likeEscapeChar;
+                $match  = strtr($value, [$escape => $escape . $escape, '%' => $escape . '%', '_' => $escape . '_']);
+                $subquery->like('translated_value', $match, $likeSide, true);
+            }
+
+            return new RawSql('EXISTS (' . $subquery->getCompiledSelect(false) . ')');
+        } finally {
+            $db->setAliasedTables($aliases);
+        }
+    }
+
     public function delete(EntityReference $reference, ?string $locale = null, ?string $field = null): int
     {
         if ($field !== null && $locale === null) {
@@ -194,13 +239,17 @@ final class TranslationRepository implements TranslationRepositoryInterface
      */
     private function connection(): BaseConnection
     {
-        $this->model ??= new TranslationModel($this->config);
-        $db = $this->model->db;
+        $db = $this->translationModel()->db;
 
         if ($db->DBDriver !== 'MySQLi') {
             throw StorageFailure::because('storageDriver');
         }
 
         return $db;
+    }
+
+    private function translationModel(): TranslationModel
+    {
+        return $this->model ??= new TranslationModel($this->config);
     }
 }

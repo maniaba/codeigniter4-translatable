@@ -69,6 +69,20 @@ trait UseTranslatableModelTrait
         return $service->deleteLocale($service->reference($this, $id), $locale);
     }
 
+    public function whereTranslation(string $locale, string $field, string $value): static
+    {
+        $this->builder()->where(service('translatable')->translationExists($this, $locale, $field, $value));
+
+        return $this;
+    }
+
+    public function likeTranslation(string $locale, string $field, string $match, string $side = 'both'): static
+    {
+        $this->builder()->where(service('translatable')->translationExists($this, $locale, $field, $match, $side));
+
+        return $this;
+    }
+
     /**
      * @param array<string, array{values: array<string, string>, hashes: array<string, string>}> $translations
      * @param Closure(): (bool|int|string)                                                       $write

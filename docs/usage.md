@@ -68,6 +68,23 @@ Pass raw rows with the canonical primary-key column, each requested text field a
 
 A separate write leaves previously loaded datasets as snapshots. Use `invalidate()` to clear cached translations, `refresh()` to reread stored rows, or refetch the source to refresh both the originals and their fingerprints. Application batch and Builder operations use the explicit service for translation writes and cleanup.
 
+### Filter records by stored translations
+
+Use the model trait's `whereTranslation($locale, $field, $value)` for equality and `likeTranslation($locale, $field, $text, $side)` for a text match. Both add a correlated `EXISTS` condition to the native Query Builder, so other conditions, ordering, and pagination apply to the filtered originals.
+
+```php
+$articles = model(ArticleModel::class)
+    ->where('published', 1)
+    ->whereTranslation('de', 'title', 'Anleitung')
+    ->likeTranslation('de', 'body', 'Installation')
+    ->orderBy('id', 'DESC')
+    ->paginate(20);
+```
+
+Each filter uses the exact requested locale, a field declared on the model, and the full source identity. Matching follows the translation column's SQL collation. The default LIKE side is `both`. Use `after` for a prefix, `before` for a suffix, or `none` to search the entire value. The search text treats `%` and `_` as literal characters.
+
+Filters include stored translations from previous source revisions. Fallback and stale display policies apply when you localize the returned records. Use the model's registered source table as the outer `FROM` and the same MySQLi connection for the source model and translation storage.
+
 ### Models with a custom initialize
 
 When a model already defines `initialize()`, alias the trait's initializer and call it after setting up the model's callbacks. The aliased method calls `parent::initialize()` and registers the translation callback once.

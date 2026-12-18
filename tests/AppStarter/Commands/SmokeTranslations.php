@@ -39,8 +39,14 @@ final class SmokeTranslations extends BaseCommand
         $id           = $source->withTranslations('de', ['title' => 'Übersetzt'])->insert(['title' => 'Original']);
         $translations = service('translatable');
         $reference    = $translations->reference($source, $id);
-        $data         = $translations->dataset($source, [$source->find($id)])->localized();
-        $fallback     = $translations->dataset($source, [$source->find($id)])->localized('en');
+        $exact        = $source->whereTranslation('de', 'title', 'Übersetzt')->find($id);
+        $partial      = $source->likeTranslation('de', 'title', 'Übers', 'after')->find($id);
+        if ($exact === null || $partial === null) {
+            throw new RuntimeException('Filtering through the model translation trait failed.');
+        }
+
+        $data     = $translations->dataset($source, [$exact])->localized();
+        $fallback = $translations->dataset($source, [$source->find($id)])->localized('en');
         if ($data[0]['title'] !== 'Übersetzt' || $fallback[0]['title'] !== 'Übersetzt'
                                               || $reference->dbConnection !== config(Database::class)->defaultGroup
                                               || $reference->modelClass !== SmokeSource::class

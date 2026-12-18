@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Maniaba\Translatable;
 
 use Closure;
+use CodeIgniter\Database\RawSql;
 use CodeIgniter\Entity\Entity;
 use CodeIgniter\Model;
 use Maniaba\Translatable\Config\Translatable;
@@ -115,6 +116,29 @@ final readonly class TranslationService
     public function reference(Model $model, int|string $id): EntityReference
     {
         return $this->registry->forModel($model)->reference($id);
+    }
+
+    /**
+     * @internal Build a predicate for the model trait using the SQL repository.
+     */
+    public function translationExists(Model $model, string $locale, string $field, string $value, ?string $likeSide = null): RawSql
+    {
+        $definition = $this->registry->forModel($model);
+        $definition->assertField($field);
+        $locale = $this->locales->target($locale);
+
+        if ($likeSide !== null) {
+            $likeSide = strtolower($likeSide);
+            if (! in_array($likeSide, ['both', 'before', 'after', 'none'], true)) {
+                throw InvalidTranslation::because('invalidLikeSide', [$likeSide]);
+            }
+        }
+
+        if (! $this->repository instanceof TranslationRepository || ! $this->repository->usesConnection($model->db)) {
+            throw InvalidTranslation::because('translationFilterConnection');
+        }
+
+        return $this->repository->matchingTranslation($definition, $locale, $field, $value, $likeSide);
     }
 
     public static function sourceHash(string $sourceLocale, ?string $sourceValue): string

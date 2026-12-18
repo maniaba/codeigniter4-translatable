@@ -27,6 +27,7 @@ use Maniaba\Translatable\Tests\Support\ErpModel;
 use Maniaba\Translatable\Tests\Support\InjectedPortalModel;
 use Maniaba\Translatable\Tests\Support\PortalModel;
 use Maniaba\Translatable\Tests\Support\ScopedPortalModel;
+use Maniaba\Translatable\Tests\Support\SearchKeyModel;
 use Maniaba\Translatable\Tests\Support\StringKeyModel;
 use Maniaba\Translatable\Tests\Support\TestDatabase;
 use Maniaba\Translatable\TranslationService;
@@ -564,10 +565,7 @@ final class ManualTranslationTest extends CIUnitTestCase
 
     public function testModelWritesJoinAnExistingTransactionOnSharedStorage(): void
     {
-        $this->translations->DBGroup = 'tests';
-        $this->translations->table   = 'shared_translations';
-        $migration                   = Services::migrations(null, null, false);
-        $this->assertTrue($migration->setNamespace('Maniaba\\Translatable')->latest('tests'));
+        $this->useSharedStorage();
 
         $model     = new ArticleModel();
         $id        = $this->sourceRecords();
@@ -588,6 +586,86 @@ final class ManualTranslationTest extends CIUnitTestCase
 
         $this->assertSame([], $this->service->listTranslations($reference));
         $this->assertSame('PORTAL', $model->find($id)->title);
+    }
+
+    public function testWhereTranslationFiltersPrefixedModelsByStoredValueAndSource(): void
+    {
+        $this->useSharedStorage();
+        $id            = $this->sourceRecords();
+        $otherId       = $this->sourceRecords();
+        $otherLocaleId = $this->sourceRecords();
+        $model         = new ArticleModel();
+        $value         = "Titel ':language:' \\ 100%";
+
+        $this->service->put($this->service->reference($model, $id), 'de-CH', 'title', $value);
+        $this->service->put($this->service->reference($model, $otherLocaleId), 'en', 'title', $value);
+        $this->service->put($this->service->reference(new ErpModel(), $otherId), 'de-CH', 'title', $value);
+        $model->update($id, ['title' => 'Izmijenjeni original']);
+
+        $query = $model->where('language', 'bs')->whereTranslation('DE_ch', 'title', $value);
+        $this->assertSame($model, $query);
+        $this->assertStringContainsString('EXISTS (SELECT 1', (clone $query->builder())->getCompiledSelect(false));
+
+        $articles = $query->findAll();
+        $this->assertSame([$id], array_map(static fn (Article $article): int => (int) $article->article_id, $articles));
+        $this->assertSame('IZMIJENJENI ORIGINAL', $articles[0]->translated('title', 'de-CH'));
+    }
+
+    public function testLikeTranslationEscapesWildcardsAndPreservesJoinAliasesAndPagination(): void
+    {
+        $this->useSharedStorage();
+        $id      = $this->sourceRecords();
+        $otherId = $this->sourceRecords();
+        $model   = new ArticleModel();
+        $this->service->put($this->service->reference($model, $id), 'de', 'title', '100%_! Beispiel');
+        $this->service->put($this->service->reference($model, $otherId), 'de', 'title', '100ab! Beispiel');
+
+        $articles = $model->select('articles.*')
+            ->join('articles lookup_article', 'lookup_article.article_id = articles.article_id')
+            ->likeTranslation('de', 'title', '100%_!', 'after')
+            ->where('lookup_article.language', 'bs')
+            ->paginate(1, 'translated', 1);
+
+        $this->assertCount(1, $articles);
+        $this->assertSame($id, (int) $articles[0]->article_id);
+        $this->assertSame(1, $model->pager->getTotal('translated'));
+    }
+
+    public function testTranslationFiltersKeepTextualPrimaryKeysDistinct(): void
+    {
+        $this->useSharedStorage();
+        $forge = Database::forge('tests');
+        $forge->addField([
+            'external_id' => ['type' => 'VARCHAR(128) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_bin'],
+            'title'       => ['type' => 'TEXT'],
+        ]);
+        $forge->addPrimaryKey('external_id');
+        $this->assertTrue($forge->createTable('search_articles'));
+
+        $model = new SearchKeyModel();
+
+        foreach (['42', '00042', '42 ', 'Ž', 'ž'] as $id) {
+            Database::connect('tests')->table('search_articles')->insert(['external_id' => $id, 'title' => 'Izvor']);
+        }
+        $this->service->put($this->service->reference($model, '42'), 'de', 'title', 'Numerisch');
+        $this->service->put($this->service->reference($model, 'Ž'), 'de', 'title', 'Buchstabe');
+
+        $this->assertSame(['42'], array_column($model->whereTranslation('de', 'title', 'Numerisch')->findAll(), 'external_id'));
+        $this->assertSame(['Ž'], array_column($model->whereTranslation('de', 'title', 'Buchstabe')->findAll(), 'external_id'));
+    }
+
+    public function testTranslationFilterRejectsSeparateStorageConnection(): void
+    {
+        $this->expectException(InvalidTranslation::class);
+        (new ArticleModel())->whereTranslation('de', 'title', 'Titel');
+    }
+
+    private function useSharedStorage(): void
+    {
+        $this->translations->DBGroup = 'tests';
+        $this->translations->table   = 'shared_translations';
+        $migration                   = Services::migrations(null, null, false);
+        $this->assertTrue($migration->setNamespace('Maniaba\\Translatable')->latest('tests'));
     }
 
     public function testDeferredFallbackStalenessAndRefresh(): void

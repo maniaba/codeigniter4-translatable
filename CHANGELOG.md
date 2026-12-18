@@ -9,3 +9,4 @@
 - Register the translation callback automatically when the model trait is used.
 - Add one-shot model writes with translations for multiple locales.
 - Add model methods to delete one translated field or one locale for a source record.
+- Add model equality and LIKE filters for stored translations using correlated EXISTS queries.
