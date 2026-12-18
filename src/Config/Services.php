@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Maniaba\Translatable\Config;
 
 use CodeIgniter\Config\BaseService;
+use Maniaba\Translatable\Models\TranslationModel;
 use Maniaba\Translatable\Repositories\TranslationRepository;
 use Maniaba\Translatable\TranslationService;
 
@@ -18,6 +19,6 @@ class Services extends BaseService
 
         $config = Translatable::resolve();
 
-        return new TranslationService(new TranslationRepository($config), $config);
+        return new TranslationService(new TranslationRepository(new TranslationModel($config)), $config);
     }
 }

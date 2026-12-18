@@ -11,7 +11,6 @@ final class TestDatabase extends Database
     public array $portal;
     public array $erp;
     public array $localization;
-    public array $catalogStorage;
 
     public function __construct(string $prefix)
     {
@@ -33,8 +32,7 @@ final class TestDatabase extends Database
             ]);
         }
 
-        $this->defaultGroup   = 'portal';
-        $this->tests          = $this->portal;
-        $this->catalogStorage = array_replace($this->localization, ['DBPrefix' => $prefix . 'catalog_']);
+        $this->defaultGroup = 'portal';
+        $this->tests        = $this->portal;
     }
 }

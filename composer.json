@@ -14,7 +14,7 @@
         "rector/rector": "^2.4"
     },
     "suggest": {
-        "ext-mysqli": "Required by the default MySQL/InnoDB repository."
+        "ext-mysqli": "Required by the bundled MySQL/InnoDB migration and translation filters."
     },
     "autoload": {
         "psr-4": {

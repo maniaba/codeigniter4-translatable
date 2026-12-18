@@ -135,7 +135,7 @@ final readonly class TranslationService
         }
 
         if (! $this->repository instanceof TranslationRepository) {
-            throw InvalidTranslation::because('translationFilterConnection');
+            throw InvalidTranslation::because('translationFilterRepository');
         }
 
         return $this->repository->matchingTranslation($model->db, $definition, $locale, $field, $value, $likeSide);

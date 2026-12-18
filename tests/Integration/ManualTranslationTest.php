@@ -23,6 +23,8 @@ use Maniaba\Translatable\Exceptions\SourceNotFound;
 use Maniaba\Translatable\Exceptions\SourceRevisionConflict;
 use Maniaba\Translatable\Exceptions\StorageFailure;
 use Maniaba\Translatable\Exceptions\UnboundEntity;
+use Maniaba\Translatable\Models\TranslationModel;
+use Maniaba\Translatable\Repositories\TranslationRepository;
 use Maniaba\Translatable\Tests\Support\Article;
 use Maniaba\Translatable\Tests\Support\ArticleModel;
 use Maniaba\Translatable\Tests\Support\ErpModel;
@@ -133,18 +135,19 @@ final class ManualTranslationTest extends CIUnitTestCase
         $reference = $this->service->reference(new PortalModel(), $this->sourceRecords());
         $stored    = $this->service->put($reference, 'de', 'title', 'Titel');
         $db        = Database::connect('localization');
-        $table     = $this->translations->table;
+
+        $missing        = clone $this->translations;
+        $missing->table = 'unmigrated_translations';
+        $service        = new TranslationService(new TranslationRepository(new TranslationModel($missing)), $missing);
         $this->assertTrue($db->transBegin());
 
         try {
-            $this->translations->table = 'unmigrated_translations';
-            $this->service->find($reference, 'de', 'title');
+            $service->find($reference, 'de', 'title');
             $this->fail('A failed query must report a storage failure.');
         } catch (StorageFailure) {
             $this->assertFalse($db->transStatus());
             $this->assertSame(1, $db->transDepth);
         } finally {
-            $this->translations->table = $table;
             $this->assertTrue($db->transRollback());
             $db->resetTransStatus();
         }
@@ -708,51 +711,26 @@ final class ManualTranslationTest extends CIUnitTestCase
         $this->assertSame(['Ž'], array_column($model->whereTranslation('de', 'title', 'Buchstabe')->findAll(), 'external_id'));
     }
 
-    public function testTranslationFiltersUseTheStorageDatabaseAndPrefixAcrossGroups(): void
+    public function testTranslationFiltersRejectDifferentGroupsBeforeQuerying(): void
     {
-        $this->translations->DBGroup = 'catalogStorage';
-        $this->translations->table   = 'catalog_translations';
-        $migration                   = AppServices::migrations(null, null, false);
-        $this->assertTrue($migration->setNamespace('Maniaba\\Translatable')->latest('catalogStorage'));
-
-        $model     = new ArticleModel();
-        $id        = $this->sourceRecords();
-        $otherId   = $this->sourceRecords();
-        $reference = $this->service->reference($model, $id);
-        $erp       = $this->service->reference(new ErpModel(), $otherId);
-        $this->service->putMany($reference, 'de', ['title' => "Ordner ':language:' \\", 'body' => '100%_! Anleitung']);
-        $this->service->putMany($erp, 'de', ['title' => "Ordner ':language:' \\", 'body' => '100%_! Anleitung']);
-
-        $source  = Database::connect('tests');
-        $storage = Database::connect('catalogStorage');
-        $this->assertNotSame($source, $storage);
-        $this->assertNotSame($source->getDatabase(), $storage->getDatabase());
-        $this->assertNotSame($source->getPrefix(), $storage->getPrefix());
-        $prefix = $source->getPrefix();
-
-        $checks   = 0;
-        $listener = static function (Query $query) use (&$checks): void {
-            if (str_contains($query->getQuery(), '@@GLOBAL.server_uuid')) {
-                $checks++;
-            }
+        $model    = new ArticleModel();
+        $queries  = 0;
+        $listener = static function () use (&$queries): void {
+            $queries++;
         };
         Events::on('DBQuery', $listener);
 
         try {
-            $model->select('articles.*')
-                ->join('articles catalog_join', 'catalog_join.article_id = articles.article_id')
-                ->whereTranslation('de', 'title', "Ordner ':language:' \\")
-                ->likeTranslation('de', 'body', '100%_!', 'after')
-                ->where('catalog_join.language', 'bs');
-            $compiled = (clone $model->builder())->getCompiledSelect(false);
-            $this->assertStringContainsString(
-                '`' . $storage->getDatabase() . '`.`' . $storage->getPrefix() . 'catalog_translations`',
-                $compiled,
-            );
-            $this->assertSame($prefix, $source->getPrefix());
-            $articles = $model->findAll();
-            $this->assertSame([$id], array_map(static fn (Article $article): int => (int) $article->article_id, $articles));
-            $this->assertSame(2, $checks);
+            foreach (['whereTranslation', 'likeTranslation'] as $filter) {
+                try {
+                    $model->{$filter}('de', 'title', 'Titel');
+                    $this->fail('Translation filters must reject a different database group.');
+                } catch (InvalidTranslation $e) {
+                    $this->assertSame(lang('Translatable.translationFilterConnection'), $e->getMessage());
+                }
+            }
+
+            $this->assertSame(0, $queries);
         } finally {
             Events::removeListener('DBQuery', $listener);
         }
@@ -764,6 +742,8 @@ final class ManualTranslationTest extends CIUnitTestCase
         $this->translations->table   = 'shared_translations';
         $migration                   = AppServices::migrations(null, null, false);
         $this->assertTrue($migration->setNamespace('Maniaba\\Translatable')->latest('tests'));
+        Services::resetSingle('translatable');
+        $this->service = Services::translatable();
     }
 
     public function testDeferredFallbackStalenessAndRefresh(): void

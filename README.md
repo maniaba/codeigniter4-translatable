@@ -4,7 +4,7 @@ Store translations of CodeIgniter model content in one InnoDB table. The source 
 
 ## Set up
 
-The minimum versions are PHP 8.3 and CodeIgniter 4.7.7. Choose the storage connection group and table name before running the migration. Use a MySQLi storage connection with `utf8mb4`.
+The minimum versions are PHP 8.3 and CodeIgniter 4.7.7. Choose the storage connection group and table name before running the migration. The bundled migration requires a MySQLi storage connection with `utf8mb4`.
 
 In `app/Config/Translatable.php`:
 
@@ -74,7 +74,7 @@ $data = array_map(static fn ($article) => $article->toLocalizedArray('de'), $art
 
 The find and original property access execute zero translation queries. The first German lookup fetches German translations for the selected identities in chunks of 500 by default. Later lookups share the stored results, including misses. Fallback locales load on demand. A new find creates a new snapshot.
 
-When the source and storage are on the same MySQL server, use `whereTranslation('de', 'title', 'Anleitung')` or `likeTranslation('de', 'title', 'Anleitung')` to filter a model query before retrieving its results. The filter supports separate CI4 database groups and prefixes. [Filtering by stored translations](docs/usage.md#filter-records-by-stored-translations)
+When the source and translations share a MySQLi `DBGroup`, use `whereTranslation('de', 'title', 'Anleitung')` or `likeTranslation('de', 'title', 'Anleitung')` to filter a model query before retrieving its results. [Filtering by stored translations](docs/usage.md#filter-records-by-stored-translations)
 
 For arrays and objects, Builder results, or finds with callbacks disabled, pass the selected rows and their registered model explicitly.
 
