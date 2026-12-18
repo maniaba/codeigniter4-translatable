@@ -3,7 +3,9 @@
 ## Manual edits and imports
 
 ```php
-$service = service('translatable');
+use Maniaba\Translatable\Config\Services;
+
+$service = Services::translatable();
 $model = model(\App\Models\ArticleModel::class);
 $reference = $service->reference($model, 42);
 

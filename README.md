@@ -1,6 +1,6 @@
 # CodeIgniter 4 Translatable
 
-Store translations of CodeIgniter model content in one InnoDB table. The source records stay in their own databases. The application supplies translated text through the `translatable` service.
+Store translations of CodeIgniter model content in one InnoDB table. The source records stay in their own databases. The application supplies translated text through `Services::translatable()`.
 
 ## Set up
 
@@ -25,7 +25,9 @@ php spark migrate -g localization -n 'Maniaba\Translatable'
 ## Write and inspect translations
 
 ```php
-$translations = service('translatable');
+use Maniaba\Translatable\Config\Services;
+
+$translations = Services::translatable();
 $article = $translations->reference(model(\App\Models\ArticleModel::class), 42);
 $stored = $translations->put($article, 'de', 'title', 'Ein neuer Artikel');
 
@@ -79,7 +81,7 @@ For arrays and objects, Builder results, or finds with callbacks disabled, pass 
 ```php
 $model = model(\App\Models\ArticleModel::class);
 $rows = $model->asArray()->findAll(100);
-$dataset = service('translatable')->dataset($model, $rows);
+$dataset = \Maniaba\Translatable\Config\Services::translatable()->dataset($model, $rows);
 $data = $dataset->localized('de');
 ```
 

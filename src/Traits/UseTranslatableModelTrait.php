@@ -7,6 +7,7 @@ namespace Maniaba\Translatable\Traits;
 use Closure;
 use CodeIgniter\Database\Query;
 use CodeIgniter\Entity\Entity;
+use Maniaba\Translatable\Config\Services;
 use Maniaba\Translatable\Exceptions\InvalidTranslation;
 use Maniaba\Translatable\TranslatedModelWrite;
 
@@ -57,28 +58,28 @@ trait UseTranslatableModelTrait
 
     public function deleteTranslation(int|string $id, string $locale, string $field): bool
     {
-        $service = service('translatable');
+        $service = Services::translatable();
 
         return $service->delete($service->reference($this, $id), $locale, $field);
     }
 
     public function deleteTranslations(int|string $id, string $locale): int
     {
-        $service = service('translatable');
+        $service = Services::translatable();
 
         return $service->deleteLocale($service->reference($this, $id), $locale);
     }
 
     public function whereTranslation(string $locale, string $field, string $value): static
     {
-        $this->where(service('translatable')->translationExists($this, $locale, $field, $value));
+        $this->where(Services::translatable()->translationExists($this, $locale, $field, $value));
 
         return $this;
     }
 
     public function likeTranslation(string $locale, string $field, string $match, string $side = 'both'): static
     {
-        $this->where(service('translatable')->translationExists($this, $locale, $field, $match, $side));
+        $this->where(Services::translatable()->translationExists($this, $locale, $field, $match, $side));
 
         return $this;
     }
@@ -103,7 +104,7 @@ trait UseTranslatableModelTrait
         $this->translationWriteActive = true;
 
         try {
-            return service('translatable')->writeModel($this, $translations, function () use ($write): array {
+            return Services::translatable()->writeModel($this, $translations, function () use ($write): array {
                 $result = $write();
 
                 return [$result, $this->translationWriteId];
@@ -205,7 +206,7 @@ trait UseTranslatableModelTrait
         $entities = array_filter($rows, static fn ($row): bool => $row instanceof Entity && is_callable([$row, 'attachTranslationContext']));
 
         if ($entities !== []) {
-            service('translatable')->attach($this, $entities);
+            Services::translatable()->attach($this, $entities);
         }
 
         return $event;

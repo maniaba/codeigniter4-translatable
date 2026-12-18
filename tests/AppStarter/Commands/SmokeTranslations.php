@@ -9,6 +9,7 @@ use CodeIgniter\CLI\BaseCommand;
 use CodeIgniter\CLI\CLI;
 use Config\Database;
 use Config\Translatable;
+use Maniaba\Translatable\Config\Services;
 use RuntimeException;
 
 final class SmokeTranslations extends BaseCommand
@@ -37,7 +38,7 @@ final class SmokeTranslations extends BaseCommand
 
         $source       = model(SmokeSource::class);
         $id           = $source->withTranslations('de', ['title' => 'Übersetzt'])->insert(['title' => 'Original']);
-        $translations = service('translatable');
+        $translations = Services::translatable();
         $reference    = $translations->reference($source, $id);
         $exact        = $source->whereTranslation('de', 'title', 'Übersetzt')->find($id);
         $partial      = $source->likeTranslation('de', 'title', 'Übers', 'after')->find($id);

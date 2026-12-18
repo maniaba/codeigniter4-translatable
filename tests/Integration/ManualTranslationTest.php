@@ -11,7 +11,8 @@ use CodeIgniter\Database\Query;
 use CodeIgniter\Events\Events;
 use CodeIgniter\Test\CIUnitTestCase;
 use Config\Database;
-use Config\Services;
+use Config\Services as AppServices;
+use Maniaba\Translatable\Config\Services;
 use Maniaba\Translatable\Config\Translatable;
 use Maniaba\Translatable\EntityReference;
 use Maniaba\Translatable\Exceptions\IncompleteProjection;
@@ -59,7 +60,7 @@ final class ManualTranslationTest extends CIUnitTestCase
         $this->translations->table            = 'stored_translations';
         $this->translations->supportedLocales = ['de', 'de-CH', 'ar', 'en'];
         Factories::injectMock('config', Translatable::class, $this->translations);
-        $this->service = service('translatable');
+        $this->service = Services::translatable();
 
         if ($initialize) {
             foreach (['portal', 'erp'] as $group) {
@@ -285,7 +286,7 @@ final class ManualTranslationTest extends CIUnitTestCase
     {
         $id        = $this->sourceRecords();
         $reference = $this->service->reference(new ErpModel(), $id);
-        $service   = \Maniaba\Translatable\Config\Services::translatable(false);
+        $service   = Services::translatable(false);
 
         $this->assertSame(ErpModel::class, $reference->modelClass);
         $service->put($reference, 'de', 'title', 'ERP Titel');
@@ -658,7 +659,7 @@ final class ManualTranslationTest extends CIUnitTestCase
     {
         $this->translations->DBGroup = 'catalogStorage';
         $this->translations->table   = 'catalog_translations';
-        $migration                   = Services::migrations(null, null, false);
+        $migration                   = AppServices::migrations(null, null, false);
         $this->assertTrue($migration->setNamespace('Maniaba\\Translatable')->latest('catalogStorage'));
 
         $model     = new ArticleModel();
@@ -708,7 +709,7 @@ final class ManualTranslationTest extends CIUnitTestCase
     {
         $this->translations->DBGroup = 'tests';
         $this->translations->table   = 'shared_translations';
-        $migration                   = Services::migrations(null, null, false);
+        $migration                   = AppServices::migrations(null, null, false);
         $this->assertTrue($migration->setNamespace('Maniaba\\Translatable')->latest('tests'));
     }
 
@@ -808,7 +809,7 @@ final class ManualTranslationTest extends CIUnitTestCase
     {
         $this->translations->fallbackLocales = ['de-CH' => ['de']];
         // Fallback policy is validated when the service is constructed.
-        $service = \Maniaba\Translatable\Config\Services::translatable(false);
+        $service = Services::translatable(false);
         Services::injectMock('translatable', $service);
 
         return [$service, new ArticleModel()];
