@@ -55,6 +55,8 @@ $id = model(\App\Models\ArticleModel::class)
 
 The service uses the key reported by CI4 and verifies the persisted source before storing the translations. See the [write paths and transaction behavior](docs/usage.md#write-translations-with-a-model).
 
+Use `$model->deleteTranslation($id, 'de', 'title')` to delete one field, or `$model->deleteTranslations($id, 'de')` to delete the locale for that record. [Model deletion API](docs/usage.md#delete-translations-through-the-model)
+
 ## Localize a result set
 
 On the model, declare the fields and the source locale in `#[Translatable]`. A persisted language column can be declared as `sourceLocaleField` in place of a fixed locale. Add `UseTranslatableModelTrait` to register the translation callback during CI4 model initialization. Add `UseTranslatableTrait` to the entity to expose the localized read methods. See the [initialization examples](docs/usage.md#models-with-a-custom-initialize) if the model or another trait already defines `initialize()`.

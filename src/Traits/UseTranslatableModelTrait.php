@@ -55,6 +55,20 @@ trait UseTranslatableModelTrait
             ->withTranslations($locale, $values, $expectedSourceHashes);
     }
 
+    public function deleteTranslation(int|string $id, string $locale, string $field): bool
+    {
+        $service = service('translatable');
+
+        return $service->delete($service->reference($this, $id), $locale, $field);
+    }
+
+    public function deleteTranslations(int|string $id, string $locale): int
+    {
+        $service = service('translatable');
+
+        return $service->deleteLocale($service->reference($this, $id), $locale);
+    }
+
     /**
      * @param array<string, array{values: array<string, string>, hashes: array<string, string>}> $translations
      * @param Closure(): (bool|int|string)                                                       $write

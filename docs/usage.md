@@ -136,3 +136,16 @@ The chain applies to one `insert()`, `update()` or `save()`. CI4 supplies the ge
 Use an explicit, unchanged primary key for `update()` and the model's default Builder for the chain. With custom Builder queries, batch writes, disabled model callbacks, or a translation-only edit, call the service explicitly with the known model and record IDs. An entity passed to `save()` must have data CI4 can save, such as a changed original field.
 
 With transactional source tables and a shared storage connection, the chain commits both writes together or joins an existing application transaction. The application transaction owner handles commit and rollback, including when the chain throws. With separate connections, the service verifies the source and commits it before writing translations. A storage failure can leave the original committed while the submitted translations roll back. If the application already owns a source transaction on a separate connection, use the explicit service after source commit.
+
+## Delete translations through the model
+
+A model that uses `UseTranslatableModelTrait` can delete one translated field or all translations in a given locale for one record.
+
+```php
+$model = model(ArticleModel::class);
+
+$deleted = $model->deleteTranslation($id, 'de', 'title');
+$count = $model->deleteTranslations($id, 'en');
+```
+
+`deleteTranslation()` returns whether it removed the field. `deleteTranslations()` returns the number of rows removed for that locale. Both use the model's source identity and leave the original record available for fallback. Authorize the deletion in the application. Refetch the model results or invalidate the dataset to see the deletion if its translations were already loaded.

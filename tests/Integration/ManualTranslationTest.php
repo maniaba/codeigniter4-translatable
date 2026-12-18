@@ -125,6 +125,32 @@ final class ManualTranslationTest extends CIUnitTestCase
         $this->assertSame([], $this->service->listTranslations($reference));
     }
 
+    public function testModelDeletesOnlyTheRequestedFieldOrLocale(): void
+    {
+        $model     = new ArticleModel();
+        $id        = $this->sourceRecords();
+        $otherId   = $this->sourceRecords();
+        $reference = $this->service->reference($model, $id);
+        $other     = $this->service->reference($model, $otherId);
+        $erp       = $this->service->reference(new ErpModel(), $id);
+        $this->service->putMany($reference, 'de-CH', ['title' => 'Titel', 'body' => 'Text']);
+        $this->service->put($reference, 'en', 'title', 'Title');
+        $this->service->put($other, 'de-CH', 'title', 'Anderer Artikel');
+        $this->service->put($erp, 'de-CH', 'title', 'ERP Titel');
+
+        $this->assertTrue($model->deleteTranslation($id, 'DE_ch', 'title'));
+        $this->assertFalse($model->deleteTranslation($id, 'de-CH', 'title'));
+        $this->assertSame('Text', $model->find($id)->getTranslation('body', 'de-CH'));
+        $this->assertSame(1, $model->deleteTranslations($id, 'de-CH'));
+        $this->assertSame(0, $model->deleteTranslations($id, 'de-CH'));
+        $this->assertNull($model->find($id)->getTranslation('body', 'de-CH'));
+
+        $this->assertSame('Title', $model->find($id)->getTranslation('title', 'en'));
+        $this->assertSame('Anderer Artikel', $model->find($otherId)->getTranslation('title', 'de-CH'));
+        $this->assertSame('ERP Titel', $this->service->find($erp, 'de-CH', 'title')->translated_value);
+        $this->assertSame('PORTAL', $model->find($id)->title);
+    }
+
     public function testConcurrentUpsertsKeepOneCompleteSubmission(): void
     {
         $id        = $this->sourceRecords();
