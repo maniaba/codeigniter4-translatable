@@ -66,10 +66,11 @@ final class TranslationRepository implements TranslationRepositoryInterface
         $rows      = [];
 
         foreach ($translations as $translation) {
-            $rows[$translation->field_name] = $translation->toRawArray() + ['created_at' => $now, 'updated_at' => $now];
+            $key        = $translation->locale . ':' . $translation->field_name;
+            $rows[$key] = $translation->toRawArray() + ['created_at' => $now, 'updated_at' => $now];
         }
 
-        // Acquire duplicate-key locks in field order when two editors submit overlapping fields.
+        // Acquire duplicate-key locks consistently when two editors submit overlapping translations.
         $sorted = $rows;
         ksort($sorted, SORT_STRING);
 
@@ -84,19 +85,23 @@ final class TranslationRepository implements TranslationRepositoryInterface
                 throw StorageFailure::because('storageFailure');
             }
 
-            $saved = $this->read($this->forReference($reference)->where('locale', $first->locale)
-                ->whereIn('field_name', array_keys($rows)));
-            $byField = [];
+            $saved = $this->read($this->forReference($reference)
+                ->whereIn('locale', array_unique(array_column($rows, 'locale')))
+                ->whereIn('field_name', array_unique(array_column($rows, 'field_name'))));
+            $byKey = [];
 
             foreach ($saved as $translation) {
-                $byField[$translation->field_name] = $translation;
+                $key = $translation->locale . ':' . $translation->field_name;
+                if (isset($rows[$key])) {
+                    $byKey[$key] = $translation;
+                }
             }
 
-            if (count($byField) !== count($rows) || ($owner && ! $db->transCommit())) {
+            if (count($byKey) !== count($rows) || ($owner && ! $db->transCommit())) {
                 throw StorageFailure::because('storageFailure');
             }
 
-            return array_values(array_replace($rows, $byField));
+            return array_values(array_replace($rows, $byKey));
         } catch (DatabaseException $e) {
             throw StorageFailure::because('storageFailure', previous: $e);
         } finally {
@@ -108,6 +113,16 @@ final class TranslationRepository implements TranslationRepositoryInterface
                 $db->resetTransStatus();
             }
         }
+    }
+
+    /**
+     * @internal
+     *
+     * @param BaseConnection<mixed, mixed> $db
+     */
+    public function usesConnection(BaseConnection $db): bool
+    {
+        return $this->connection() === $db;
     }
 
     public function delete(EntityReference $reference, ?string $locale = null, ?string $field = null): int

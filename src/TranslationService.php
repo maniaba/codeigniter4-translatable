@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Maniaba\Translatable;
 
+use Closure;
 use CodeIgniter\Entity\Entity;
 use CodeIgniter\Model;
 use Maniaba\Translatable\Config\Translatable;
@@ -13,6 +14,8 @@ use Maniaba\Translatable\Enums\StalePolicy;
 use Maniaba\Translatable\Exceptions\IncompleteProjection;
 use Maniaba\Translatable\Exceptions\InvalidTranslation;
 use Maniaba\Translatable\Exceptions\SourceRevisionConflict;
+use Maniaba\Translatable\Exceptions\StorageFailure;
+use Maniaba\Translatable\Repositories\TranslationRepository;
 use stdClass;
 
 final readonly class TranslationService
@@ -181,57 +184,162 @@ final readonly class TranslationService
      */
     public function putMany(EntityReference $reference, string $locale, array $values, array $expectedSourceHashes = []): array
     {
-        $definition = $this->registry->forReference($reference);
-        $target     = $this->locales->target($locale);
+        $definition  = $this->registry->forReference($reference);
+        $submissions = $this->validateSubmissions($definition, [
+            $locale => ['values' => $values, 'hashes' => $expectedSourceHashes],
+        ]);
 
-        foreach ($values as $field => $value) {
-            $definition->assertField((string) $field);
-            if (! is_string($value) || strlen($value) > $this->config->maxValueBytes || ! mb_check_encoding($value, 'UTF-8')) {
-                throw InvalidTranslation::because('invalidValue', [(string) $field]);
+        return $submissions === []
+            ? []
+            : $this->repository->upsertMany($this->prepareTranslations($definition, $reference, $submissions));
+    }
+
+    /**
+     * @internal Called by the model trait around one native write.
+     *
+     * @param array<string, array{values: array<string, string>, hashes: array<string, string>}> $translations
+     * @param Closure(): array{bool|int|string, int|string|null}                                 $write
+     */
+    public function writeModel(Model $model, array $translations, Closure $write): bool|int|string
+    {
+        $definition  = $this->registry->forModel($model);
+        $submissions = $this->validateSubmissions($definition, $translations);
+        if ($submissions === []) {
+            throw InvalidTranslation::because('noPendingTranslations');
+        }
+
+        $db            = $model->db;
+        $owner         = $db->transDepth === 0;
+        $sharedStorage = $this->repository instanceof TranslationRepository && $this->repository->usesConnection($db);
+        if (! $owner && ! $sharedStorage) {
+            throw InvalidTranslation::because('separateSourceTransaction');
+        }
+        if (! $db->transStatus() || ($owner && ! $db->transBegin())) {
+            throw StorageFailure::because('storageFailure');
+        }
+
+        try {
+            [$result, $id] = $write();
+            if ($result === false) {
+                return false;
+            }
+            if ($id === null) {
+                throw InvalidTranslation::because('unresolvedModelWrite');
+            }
+            if (! $db->transStatus()) {
+                throw StorageFailure::because('storageFailure');
+            }
+
+            $definition->assertModel($model);
+            $reference = $definition->reference($id);
+            $prepared  = $this->prepareTranslations($definition, $reference, $submissions);
+
+            // With separate connections, only publish translations for a committed source.
+            if (! $sharedStorage && ! $db->transCommit()) {
+                throw StorageFailure::because('storageFailure');
+            }
+
+            $this->repository->upsertMany($prepared);
+
+            if ($sharedStorage && (! $db->transStatus() || ($owner && ! $db->transCommit()))) {
+                throw StorageFailure::because('storageFailure');
+            }
+
+            return $result;
+        } finally {
+            if ($owner && $db->transDepth > 0) {
+                $db->transRollback();
+            }
+            if ($owner && ! $db->transStatus()) {
+                $db->resetTransStatus();
+            }
+        }
+    }
+
+    /**
+     * @param array<string, array{values: array<string, string>, hashes: array<string, string>}> $translations
+     *
+     * @return array<string, array{values: array<string, string>, hashes: array<string, string>}>
+     */
+    private function validateSubmissions(EntityDefinition $definition, array $translations): array
+    {
+        $submissions = [];
+
+        foreach ($translations as $locale => $submission) {
+            $target = $this->locales->target((string) $locale);
+            $values = $submission['values'];
+
+            foreach ($values as $field => $value) {
+                $definition->assertField((string) $field);
+                if (! is_string($value) || strlen($value) > $this->config->maxValueBytes || ! mb_check_encoding($value, 'UTF-8')) {
+                    throw InvalidTranslation::because('invalidValue', [(string) $field]);
+                }
+            }
+
+            foreach ($submission['hashes'] as $field => $hash) {
+                if (! array_key_exists($field, $values) || ! is_string($hash) || preg_match('/\A[0-9a-f]{64}\z/', $hash) !== 1) {
+                    throw InvalidTranslation::because('invalidHash');
+                }
+            }
+            if ($values !== []) {
+                $submissions[$target] = $submission;
             }
         }
 
-        foreach ($expectedSourceHashes as $field => $hash) {
-            if (! array_key_exists($field, $values) || ! is_string($hash) || preg_match('/\A[0-9a-f]{64}\z/', $hash) !== 1) {
-                throw InvalidTranslation::because('invalidHash');
-            }
-        }
-        if ($values === []) {
-            return [];
-        }
+        return $submissions;
+    }
 
-        $source       = $definition->persisted($reference, array_keys($values));
+    /**
+     * @param array<string, array{values: array<string, string>, hashes: array<string, string>}> $submissions
+     *
+     * @return list<Translation>
+     */
+    private function prepareTranslations(EntityDefinition $definition, EntityReference $reference, array $submissions): array
+    {
+        $fields = [];
+
+        foreach ($submissions as $submission) {
+            $fields += $submission['values'];
+        }
+        $source       = $definition->persisted($reference, array_keys($fields));
         $sourceLocale = $definition->localeFor($source);
-        if ($sourceLocale === $target) {
+        if (isset($submissions[$sourceLocale])) {
             throw InvalidTranslation::because('sourceLocale');
         }
 
-        $translations = [];
+        $hashes = [];
 
-        foreach ($values as $field => $value) {
+        foreach (array_keys($fields) as $field) {
             $original = $this->sourceText($source, $field);
             if ($original === null) {
                 throw InvalidTranslation::because('invalidSource', [$field]);
             }
-
-            $hash = self::sourceHash($sourceLocale, $original);
-            if (isset($expectedSourceHashes[$field]) && $expectedSourceHashes[$field] !== $hash) {
-                throw SourceRevisionConflict::because('sourceConflict', [$field]);
-            }
-
-            $translations[] = new Translation([
-                'db_connection'    => $reference->dbConnection,
-                'entity_type'      => $reference->entityType,
-                'entity_id'        => $reference->entityId,
-                'locale'           => $target,
-                'field_name'       => $field,
-                'translated_value' => $value,
-                'source_locale'    => $sourceLocale,
-                'source_hash'      => $hash,
-            ]);
+            $hashes[$field] = self::sourceHash($sourceLocale, $original);
         }
 
-        return $this->repository->upsertMany($translations);
+        $prepared = [];
+
+        foreach ($submissions as $target => $submission) {
+            foreach ($submission['values'] as $field => $value) {
+                $hash = $hashes[$field];
+                if (isset($submission['hashes'][$field]) && $submission['hashes'][$field] !== $hash) {
+                    throw SourceRevisionConflict::because('sourceConflict', [$field]);
+                }
+
+                $prepared[] = new Translation([
+                    'db_connection'    => $reference->dbConnection,
+                    'entity_type'      => $reference->entityType,
+                    'entity_id'        => $reference->entityId,
+                    'locale'           => $target,
+                    'field_name'       => $field,
+                    'translated_value' => $value,
+                    'source_locale'    => $sourceLocale,
+                    'source_hash'      => $hash,
+                ]);
+            }
+        }
+
+        return $prepared;
     }
 
     public function delete(EntityReference $reference, string $locale, string $field): bool

@@ -64,7 +64,7 @@ final class ManualTranslationTest extends CIUnitTestCase
             foreach (['portal', 'erp'] as $group) {
                 $forge = Database::forge($group);
                 $forge->addField([
-                    'article_id' => ['type' => 'INT'],
+                    'article_id' => ['type' => 'INT', 'auto_increment' => true],
                     'title'      => ['type' => 'TEXT'],
                     'body'       => ['type' => 'TEXT', 'null' => true],
                     'language'   => ['type' => 'VARCHAR', 'constraint' => 64],
@@ -319,8 +319,9 @@ final class ManualTranslationTest extends CIUnitTestCase
         $model = new StringKeyModel();
 
         foreach (['00042', '42', 'Ž', 'ž'] as $key) {
-            Database::connect('portal')->table('external_articles')->insert(['external_id' => $key, 'title' => 'Original']);
-            $this->service->put($this->service->reference($model, $key), 'de', 'title', $key);
+            $inserted = $model->withTranslations('de', ['title' => $key])
+                ->insert(['external_id' => $key, 'title' => 'Original']);
+            $this->assertSame($key, $inserted);
         }
 
         foreach (['00042', '42', 'Ž', 'ž'] as $key) {
@@ -386,6 +387,181 @@ final class ManualTranslationTest extends CIUnitTestCase
         } finally {
             Events::removeListener('DBQuery', $listener);
         }
+    }
+
+    public function testModelInsertSaveAndUpdateStoreTranslationsForTheNativeIds(): void
+    {
+        $model = new ArticleModel();
+        $id    = $model
+            ->withTranslations('de', ['title' => 'Titel', 'body' => 'Text'])
+            ->withTranslations('ar', ['title' => 'عنوان'])
+            ->insert(['title' => 'Izvor', 'body' => 'Sadržaj', 'language' => 'bs']);
+
+        $this->assertNotFalse($id);
+        $reference = $this->service->reference($model, $id);
+        $this->assertCount(3, $this->service->listTranslations($reference));
+        $this->assertSame('عنوان', $this->service->find($reference, 'ar', 'title')->translated_value);
+
+        $article        = $model->find($id);
+        $article->title = 'Novi izvor';
+        $this->assertTrue($model->withTranslations('de', ['title' => 'Neuer Titel'])->save($article));
+        $this->assertSame('Neuer Titel', $model->find($id)->translated('title', 'de'));
+        $this->assertSame('Text', $model->find($id)->translated('body', 'de'));
+        $this->assertSame('NOVI IZVOR', $model->find($id)->title);
+
+        $this->assertTrue($model->withTranslations('de', ['title' => 'Überarbeitet'])->update($id, ['title' => 'Novi izvor']));
+        $this->assertSame('Überarbeitet', $this->service->find($reference, 'de', 'title')->translated_value);
+
+        $this->assertTrue($model->withTranslations('en', ['title' => 'Second'])->save(
+            new Article(['title' => 'Drugi', 'language' => 'bs']),
+        ));
+        $second = $this->service->reference($model, $model->getInsertID());
+        $this->assertSame('Second', $this->service->find($second, 'en', 'title')->translated_value);
+        $this->assertNull($this->service->find($second, 'de', 'title'));
+    }
+
+    public function testFailedValidationDoesNotPassTranslationsToTheNextModelWrite(): void
+    {
+        $model = new ArticleModel();
+        $model->setValidationRule('title', 'required|min_length[3]');
+        $pending = $model->withTranslations('de', ['title' => 'Titel']);
+        $this->assertFalse($pending->insert(['title' => 'X', 'language' => 'bs']));
+
+        $id = $model->insert(['title' => 'Novi izvor', 'language' => 'bs']);
+        $this->assertNotFalse($id);
+        $this->assertNull($this->service->find($this->service->reference($model, $id), 'de', 'title'));
+
+        $this->expectException(InvalidTranslation::class);
+        $pending->update($id, ['title' => 'Izmjena']);
+    }
+
+    public function testScopedBuilderUpdateCannotAttachTranslationsToAnUnmatchedRow(): void
+    {
+        $model = new ArticleModel();
+        $id    = $this->sourceRecords();
+
+        try {
+            $model->where('language', 'hr')->withTranslations('de', ['title' => 'Titel'])->update($id, ['title' => 'Izmjena']);
+            $this->fail('The model accepted extra filters for a write with translations.');
+        } catch (InvalidTranslation) {
+            $reference = $this->service->reference(new ArticleModel(), $id);
+            $this->assertNull($this->service->find($reference, 'de', 'title'));
+            $this->assertSame('PORTAL', (new ArticleModel())->find($id)->title);
+        }
+    }
+
+    public function testInvalidSourceHashRollsBackModelUpdateBeforeAnyLocaleIsWritten(): void
+    {
+        $model     = new ArticleModel();
+        $id        = $this->sourceRecords();
+        $reference = $this->service->reference($model, $id);
+
+        try {
+            $model->withTranslations('de', ['title' => 'Titel'])
+                ->withTranslations('en', ['title' => 'Title'], ['title' => TranslationService::sourceHash('bs', 'Portal')])
+                ->update($id, ['title' => 'Novi izvor']);
+            $this->fail('The model accepted a stale source fingerprint.');
+        } catch (SourceRevisionConflict) {
+            $this->assertSame('PORTAL', $model->find($id)->title);
+            $this->assertSame([], $this->service->listTranslations($reference));
+        }
+    }
+
+    public function testModelWriteRejectsAnAlteredBuilderTable(): void
+    {
+        $model = new ArticleModel();
+        $model->builder()->from('unexpected_table', true);
+
+        $this->expectException(InvalidTranslation::class);
+        $model->withTranslations('de', ['title' => 'Titel'])->insert(['title' => 'Izvor', 'language' => 'bs']);
+    }
+
+    public function testBuilderTestModeCannotPublishTranslations(): void
+    {
+        $id        = $this->sourceRecords();
+        $model     = new ArticleModel();
+        $reference = $this->service->reference($model, $id);
+        $model->builder()->testMode();
+
+        try {
+            $model->withTranslations('de', ['title' => 'Titel'])->update($id, ['title' => 'Izmjena']);
+            $this->fail('A simulated write created a translation.');
+        } catch (InvalidTranslation) {
+            $this->assertSame([], $this->service->listTranslations($reference));
+        }
+    }
+
+    public function testSeparateStorageRejectsAnOpenSourceTransaction(): void
+    {
+        $id    = $this->sourceRecords();
+        $model = new ArticleModel();
+        $db    = Database::connect('tests');
+        $this->assertTrue($db->transBegin());
+
+        try {
+            $model->withTranslations('de', ['title' => 'Titel'])->update($id, ['title' => 'Izmjena']);
+            $this->fail('The model accepted a write with an open transaction on a separate source connection.');
+        } catch (InvalidTranslation) {
+            $this->assertSame(1, $db->transDepth);
+            $this->assertSame('PORTAL', $model->find($id)->title);
+        } finally {
+            $this->assertTrue($db->transRollback());
+        }
+    }
+
+    public function testSeparateStorageRollsBackAllLocalesIfTheWriteCannotFinish(): void
+    {
+        $id        = $this->sourceRecords();
+        $model     = new ArticleModel();
+        $reference = $this->service->reference($model, $id);
+        $listener  = function (Query $query): void {
+            if (str_contains($query->getQuery(), 'ON DUPLICATE KEY UPDATE')
+                && str_contains($query->getQuery(), $this->translations->table)
+            ) {
+                throw new DatabaseException('Simulated failure after the translation upsert.');
+            }
+        };
+        Events::on('DBQuery', $listener);
+
+        try {
+            $model->withTranslations('de', ['title' => 'Titel'])
+                ->withTranslations('en', ['title' => 'Title'])
+                ->update($id, ['title' => 'Novi izvor']);
+            $this->fail('The storage failure was hidden.');
+        } catch (StorageFailure) {
+            $this->assertSame([], $this->service->listTranslations($reference));
+            $this->assertSame('NOVI IZVOR', $model->find($id)->title);
+        } finally {
+            Events::removeListener('DBQuery', $listener);
+        }
+    }
+
+    public function testModelWritesJoinAnExistingTransactionOnSharedStorage(): void
+    {
+        $this->translations->DBGroup = 'tests';
+        $this->translations->table   = 'shared_translations';
+        $migration                   = Services::migrations(null, null, false);
+        $this->assertTrue($migration->setNamespace('Maniaba\\Translatable')->latest('tests'));
+
+        $model     = new ArticleModel();
+        $id        = $this->sourceRecords();
+        $reference = $this->service->reference($model, $id);
+        $db        = Database::connect('tests');
+        $this->assertTrue($db->transBegin());
+
+        try {
+            $this->assertTrue($model->withTranslations('de', ['title' => 'Titel'])
+                ->withTranslations('en', ['title' => 'Title'])
+                ->update($id, ['title' => 'Novi izvor']));
+            $this->assertSame(1, $db->transDepth);
+            $this->assertCount(2, $this->service->listTranslations($reference));
+            $this->assertSame('NOVI IZVOR', $model->find($id)->title);
+        } finally {
+            $this->assertTrue($db->transRollback());
+        }
+
+        $this->assertSame([], $this->service->listTranslations($reference));
+        $this->assertSame('PORTAL', $model->find($id)->title);
     }
 
     public function testDeferredFallbackStalenessAndRefresh(): void

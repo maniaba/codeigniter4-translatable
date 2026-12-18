@@ -25,7 +25,7 @@ interface TranslationRepositoryInterface
     public function listTranslations(EntityReference $reference, ?string $locale = null): array;
 
     /**
-     * Atomically persist a set of fields for one identity and locale.
+     * Atomically persist fields for one source identity across one or more locales.
      *
      * @param list<Translation> $translations
      *

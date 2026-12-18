@@ -4,10 +4,19 @@ declare(strict_types=1);
 
 namespace Maniaba\Translatable\Traits;
 
+use Closure;
+use CodeIgniter\Database\Query;
 use CodeIgniter\Entity\Entity;
+use Maniaba\Translatable\Exceptions\InvalidTranslation;
+use Maniaba\Translatable\TranslatedModelWrite;
 
 trait UseTranslatableModelTrait
 {
+    private bool $translationWriteActive        = false;
+    private bool $translationWriteStarted       = false;
+    private int|string|null $translationWriteId = null;
+    private ?Query $queryBeforeTranslationWrite = null;
+
     protected function initialize(): void
     {
         parent::initialize();
@@ -16,8 +25,146 @@ trait UseTranslatableModelTrait
 
     protected function initializeTranslatable(): void
     {
-        if (! in_array('attachTranslationContext', $this->afterFind, true)) {
-            $this->afterFind[] = 'attachTranslationContext';
+        $callbacks = [
+            'afterFind'    => 'attachTranslationContext',
+            'beforeInsert' => 'beginTranslatedInsert',
+            'beforeUpdate' => 'beginTranslatedUpdate',
+            'afterInsert'  => 'captureTranslationWriteId',
+            'afterUpdate'  => 'captureTranslationWriteId',
+        ];
+
+        foreach ($callbacks as $event => $callback) {
+            if (! in_array($callback, $this->{$event}, true)) {
+                if ($callback === 'captureTranslationWriteId') {
+                    // Read the native ID before another after callback modifies the payload.
+                    array_unshift($this->{$event}, $callback);
+                } else {
+                    $this->{$event}[] = $callback;
+                }
+            }
+        }
+    }
+
+    /**
+     * @param array<string, string> $values
+     * @param array<string, string> $expectedSourceHashes
+     */
+    public function withTranslations(string $locale, array $values, array $expectedSourceHashes = []): TranslatedModelWrite
+    {
+        return (new TranslatedModelWrite($this, $this->runTranslatedWrite(...)))
+            ->withTranslations($locale, $values, $expectedSourceHashes);
+    }
+
+    /**
+     * @param array<string, array{values: array<string, string>, hashes: array<string, string>}> $translations
+     * @param Closure(): (bool|int|string)                                                       $write
+     */
+    private function runTranslatedWrite(array $translations, Closure $write): bool|int|string
+    {
+        if (! $this->tempAllowCallbacks
+            || ! in_array('captureTranslationWriteId', $this->afterInsert, true)
+            || ! in_array('captureTranslationWriteId', $this->afterUpdate, true)
+        ) {
+            throw InvalidTranslation::because('modelWriteCallbacks');
+        }
+        if ($this->translationWriteActive) {
+            throw InvalidTranslation::because('nestedModelWrite');
+        }
+        $this->assertPlainTranslationBuilder();
+
+        $this->translationWriteActive = true;
+
+        try {
+            return service('translatable')->writeModel($this, $translations, function () use ($write): array {
+                $result = $write();
+
+                return [$result, $this->translationWriteId];
+            });
+        } finally {
+            $this->translationWriteActive      = false;
+            $this->translationWriteStarted     = false;
+            $this->translationWriteId          = null;
+            $this->queryBeforeTranslationWrite = null;
+        }
+    }
+
+    /**
+     * @param array<string, mixed> $event
+     *
+     * @return array<string, mixed>
+     */
+    protected function beginTranslatedInsert(array $event): array
+    {
+        if ($this->translationWriteActive) {
+            $this->markTranslationWriteStarted();
+        }
+
+        return $event;
+    }
+
+    /**
+     * @param array<string, mixed> $event
+     *
+     * @return array<string, mixed>
+     */
+    protected function beginTranslatedUpdate(array $event): array
+    {
+        if (! $this->translationWriteActive) {
+            return $event;
+        }
+
+        $this->markTranslationWriteStarted();
+        $ids = $event['id'];
+        $id  = $ids[0] ?? null;
+        if (! is_array($ids) || count($ids) !== 1 || (! is_int($id) && ! is_string($id))) {
+            throw InvalidTranslation::because('scopedModelWrite');
+        }
+
+        $newId = array_key_exists($this->primaryKey, $event['data']) ? $event['data'][$this->primaryKey] : $id;
+        if ((! is_int($newId) && ! is_string($newId)) || (string) $newId !== (string) $id) {
+            throw InvalidTranslation::because('changedModelWriteId');
+        }
+
+        return $event;
+    }
+
+    /**
+     * @param array<string, mixed> $event
+     *
+     * @return array<string, mixed>
+     */
+    protected function captureTranslationWriteId(array $event): array
+    {
+        if ($this->translationWriteActive && $this->translationWriteStarted && $event['result'] === true
+            && $this->db->getLastQuery() !== $this->queryBeforeTranslationWrite
+        ) {
+            $id = is_array($event['id']) ? $event['id'][0] : $event['id'];
+            if (is_int($id) || is_string($id)) {
+                $this->translationWriteId = $id;
+            }
+        }
+
+        return $event;
+    }
+
+    private function markTranslationWriteStarted(): void
+    {
+        if ($this->translationWriteStarted) {
+            throw InvalidTranslation::because('nestedModelWrite');
+        }
+
+        $this->assertPlainTranslationBuilder();
+        $this->queryBeforeTranslationWrite = $this->db->getLastQuery();
+        $this->translationWriteStarted     = true;
+    }
+
+    private function assertPlainTranslationBuilder(): void
+    {
+        // Compare native Builder shapes without executing a query or mutating the model's Builder.
+        $current    = clone $this->builder();
+        $registered = $this->db->table($this->table);
+        if ($current->getCompiledSelect(false) !== $registered->getCompiledSelect(false)) {
+            throw InvalidTranslation::because('scopedModelWrite');
         }
     }
 

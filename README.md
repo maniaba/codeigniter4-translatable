@@ -42,6 +42,19 @@ Empty translations are valid. Missing translations return `null` from `find()`. 
 
 Storage writes join an existing CI4 transaction on the storage connection. Its owner must commit on success or roll back on failure. The package starts and finishes the transaction when it owns the connection's transaction scope.
 
+### Write translations with the model
+
+A model using `UseTranslatableModelTrait` accepts a one-use chain ending in `insert()`, `update()`, or `save()`.
+
+```php
+$id = model(\App\Models\ArticleModel::class)
+    ->withTranslations('de', ['title' => 'Ein neuer Artikel'])
+    ->withTranslations('en', ['title' => 'A new article'])
+    ->insert(['title' => 'Novi članak', 'body' => 'Sadržaj']);
+```
+
+The service uses the key reported by CI4 and verifies the persisted source before storing the translations. See the [write paths and transaction behavior](docs/usage.md#write-translations-with-a-model).
+
 ## Localize a result set
 
 On the model, declare the fields and the source locale in `#[Translatable]`. A persisted language column can be declared as `sourceLocaleField` in place of a fixed locale. Add `UseTranslatableModelTrait` to register the translation callback during CI4 model initialization. Add `UseTranslatableTrait` to the entity to expose the localized read methods. See the [initialization examples](docs/usage.md#models-with-a-custom-initialize) if the model or another trait already defines `initialize()`.

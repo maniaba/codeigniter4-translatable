@@ -36,12 +36,11 @@ final class SmokeTranslations extends BaseCommand
         $forge->createTable('smoke_source', true);
 
         $source       = model(SmokeSource::class);
-        $id           = $source->insert(['title' => 'Original']);
+        $id           = $source->withTranslations('de', ['title' => 'Übersetzt'])->insert(['title' => 'Original']);
         $translations = service('translatable');
         $reference    = $translations->reference($source, $id);
-        $translations->put($reference, 'de', 'title', 'Übersetzt');
-        $data     = $translations->dataset($source, [$source->find($id)])->localized();
-        $fallback = $translations->dataset($source, [$source->find($id)])->localized('en');
+        $data         = $translations->dataset($source, [$source->find($id)])->localized();
+        $fallback     = $translations->dataset($source, [$source->find($id)])->localized('en');
         if ($data[0]['title'] !== 'Übersetzt' || $fallback[0]['title'] !== 'Übersetzt'
                                               || $reference->dbConnection !== config(Database::class)->defaultGroup
                                               || $reference->modelClass !== SmokeSource::class
