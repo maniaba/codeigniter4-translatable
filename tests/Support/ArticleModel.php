@@ -15,12 +15,6 @@ final class ArticleModel extends PortalModel
     protected $returnType = Article::class;
     protected $afterFind  = ['markInspected'];
 
-    protected function initialize(): void
-    {
-        $this->initializeTranslatable();
-        $this->initializeTranslatable();
-    }
-
     /** @param array<string, mixed> $event
      * @return array<string, mixed>
      */

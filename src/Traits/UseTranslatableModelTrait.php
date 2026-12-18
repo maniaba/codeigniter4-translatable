@@ -8,6 +8,12 @@ use CodeIgniter\Entity\Entity;
 
 trait UseTranslatableModelTrait
 {
+    protected function initialize(): void
+    {
+        parent::initialize();
+        $this->initializeTranslatable();
+    }
+
     protected function initializeTranslatable(): void
     {
         if (! in_array('attachTranslationContext', $this->afterFind, true)) {

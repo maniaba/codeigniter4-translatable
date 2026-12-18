@@ -44,7 +44,7 @@ Storage writes join an existing CI4 transaction on the storage connection. Its o
 
 ## Localize a result set
 
-On the model, declare the fields and the source locale in `#[Translatable]`. A persisted language column can be declared as `sourceLocaleField` in place of a fixed locale. For automatic attachment, add `UseTranslatableModelTrait` and call `$this->initializeTranslatable()` from the model's `initialize()` method. Add `UseTranslatableTrait` to the entity to expose the localized read methods. Existing callbacks, property access, array export and dirty tracking retain their native behavior.
+On the model, declare the fields and the source locale in `#[Translatable]`. A persisted language column can be declared as `sourceLocaleField` in place of a fixed locale. Add `UseTranslatableModelTrait` to register the translation callback during CI4 model initialization. Add `UseTranslatableTrait` to the entity to expose the localized read methods. See the [initialization examples](docs/usage.md#models-with-a-custom-initialize) if the model or another trait already defines `initialize()`.
 
 ```php
 $articles = model(\App\Models\ArticleModel::class)->findAll(100);

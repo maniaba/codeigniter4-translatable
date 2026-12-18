@@ -6,3 +6,4 @@
 - Add deferred dataset localization for CI4 models, entities and explicit result sets.
 - Add MySQL integration tests, clean AppStarter installation checks and versioned documentation.
 - Declare translation sources directly on CI4 models and resolve service references from their model classes.
+- Register the translation callback automatically when the model trait is used.

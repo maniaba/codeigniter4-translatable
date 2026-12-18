@@ -19,7 +19,7 @@ For an importer or editor that has a persisted source snapshot, capture `Transla
 
 ## Model and entity integration
 
-Declare the metadata on the model and add the entity trait to enable localized reads. Call `initializeTranslatable()` after any application initialization or callback registration.
+Declare the metadata on the model and add the entity trait to enable localized reads. The model trait appends its `afterFind` callback during CI4 model initialization and preserves the existing callbacks.
 
 ```php
 use CodeIgniter\Entity\Entity;
@@ -40,11 +40,6 @@ class ArticleModel extends Model
 
     protected $table = 'articles';
     protected $returnType = Article::class;
-
-    protected function initialize(): void
-    {
-        $this->initializeTranslatable();
-    }
 }
 ```
 
@@ -72,3 +67,45 @@ $data = $dataset->localized('de');
 Pass raw rows with the canonical primary-key column, each requested text field and any per-record language column. If your entity supplies default attributes or casts those columns during model hydration, use raw arrays for partial projections. Use `datasetFrom()` for results grouped by registered model. Localization preserves the SQL query's ordering and pagination. Escape the resulting text for its output context.
 
 A separate write leaves previously loaded datasets as snapshots. Use `invalidate()` to clear cached translations, `refresh()` to reread stored rows, or refetch the source to refresh both the originals and their fingerprints. Application batch and Builder operations use the explicit service for translation writes and cleanup.
+
+### Models with a custom initialize
+
+When a model already defines `initialize()`, alias the trait's initializer and call it after setting up the model's callbacks. The aliased method calls `parent::initialize()` and registers the translation callback once.
+
+```php
+use Maniaba\Translatable\Traits\UseTranslatableModelTrait;
+
+// Inside the model class
+use UseTranslatableModelTrait {
+    initialize as private initializeTranslations;
+}
+
+protected function initialize(): void
+{
+    // Set up application callbacks here.
+    $this->initializeTranslations();
+}
+```
+
+An existing initializer that calls `parent::initialize()` itself can keep using `$this->initializeTranslatable()`.
+
+### Using Asset Connect in the same model
+
+Both model traits define `initialize()`. Select Asset Connect's method with `insteadof` and give it an alias. Let that initializer call the parent, then register the translation callback through `initializeTranslatable()` so the parent runs once. The entity used as the model's `$returnType` must use both entity traits. [Asset Connect model setup](https://github.com/maniaba/asset-connect/blob/develop/docs/installation.md)
+
+```php
+use Maniaba\AssetConnect\Traits\UseAssetConnectModelTrait;
+use Maniaba\Translatable\Traits\UseTranslatableModelTrait;
+
+// Inside the model class
+use UseAssetConnectModelTrait, UseTranslatableModelTrait {
+    UseAssetConnectModelTrait::initialize insteadof UseTranslatableModelTrait;
+    UseAssetConnectModelTrait::initialize as private initializeAssets;
+}
+
+protected function initialize(): void
+{
+    $this->initializeAssets();
+    $this->initializeTranslatable();
+}
+```
