@@ -5,7 +5,11 @@ declare(strict_types=1);
 namespace Maniaba\Translatable\Models;
 
 use Maniaba\Translatable\Entities\Translation;
+use Maniaba\Translatable\Exceptions\StorageFailure;
 
+/**
+ * @method int affectedRows()
+ */
 final class TranslationModel extends BaseModel
 {
     protected $returnType    = Translation::class;
@@ -19,4 +23,11 @@ final class TranslationModel extends BaseModel
         'source_locale',
         'source_hash',
     ];
+
+    protected function initialize(): void
+    {
+        if ($this->db->getPlatform() !== 'MySQLi') {
+            throw StorageFailure::because('storageDriver');
+        }
+    }
 }

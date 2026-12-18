@@ -128,6 +128,30 @@ final class ManualTranslationTest extends CIUnitTestCase
         $this->assertSame([], $this->service->listTranslations($reference));
     }
 
+    public function testFailedModelReadReportsStorageFailureInsideAnApplicationTransaction(): void
+    {
+        $reference = $this->service->reference(new PortalModel(), $this->sourceRecords());
+        $stored    = $this->service->put($reference, 'de', 'title', 'Titel');
+        $db        = Database::connect('localization');
+        $table     = $this->translations->table;
+        $this->assertTrue($db->transBegin());
+
+        try {
+            $this->translations->table = 'unmigrated_translations';
+            $this->service->find($reference, 'de', 'title');
+            $this->fail('A failed query must report a storage failure.');
+        } catch (StorageFailure) {
+            $this->assertFalse($db->transStatus());
+            $this->assertSame(1, $db->transDepth);
+        } finally {
+            $this->translations->table = $table;
+            $this->assertTrue($db->transRollback());
+            $db->resetTransStatus();
+        }
+
+        $this->assertSame($stored->id, $this->service->find($reference, 'de', 'title')->id);
+    }
+
     public function testTranslationDatesAreReadAsUtcAndPreserveMicrosecondsOnUpsert(): void
     {
         $reference = $this->service->reference(new PortalModel(), $this->sourceRecords());
