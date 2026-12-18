@@ -9,6 +9,7 @@ use CodeIgniter\Config\Factories;
 use CodeIgniter\Database\Exceptions\DatabaseException;
 use CodeIgniter\Database\Query;
 use CodeIgniter\Events\Events;
+use CodeIgniter\I18n\Time;
 use CodeIgniter\Test\CIUnitTestCase;
 use Config\Database;
 use Config\Services as AppServices;
@@ -125,6 +126,34 @@ final class ManualTranslationTest extends CIUnitTestCase
             $this->assertTrue($db->transRollback());
         }
         $this->assertSame([], $this->service->listTranslations($reference));
+    }
+
+    public function testTranslationDatesAreReadAsUtcAndPreserveMicrosecondsOnUpsert(): void
+    {
+        $reference = $this->service->reference(new PortalModel(), $this->sourceRecords());
+        $timezone  = date_default_timezone_get();
+        date_default_timezone_set('Europe/Sarajevo');
+
+        try {
+            $created = '2026-12-18 10:20:30.123456';
+            $updated = '2026-12-18 10:20:32.654321';
+            Time::setTestNow($created, 'UTC');
+            $this->service->put($reference, 'de', 'title', 'Titel');
+            Time::setTestNow($updated, 'UTC');
+            $translation = $this->service->put($reference, 'de', 'title', 'Neuer Titel');
+
+            $this->assertInstanceOf(Time::class, $translation->created_at);
+            $this->assertInstanceOf(Time::class, $translation->updated_at);
+            $this->assertSame('UTC', $translation->created_at->getTimezone()->getName());
+            $this->assertSame('UTC', $translation->updated_at->getTimezone()->getName());
+            $this->assertSame($created, $translation->created_at->format('Y-m-d H:i:s.u'));
+            $this->assertSame($updated, $translation->updated_at->format('Y-m-d H:i:s.u'));
+            $this->assertSame($created, $translation->toRawArray()['created_at']);
+            $this->assertSame($updated, $translation->toRawArray()['updated_at']);
+        } finally {
+            Time::setTestNow();
+            date_default_timezone_set($timezone);
+        }
     }
 
     public function testModelDeletesOnlyTheRequestedFieldOrLocale(): void

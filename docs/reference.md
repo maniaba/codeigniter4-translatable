@@ -35,6 +35,8 @@ Locale tags support language, script, region and variant subtags. Underscores ar
 
 The package joins an existing storage transaction on the same CI4 connection. Its owner commits or rolls back. A package-owned transaction covers the entire `putMany()` operation. Source updates across different connections have their own transaction boundary.
 
+On a persisted `Translation` entity, `created_at` and `updated_at` are CI4 `Time` values in UTC, with microsecond precision. An upsert preserves `created_at` and refreshes `updated_at`. Use `toRawArray()` for the original database timestamp strings.
+
 ## Exceptions
 
 `InvalidDefinition` and `InvalidTranslation` cover configuration, references, fields, locales and values. `SourceNotFound` signals a missing or out-of-scope original. `SourceRevisionConflict` signals an expected hash mismatch. `StorageFailure` reports a translation database error. `IncompleteProjection` signals missing source columns and `UnboundEntity` signals missing process-local binding. Exceptions share the `TranslationException` base.
