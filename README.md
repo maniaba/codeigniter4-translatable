@@ -4,7 +4,7 @@ Store translations of CodeIgniter model content in one InnoDB table. The source 
 
 ## Set up
 
-The development baseline is PHP 8.3 and CodeIgniter 4.6. Choose the storage connection group and table name before running the migration. Use a MySQLi storage connection with `utf8mb4`.
+The minimum versions are PHP 8.3 and CodeIgniter 4.7.7. Choose the storage connection group and table name before running the migration. Use a MySQLi storage connection with `utf8mb4`.
 
 In `app/Config/Translatable.php`:
 
@@ -44,7 +44,7 @@ echo $translations->find($article, 'de', 'title')?->translated_value;
 
 Use `putMany()` for atomic multi-field edits and `listTranslations()` for administrative reads. Use `delete()`, `deleteLocale()` and `deleteAll()` for explicit cleanup. These operations address the registered source identity. Apply the host application's authorization before exposing them, including raw reads and cleanup of deleted originals.
 
-Storage and source groups serve different purposes. The reference contains the named source group selected by CI4, the registered entity key and the canonical primary key. Set `primaryKeyType` to `string` for string identifiers or `integer` for non-autoincrement integer keys. Use the same stable registration when renaming a model class. If a custom connection is necessary, register a trusted `sourceFactory` callable and a unique `sourceConnection` identifier. The factory and caller must use the same connection instance. Use declarations with a `model` key when multiple Registrars contribute bindings to the config.
+Storage and source groups serve different purposes. The reference contains the named source group selected by CI4, the registered entity key and the canonical primary key. Set `primaryKeyType` to `string` for string identifiers or `integer` for non-autoincrement integer keys. Use the same stable registration when renaming a model class. To expose one registered source through a second model, register the second model with `aliasOf` pointing to the canonical model class. If a custom connection is necessary, register a trusted `sourceFactory` callable and a unique `sourceConnection` identifier. The factory and caller must use the same connection instance. Use declarations with a `model` key when multiple Registrars contribute bindings to the config.
 
 For a guarded edit or import, capture `TranslationService::sourceHash($sourceLocale, $rawSourceText)` with the original text. Pass the captured hash to `put()` or the field-to-hash map to `putMany()`. `sourceHashes()` reads the current original values. If a source edit changes a submitted hash, the service throws `SourceRevisionConflict` before writing any fields. Writes against unchanged source text use last successful write wins. Changes after the source check are detectable from the stored hash, including when source and storage are on different connections.
 

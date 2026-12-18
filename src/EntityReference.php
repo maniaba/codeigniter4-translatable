@@ -18,11 +18,13 @@ final readonly class EntityReference
         self::assertIdentifier($entityId, 'entity_id');
     }
 
-    /** @internal */
+    /**
+     * @internal
+     */
     public static function assertIdentifier(string $value, string $component, int $limit = 128): void
     {
         if (! mb_check_encoding($value, 'UTF-8') || mb_strlen($value, 'UTF-8') > $limit
-            || $value === '' || preg_match('/\A[\s\p{Z}]|[\s\p{Z}]\z|\p{Cc}/u', $value) === 1
+                                                 || $value === '' || preg_match('/\A[\s\p{Z}]|[\s\p{Z}]\z|\p{Cc}/u', $value) === 1
         ) {
             throw InvalidTranslation::because('invalidIdentifier', [$component]);
         }

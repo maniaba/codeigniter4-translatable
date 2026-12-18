@@ -4,20 +4,26 @@ declare(strict_types=1);
 
 namespace Maniaba\Translatable;
 
-/** @internal */
+/**
+ * @internal
+ */
 final readonly class TranslationBinding
 {
     public function __construct(public EntityReference $reference, public TranslationDataset $dataset)
     {
     }
 
-    /** @return array{} */
+    /**
+     * @return array{}
+     */
     public function __serialize(): array
     {
         return [];
     }
 
-    /** @param array{} $data */
+    /**
+     * @param array{} $data
+     */
     public function __unserialize(array $data): void
     {
         // A deserialized entity has no live source snapshot or storage dependency.

@@ -8,6 +8,7 @@ use CodeIgniter\Database\BaseBuilder;
 use CodeIgniter\Database\BaseConnection;
 use CodeIgniter\Database\Exceptions\DatabaseException;
 use CodeIgniter\I18n\Time;
+use InvalidArgumentException;
 use Maniaba\Translatable\Config\Translatable;
 use Maniaba\Translatable\Contracts\TranslationRepositoryInterface;
 use Maniaba\Translatable\Entities\Translation;
@@ -57,12 +58,12 @@ final class TranslationRepository implements TranslationRepositoryInterface
             return [];
         }
 
-        $db = $this->connection();
-        $owner = $db->transDepth === 0;
-        $first = $translations[0];
+        $db        = $this->connection();
+        $owner     = $db->transDepth === 0;
+        $first     = $translations[0];
         $reference = new EntityReference($first->db_connection, $first->entity_type, $first->entity_id);
-        $now = Time::now('UTC')->format('Y-m-d H:i:s.u');
-        $rows = [];
+        $now       = Time::now('UTC')->format('Y-m-d H:i:s.u');
+        $rows      = [];
 
         foreach ($translations as $translation) {
             $rows[$translation->field_name] = $translation->toRawArray() + ['created_at' => $now, 'updated_at' => $now];
@@ -86,6 +87,7 @@ final class TranslationRepository implements TranslationRepositoryInterface
             $saved = $this->read($this->forReference($reference)->where('locale', $first->locale)
                 ->whereIn('field_name', array_keys($rows)));
             $byField = [];
+
             foreach ($saved as $translation) {
                 $byField[$translation->field_name] = $translation;
             }
@@ -111,7 +113,7 @@ final class TranslationRepository implements TranslationRepositoryInterface
     public function delete(EntityReference $reference, ?string $locale = null, ?string $field = null): int
     {
         if ($field !== null && $locale === null) {
-            throw new \InvalidArgumentException(lang('Translatable.invalidLocale', ['']));
+            throw new InvalidArgumentException(lang('Translatable.invalidLocale', ['']));
         }
 
         $builder = $this->forReference($reference);
@@ -133,7 +135,11 @@ final class TranslationRepository implements TranslationRepositoryInterface
         }
     }
 
-    /** @return list<Translation> */
+    /**
+     * @param BaseBuilder<BaseConnection<mixed, mixed>> $builder
+     *
+     * @return list<Translation>
+     */
     private function read(BaseBuilder $builder): array
     {
         try {
@@ -148,20 +154,29 @@ final class TranslationRepository implements TranslationRepositoryInterface
         }
     }
 
+    /**
+     * @return BaseBuilder<BaseConnection<mixed, mixed>>
+     */
     private function forReference(EntityReference $reference): BaseBuilder
     {
         return $this->builder()->where([
             'db_connection' => $reference->dbConnection,
-            'entity_type' => $reference->entityType,
-            'entity_id' => $reference->entityId,
+            'entity_type'   => $reference->entityType,
+            'entity_id'     => $reference->entityId,
         ]);
     }
 
+    /**
+     * @return BaseBuilder<BaseConnection<mixed, mixed>>
+     */
     private function builder(): BaseBuilder
     {
         return $this->connection()->table($this->config->tableName());
     }
 
+    /**
+     * @return BaseConnection<mixed, mixed>
+     */
     private function connection(): BaseConnection
     {
         $this->model ??= new TranslationModel($this->config);

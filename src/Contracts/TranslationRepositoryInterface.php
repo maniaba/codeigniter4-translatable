@@ -19,7 +19,9 @@ interface TranslationRepositoryInterface
 
     public function find(EntityReference $reference, string $locale, string $field): ?Translation;
 
-    /** @return list<Translation> */
+    /**
+     * @return list<Translation>
+     */
     public function listTranslations(EntityReference $reference, ?string $locale = null): array;
 
     /**

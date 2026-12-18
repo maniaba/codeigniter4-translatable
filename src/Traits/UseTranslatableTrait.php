@@ -43,7 +43,7 @@ trait UseTranslatableTrait
 
     public function translated(string $field, ?string $locale = null): ?string
     {
-        $binding = $this->boundTranslationContext();
+        $binding     = $this->boundTranslationContext();
         $translation = $binding->dataset->withFallback($binding->reference, $field, $locale);
         if ($translation !== null) {
             return $translation;
@@ -57,11 +57,13 @@ trait UseTranslatableTrait
         return $original;
     }
 
-    /** @return array<string, mixed> */
+    /**
+     * @return array<string, mixed>
+     */
     public function toLocalizedArray(?string $locale = null): array
     {
         $binding = $this->boundTranslationContext();
-        $result = $this->toArray();
+        $result  = $this->toArray();
 
         foreach ($binding->dataset->fieldsFor($binding->reference) as $field) {
             $value = $binding->dataset->withFallback($binding->reference, $field, $locale);

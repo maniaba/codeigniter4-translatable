@@ -16,7 +16,7 @@ class Services extends BaseService
             return static::getSharedInstance('translatable');
         }
 
-        $config = config(Translatable::class);
+        $config = config('Translatable');
 
         return new TranslationService(new TranslationRepository($config), $config);
     }

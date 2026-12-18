@@ -9,7 +9,9 @@ use Attribute;
 #[Attribute(Attribute::TARGET_CLASS)]
 final readonly class Translatable
 {
-    /** @param list<string> $fields */
+    /**
+     * @param list<string> $fields
+     */
     public function __construct(
         public string $key,
         public array $fields,

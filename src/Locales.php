@@ -8,18 +8,25 @@ use Config\App;
 use Maniaba\Translatable\Config\Translatable;
 use Maniaba\Translatable\Exceptions\InvalidTranslation;
 
-/** @internal */
+/**
+ * @internal
+ */
 final class Locales
 {
-    /** @var list<string> */
+    /**
+     * @var list<string>
+     */
     private readonly array $allowed;
 
-    /** @var array<string, list<string>> */
+    /**
+     * @var array<string, list<string>>
+     */
     private array $fallbacks = [];
 
     public function __construct(private readonly Translatable $config)
     {
         $this->allowed = array_map(self::canonical(...), $config->supportedLocales);
+
         foreach ($config->fallbackLocales as $locale => $fallbacks) {
             $tag = $this->target((string) $locale);
             if (isset($this->fallbacks[$tag]) || ! is_array($fallbacks) || ! array_is_list($fallbacks) || count($fallbacks) > 16) {
@@ -29,8 +36,9 @@ final class Locales
             $this->fallbacks[$tag] = array_values(array_unique(array_map($this->target(...), $fallbacks)));
         }
 
-        $active = [];
+        $active  = [];
         $checked = [];
+
         foreach (array_keys($this->fallbacks) as $locale) {
             $this->checkCycles($locale, $active, $checked);
         }
@@ -76,7 +84,9 @@ final class Locales
             ?? (is_cli() ? config(App::class)->defaultLocale : service('request')->getLocale()));
     }
 
-    /** @return list<string> */
+    /**
+     * @return list<string>
+     */
     public function fallbacks(string $locale): array
     {
         return $this->fallbacks[$locale] ?? [];
@@ -96,6 +106,7 @@ final class Locales
         }
 
         $active[$locale] = true;
+
         foreach ($this->fallbacks($locale) as $fallback) {
             $this->checkCycles($fallback, $active, $checked);
         }

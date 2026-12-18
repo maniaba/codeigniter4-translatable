@@ -17,6 +17,8 @@ interface TranslatableEntityInterface
 
     public function translated(string $field, ?string $locale = null): ?string;
 
-    /** @return array<string, mixed> */
+    /**
+     * @return array<string, mixed>
+     */
     public function toLocalizedArray(?string $locale = null): array;
 }

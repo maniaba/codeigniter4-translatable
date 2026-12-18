@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+checkout="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+app="$(mktemp -d)"
+repository="$(php -r 'echo json_encode(["type" => "path", "url" => $argv[1], "options" => ["symlink" => false, "versions" => ["maniaba/codeigniter4-translatable" => "dev-smoke"]]], JSON_THROW_ON_ERROR);' "$checkout")"
+
+composer create-project --no-dev --no-interaction codeigniter4/appstarter "$app"
+cd "$app"
+composer config repositories.translatable "$repository"
+composer require --no-interaction --no-update maniaba/codeigniter4-translatable:dev-smoke
+composer update maniaba/codeigniter4-translatable --no-dev --no-interaction
+mkdir -p app/Commands
+cp "$checkout"/tests/AppStarter/Commands/*.php app/Commands/
+cp "$checkout"/tests/AppStarter/Config/*.php app/Config/
+cp "$checkout"/tests/AppStarter/Models/*.php app/Models/
+
+export app_baseURL=https://example.com/
+export database_default_DBDriver=MySQLi
+export database_default_hostname="${TRANSLATABLE_MYSQL_SOCKET:-${TRANSLATABLE_MYSQL_HOST:-127.0.0.1}}"
+export database_default_port="${TRANSLATABLE_MYSQL_PORT:-3306}"
+export database_default_username="${TRANSLATABLE_MYSQL_USER:-root}"
+export database_default_password="${TRANSLATABLE_MYSQL_PASSWORD:-}"
+export database_default_database=translatable_storage
+export database_default_DBPrefix="smoke_$(php -r 'echo bin2hex(random_bytes(4));')_"
+export CI_ENVIRONMENT=development
+
+# Populate and read the config cache through the normal AppStarter boot path.
+sed -i 's/\$configCacheEnabled = false/\$configCacheEnabled = true/' app/Config/Optimize.php
+php spark migrate -n 'Maniaba\Translatable'
+php spark smoke:translations
+cat >> app/Config/Routes.php <<'PHP'
+
+$routes->cli('translation-smoke', static fn (): string => command('smoke:translations'));
+PHP
+php public/index.php translation-smoke
+test -f writable/cache/FactoriesCache_config
+translatable_defaultLocale=en php public/index.php translation-smoke

@@ -5,12 +5,13 @@ declare(strict_types=1);
 namespace Maniaba\Translatable\Models;
 
 use CodeIgniter\Model;
+use Config\Database;
 use Maniaba\Translatable\Config\Translatable;
 use Maniaba\Translatable\Entities\Translation;
 
 final class TranslationModel extends Model
 {
-    protected $returnType = Translation::class;
+    protected $returnType    = Translation::class;
     protected $allowedFields = [
         'db_connection',
         'entity_type',
@@ -24,9 +25,9 @@ final class TranslationModel extends Model
 
     public function __construct(?Translatable $config = null)
     {
-        $config ??= config(Translatable::class);
-        $this->table = $config->tableName();
-        $this->DBGroup = $config->DBGroup ?? config(\Config\Database::class)->defaultGroup;
+        $config ??= config('Translatable');
+        $this->table   = $config->tableName();
+        $this->DBGroup = $config->DBGroup ?? config(Database::class)->defaultGroup;
 
         parent::__construct();
     }

@@ -16,18 +16,18 @@ use Maniaba\Translatable\Exceptions\InvalidTranslation;
 use Maniaba\Translatable\Exceptions\SourceRevisionConflict;
 use stdClass;
 
-final class TranslationService
+final readonly class TranslationService
 {
-    private readonly EntityRegistry $registry;
-    private readonly Locales $locales;
-    private readonly StalePolicy $stalePolicy;
+    private EntityRegistry $registry;
+    private Locales $locales;
+    private StalePolicy $stalePolicy;
 
     public function __construct(
-        private readonly TranslationRepositoryInterface $repository,
-        private readonly Translatable $config,
+        private TranslationRepositoryInterface $repository,
+        private Translatable $config,
     ) {
         $this->registry = new EntityRegistry($config);
-        $this->locales = new Locales($config);
+        $this->locales  = new Locales($config);
         if ($config->maxValueBytes < 1) {
             throw InvalidTranslation::because('invalidConfig', ['maxValueBytes']);
         }
@@ -43,8 +43,9 @@ final class TranslationService
      */
     public function dataset(Model $model, array|Entity $rows): TranslationDataset
     {
-        $dataset = $this->emptyDataset();
+        $dataset    = $this->emptyDataset();
         $definition = $this->registry->forModel($model);
+
         foreach ($rows instanceof Entity ? [$rows] : $rows as $key => $row) {
             $raw = $this->rawRow($row);
             $dataset->add($definition, $this->rowReference($definition, $raw), $raw, $key);
@@ -61,9 +62,11 @@ final class TranslationService
     public function datasetFrom(array $selections): TranslationDataset
     {
         $dataset = $this->emptyDataset();
-        $index = 0;
+        $index   = 0;
+
         foreach ($selections as $selection) {
             $definition = $this->registry->forModel($selection['model']);
+
             foreach ($selection['rows'] as $row) {
                 $raw = $this->rawRow($row);
                 $dataset->add($definition, $this->rowReference($definition, $raw), $raw, $index++);
@@ -76,13 +79,14 @@ final class TranslationService
     /**
      * Attach or rebind entities to a shared snapshot without retaining the entities themselves.
      *
-     * @param array<Entity&TranslatableEntityInterface> $entities
+     * @param list<Entity&TranslatableEntityInterface> $entities
      */
     public function attach(Model $model, array $entities): TranslationDataset
     {
-        $dataset = $this->emptyDataset();
+        $dataset    = $this->emptyDataset();
         $definition = $this->registry->forModel($model);
         $references = [];
+
         foreach ($entities as $key => $entity) {
             $row = $entity->toRawArray();
             if (! isset($row[$definition->primaryKey])) {
@@ -122,6 +126,7 @@ final class TranslationService
     public function sourceHashes(EntityReference $reference, array $fields): array
     {
         $definition = $this->registry->forReference($reference);
+
         foreach ($fields as $field) {
             $definition->assertField($field);
         }
@@ -129,6 +134,7 @@ final class TranslationService
         $source = $definition->persisted($reference, $fields);
         $locale = $definition->localeFor($source);
         $hashes = [];
+
         foreach ($fields as $field) {
             $hashes[$field] = self::sourceHash($locale, $this->sourceText($source, $field));
         }
@@ -143,7 +149,9 @@ final class TranslationService
         return $this->repository->find($reference, $this->locales->target($locale), $field);
     }
 
-    /** @return list<Translation> */
+    /**
+     * @return list<Translation>
+     */
     public function listTranslations(EntityReference $reference, ?string $locale = null): array
     {
         $this->registry->forReference($reference);
@@ -170,7 +178,7 @@ final class TranslationService
     public function putMany(EntityReference $reference, string $locale, array $values, array $expectedSourceHashes = []): array
     {
         $definition = $this->registry->forReference($reference);
-        $target = $this->locales->target($locale);
+        $target     = $this->locales->target($locale);
 
         foreach ($values as $field => $value) {
             $definition->assertField((string) $field);
@@ -178,6 +186,7 @@ final class TranslationService
                 throw InvalidTranslation::because('invalidValue', [(string) $field]);
             }
         }
+
         foreach ($expectedSourceHashes as $field => $hash) {
             if (! array_key_exists($field, $values) || ! is_string($hash) || preg_match('/\A[0-9a-f]{64}\z/', $hash) !== 1) {
                 throw InvalidTranslation::because('invalidHash');
@@ -187,13 +196,14 @@ final class TranslationService
             return [];
         }
 
-        $source = $definition->persisted($reference, array_keys($values));
+        $source       = $definition->persisted($reference, array_keys($values));
         $sourceLocale = $definition->localeFor($source);
         if ($sourceLocale === $target) {
             throw InvalidTranslation::because('sourceLocale');
         }
 
         $translations = [];
+
         foreach ($values as $field => $value) {
             $original = $this->sourceText($source, $field);
             if ($original === null) {
@@ -206,14 +216,14 @@ final class TranslationService
             }
 
             $translations[] = new Translation([
-                'db_connection' => $reference->dbConnection,
-                'entity_type' => $reference->entityType,
-                'entity_id' => $reference->entityId,
-                'locale' => $target,
-                'field_name' => $field,
+                'db_connection'    => $reference->dbConnection,
+                'entity_type'      => $reference->entityType,
+                'entity_id'        => $reference->entityId,
+                'locale'           => $target,
+                'field_name'       => $field,
                 'translated_value' => $value,
-                'source_locale' => $sourceLocale,
-                'source_hash' => $hash,
+                'source_locale'    => $sourceLocale,
+                'source_hash'      => $hash,
             ]);
         }
 
@@ -241,7 +251,9 @@ final class TranslationService
         return $this->repository->delete($reference);
     }
 
-    /** @param array<string, mixed> $source */
+    /**
+     * @param array<string, mixed> $source
+     */
     private function sourceText(array $source, string $field): ?string
     {
         $value = $source[$field];
@@ -267,7 +279,9 @@ final class TranslationService
         return $row instanceof Entity ? $row->toRawArray() : (array) $row;
     }
 
-    /** @param array<string, mixed> $row */
+    /**
+     * @param array<string, mixed> $row
+     */
     private function rowReference(EntityDefinition $definition, array $row): EntityReference
     {
         $id = $row[$definition->primaryKey] ?? null;

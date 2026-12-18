@@ -9,6 +9,9 @@ use Maniaba\Translatable\Attributes\Translatable;
 use Maniaba\Translatable\Contracts\TranslatableEntityInterface;
 use Maniaba\Translatable\Traits\UseTranslatableTrait;
 
+/**
+ * @property bool $inspected
+ */
 #[Translatable(key: 'articles', fields: ['title', 'body'], sourceLocaleField: 'language')]
 final class Article extends Entity implements TranslatableEntityInterface
 {

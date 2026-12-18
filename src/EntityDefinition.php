@@ -12,7 +12,9 @@ use Maniaba\Translatable\Exceptions\InvalidDefinition;
 use Maniaba\Translatable\Exceptions\InvalidTranslation;
 use Maniaba\Translatable\Exceptions\SourceNotFound;
 
-/** @internal */
+/**
+ * @internal
+ */
 final readonly class EntityDefinition
 {
     public string $connection;
@@ -22,51 +24,59 @@ final readonly class EntityDefinition
     public ?string $sourceLocale;
     public ?string $sourceLocaleField;
 
-    /** @var list<string> */
+    /**
+     * @var list<string>
+     */
     public array $fields;
 
     private bool $numericPrimaryKey;
     private ?string $deletedField;
+
+    /**
+     * @var BaseConnection<mixed, mixed>
+     */
     private BaseConnection $db;
 
-    /** @param array<string, mixed> $binding */
+    /**
+     * @param array<string, mixed> $binding
+     */
     public function __construct(private Model $model, private array $binding, Translatable $config)
     {
-        $this->db = $model->db;
-        $group = $model->DBGroup ?? (ENVIRONMENT === 'testing' ? 'tests' : config(Database::class)->defaultGroup);
+        $this->db           = $model->db;
+        $group              = $model->DBGroup ?? (ENVIRONMENT === 'testing' ? 'tests' : config(Database::class)->defaultGroup);
         $explicitConnection = $binding['sourceConnection'] ?? null;
-        $this->connection = $explicitConnection ?? $group;
+        $this->connection   = $explicitConnection ?? $group;
 
         if ($explicitConnection === null && $this->db !== Database::connect($group)) {
             throw InvalidDefinition::because('ambiguousConnection', [$model::class]);
         }
 
-        $this->table = $this->column($model->table);
-        $this->primaryKey = $this->column($model->primaryKey);
-        $type = $binding['primaryKeyType'] ?? ($model->useAutoIncrement ? 'integer' : 'string');
+        $this->table      = $this->column($model->__get('table'));
+        $this->primaryKey = $this->column($model->__get('primaryKey'));
+        $type             = $binding['primaryKeyType'] ?? ($model->__get('useAutoIncrement') ? 'integer' : 'string');
         if (! in_array($type, ['integer', 'string'], true)) {
             throw InvalidDefinition::because('invalidDefinition', [$model::class]);
         }
         $this->numericPrimaryKey = $type === 'integer';
-        $this->deletedField = $model->useSoftDeletes ? $this->column($model->deletedField) : null;
-        $this->key = $binding['key'] ?? $this->table;
+        $this->deletedField      = $model->__get('useSoftDeletes') ? $this->column($model->__get('deletedField')) : null;
+        $this->key               = $binding['key'] ?? $this->table;
 
         EntityReference::assertIdentifier($this->connection, 'db_connection', 64);
         EntityReference::assertIdentifier($this->key, 'entity_type');
 
-        $fields = $binding['fields'] ?? [];
+        $fields      = $binding['fields'] ?? [];
         $fixedLocale = $binding['sourceLocale'] ?? null;
         $localeField = $binding['sourceLocaleField'] ?? null;
         if (! is_array($fields) || ! array_is_list($fields) || $fields === []
-            || ($fixedLocale !== null && $localeField !== null)
-            || ($fixedLocale === null && $localeField === null && $config->defaultSourceLocale === null)
+                                || ($fixedLocale !== null && $localeField !== null)
+                                || ($fixedLocale === null && $localeField === null && $config->defaultSourceLocale === null)
         ) {
             throw InvalidDefinition::because('invalidDefinition', [$model::class]);
         }
 
-        $this->fields = array_map($this->column(...), $fields);
+        $this->fields            = array_map($this->column(...), $fields);
         $this->sourceLocaleField = $localeField === null ? null : $this->column($localeField);
-        $this->sourceLocale = $this->sourceLocaleField === null
+        $this->sourceLocale      = $this->sourceLocaleField === null
             ? Locales::canonical($fixedLocale ?? $config->defaultSourceLocale)
             : null;
 
@@ -81,8 +91,8 @@ final readonly class EntityDefinition
 
     public function assertModel(Model $model): void
     {
-        if ($model->db !== $this->db || $model->table !== $this->table || $model->primaryKey !== $this->primaryKey
-            || ($model->useSoftDeletes ? $model->deletedField : null) !== $this->deletedField
+        if ($model->db !== $this->db || $model->__get('table') !== $this->table || $model->__get('primaryKey') !== $this->primaryKey
+                                     || ($model->__get('useSoftDeletes') ? $model->__get('deletedField') : null) !== $this->deletedField
         ) {
             throw InvalidDefinition::because('ambiguousConnection', [$model::class]);
         }
@@ -96,7 +106,7 @@ final readonly class EntityDefinition
             }
 
             $digits = ltrim((string) $id, '-0');
-            $id = $digits === '' ? '0' : (str_starts_with((string) $id, '-') ? '-' : '') . $digits;
+            $id     = $digits === '' ? '0' : (str_starts_with((string) $id, '-') ? '-' : '') . $digits;
         }
 
         return new EntityReference($this->connection, $this->key, (string) $id);
@@ -110,7 +120,7 @@ final readonly class EntityDefinition
     }
 
     /** @param list<string> $fields
-     *  @return array<string, mixed>
+     * @return array<string, mixed>
      */
     public function persisted(EntityReference $reference, array $fields): array
     {
@@ -131,7 +141,7 @@ final readonly class EntityDefinition
         }
 
         $result = $query->select($columns)->where($this->primaryKey, $reference->entityId)->limit(1)->get();
-        $row = $result !== false ? $result->getRowArray() : throw SourceNotFound::because('sourceReadFailure');
+        $row    = $result !== false ? $result->getRowArray() : throw SourceNotFound::because('sourceReadFailure');
 
         if ($row === null || $this->reference($row[$this->primaryKey])->entityId !== $reference->entityId) {
             throw SourceNotFound::because('sourceMissing');
@@ -140,7 +150,9 @@ final readonly class EntityDefinition
         return $row;
     }
 
-    /** @param array<string, mixed> $row */
+    /**
+     * @param array<string, mixed> $row
+     */
     public function localeFor(array $row): string
     {
         if ($this->sourceLocale !== null) {

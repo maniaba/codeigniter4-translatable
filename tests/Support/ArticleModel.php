@@ -11,7 +11,7 @@ final class ArticleModel extends PortalModel
     use UseTranslatableModelTrait;
 
     protected $returnType = Article::class;
-    protected $afterFind = ['markInspected'];
+    protected $afterFind  = ['markInspected'];
 
     protected function initialize(): void
     {
@@ -20,11 +20,12 @@ final class ArticleModel extends PortalModel
     }
 
     /** @param array<string, mixed> $event
-     *  @return array<string, mixed>
+     * @return array<string, mixed>
      */
     protected function markInspected(array $event): array
     {
         $entities = $event['singleton'] ? [$event['data']] : $event['data'];
+
         foreach ($entities as $entity) {
             if ($entity instanceof Article) {
                 $entity->inspected = true;

@@ -11,10 +11,14 @@ use Maniaba\Translatable\Exceptions\InvalidDefinition;
 use Maniaba\Translatable\Exceptions\InvalidTranslation;
 use ReflectionClass;
 
-/** @internal */
+/**
+ * @internal
+ */
 final class EntityRegistry
 {
-    /** @var array<class-string, TranslationAttribute|null> */
+    /**
+     * @var array<class-string, TranslationAttribute|null>
+     */
     private array $attributes = [];
 
     public function __construct(private readonly Translatable $config)
@@ -48,23 +52,25 @@ final class EntityRegistry
         throw InvalidTranslation::because('unregisteredReference');
     }
 
-    /** @return array<class-string<Model>, EntityDefinition> */
+    /**
+     * @return array<class-string<Model>, EntityDefinition>
+     */
     private function definitions(): array
     {
         $definitions = [];
-        $identities = [];
-        $aliases = [];
+        $identities  = [];
+        $aliases     = [];
 
         foreach ($this->config->entities as $key => $binding) {
             $class = is_int($key) ? ($binding['model'] ?? '') : $key;
             if (! is_array($binding) || ! is_string($class) || ! is_subclass_of($class, Model::class)
-                || isset($definitions[$class]) || isset($aliases[$class])
-                || array_diff(array_keys($binding), [
-                    'model', 'key', 'fields', 'sourceLocale', 'sourceLocaleField', 'sourceConnection',
-                    'primaryKeyType', 'sourceFactory', 'sourceScope', 'aliasOf',
-                ]) !== []
-                || (isset($binding['sourceFactory']) && (! isset($binding['sourceConnection']) || ! is_callable($binding['sourceFactory'])))
-                || (isset($binding['sourceScope']) && ! is_callable($binding['sourceScope']))
+                                     || isset($definitions[$class]) || isset($aliases[$class])
+                                     || array_diff(array_keys($binding), [
+                                         'model', 'key', 'fields', 'sourceLocale', 'sourceLocaleField', 'sourceConnection',
+                                         'primaryKeyType', 'sourceFactory', 'sourceScope', 'aliasOf',
+                                     ]) !== []
+                || (isset($binding['sourceFactory']) && (! isset($binding['sourceConnection']) || ! $this->isStaticMethod($binding['sourceFactory'])))
+                || (isset($binding['sourceScope']) && ! $this->isStaticMethod($binding['sourceScope']))
             ) {
                 throw InvalidDefinition::because('invalidDefinition', [is_string($class) ? $class : '']);
             }
@@ -85,7 +91,7 @@ final class EntityRegistry
             }
 
             $factory = $binding['sourceFactory'] ?? null;
-            $model = $factory === null ? model($class, false) : $factory();
+            $model   = $factory === null ? model($class, false) : $factory();
             if (! $model instanceof $class || $model::class !== $class) {
                 throw InvalidDefinition::because('invalidDefinition', [$class]);
             }
@@ -95,7 +101,7 @@ final class EntityRegistry
                 throw InvalidDefinition::because('duplicateDefinition');
             }
             $identities[$definition->connection][$definition->key] = true;
-            $definitions[$class] = $definition;
+            $definitions[$class]                                   = $definition;
         }
 
         foreach ($aliases as $class => $canonical) {
@@ -116,13 +122,13 @@ final class EntityRegistry
      */
     private function withAttribute(Model $model, array $binding): array
     {
-        $returnType = $model->returnType;
+        $returnType = $model->__get('returnType');
         if (! class_exists($returnType)) {
             return $binding;
         }
 
         if (! array_key_exists($returnType, $this->attributes)) {
-            $attributes = (new ReflectionClass($returnType))->getAttributes(TranslationAttribute::class);
+            $attributes                    = (new ReflectionClass($returnType))->getAttributes(TranslationAttribute::class);
             $this->attributes[$returnType] = isset($attributes[0]) ? $attributes[0]->newInstance() : null;
         }
 
@@ -136,10 +142,17 @@ final class EntityRegistry
         }
 
         return $binding + [
-            'key' => $attribute->key,
-            'fields' => $attribute->fields,
-            'sourceLocale' => $attribute->sourceLocale,
+            'key'               => $attribute->key,
+            'fields'            => $attribute->fields,
+            'sourceLocale'      => $attribute->sourceLocale,
             'sourceLocaleField' => $attribute->sourceLocaleField,
         ];
+    }
+
+    private function isStaticMethod(mixed $value): bool
+    {
+        return ((is_string($value) && str_contains($value, '::'))
+            || (is_array($value) && array_is_list($value) && count($value) === 2 && is_string($value[0]) && is_string($value[1])))
+            && is_callable($value);
     }
 }
