@@ -83,7 +83,9 @@ $articles = model(ArticleModel::class)
 
 Each filter uses the exact requested locale, a field declared on the model, and the full source identity. Matching follows the translation column's SQL collation. The default LIKE side is `both`. Use `after` for a prefix, `before` for a suffix, or `none` to search the entire value. The search text treats `%` and `_` as literal characters.
 
-Filters include stored translations from previous source revisions. Fallback and stale display policies apply when you localize the returned records. Use the model's registered source table as the outer `FROM` and the same MySQLi connection for the source model and translation storage.
+Filters include stored translations from previous source revisions. Fallback and stale display policies apply when you localize the returned records. Use the model's registered source table as the outer `FROM`.
+
+The source and storage may use different MySQLi database groups, databases and prefixes on the same MySQL server. The filter qualifies the translation table with its storage database and prefix. The source connection executes the query and needs `SELECT` access to that table. With distinct connections, the first filter checks MySQL's server UUID for each live connection and reuses the result for subsequent filters on those sessions.
 
 ### Models with a custom initialize
 

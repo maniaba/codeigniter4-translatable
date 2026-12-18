@@ -654,10 +654,54 @@ final class ManualTranslationTest extends CIUnitTestCase
         $this->assertSame(['Ž'], array_column($model->whereTranslation('de', 'title', 'Buchstabe')->findAll(), 'external_id'));
     }
 
-    public function testTranslationFilterRejectsSeparateStorageConnection(): void
+    public function testTranslationFiltersUseTheStorageDatabaseAndPrefixAcrossGroups(): void
     {
-        $this->expectException(InvalidTranslation::class);
-        (new ArticleModel())->whereTranslation('de', 'title', 'Titel');
+        $this->translations->DBGroup = 'catalogStorage';
+        $this->translations->table   = 'catalog_translations';
+        $migration                   = Services::migrations(null, null, false);
+        $this->assertTrue($migration->setNamespace('Maniaba\\Translatable')->latest('catalogStorage'));
+
+        $model     = new ArticleModel();
+        $id        = $this->sourceRecords();
+        $otherId   = $this->sourceRecords();
+        $reference = $this->service->reference($model, $id);
+        $erp       = $this->service->reference(new ErpModel(), $otherId);
+        $this->service->putMany($reference, 'de', ['title' => "Ordner ':language:' \\", 'body' => '100%_! Anleitung']);
+        $this->service->putMany($erp, 'de', ['title' => "Ordner ':language:' \\", 'body' => '100%_! Anleitung']);
+
+        $source  = Database::connect('tests');
+        $storage = Database::connect('catalogStorage');
+        $this->assertNotSame($source, $storage);
+        $this->assertNotSame($source->getDatabase(), $storage->getDatabase());
+        $this->assertNotSame($source->getPrefix(), $storage->getPrefix());
+        $prefix = $source->getPrefix();
+
+        $checks   = 0;
+        $listener = static function (Query $query) use (&$checks): void {
+            if (str_contains($query->getQuery(), '@@GLOBAL.server_uuid')) {
+                $checks++;
+            }
+        };
+        Events::on('DBQuery', $listener);
+
+        try {
+            $model->select('articles.*')
+                ->join('articles catalog_join', 'catalog_join.article_id = articles.article_id')
+                ->whereTranslation('de', 'title', "Ordner ':language:' \\")
+                ->likeTranslation('de', 'body', '100%_!', 'after')
+                ->where('catalog_join.language', 'bs');
+            $compiled = (clone $model->builder())->getCompiledSelect(false);
+            $this->assertStringContainsString(
+                '`' . $storage->getDatabase() . '`.`' . $storage->getPrefix() . 'catalog_translations`',
+                $compiled,
+            );
+            $this->assertSame($prefix, $source->getPrefix());
+            $articles = $model->findAll();
+            $this->assertSame([$id], array_map(static fn (Article $article): int => (int) $article->article_id, $articles));
+            $this->assertSame(2, $checks);
+        } finally {
+            Events::removeListener('DBQuery', $listener);
+        }
     }
 
     private function useSharedStorage(): void

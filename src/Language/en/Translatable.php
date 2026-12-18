@@ -35,6 +35,7 @@ return [
     'changedModelWriteId'         => 'Keep the original primary key when updating a model with translations.',
     'unresolvedModelWrite'        => 'CodeIgniter did not report the key of the source record written with translations.',
     'separateSourceTransaction'   => 'Commit the source transaction before writing translations on a separate connection.',
-    'translationFilterConnection' => 'Translation filters require the source model and the MySQL translation repository to share a database connection.',
+    'translationFilterConnection' => 'Translation filters require source and translation storage on the same MySQL server.',
+    'translationFilterDatabase'   => 'Select a MySQL database for the translation storage connection before filtering.',
     'invalidLikeSide'             => 'Invalid LIKE side {0}. Use before, after, both, or none.',
 ];

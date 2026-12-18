@@ -134,11 +134,11 @@ final readonly class TranslationService
             }
         }
 
-        if (! $this->repository instanceof TranslationRepository || ! $this->repository->usesConnection($model->db)) {
+        if (! $this->repository instanceof TranslationRepository) {
             throw InvalidTranslation::because('translationFilterConnection');
         }
 
-        return $this->repository->matchingTranslation($definition, $locale, $field, $value, $likeSide);
+        return $this->repository->matchingTranslation($model->db, $definition, $locale, $field, $value, $likeSide);
     }
 
     public static function sourceHash(string $sourceLocale, ?string $sourceValue): string

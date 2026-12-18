@@ -15,15 +15,24 @@ use Maniaba\Translatable\Contracts\TranslationRepositoryInterface;
 use Maniaba\Translatable\Entities\Translation;
 use Maniaba\Translatable\EntityDefinition;
 use Maniaba\Translatable\EntityReference;
+use Maniaba\Translatable\Exceptions\InvalidTranslation;
 use Maniaba\Translatable\Exceptions\StorageFailure;
 use Maniaba\Translatable\Models\TranslationModel;
+use mysqli;
+use WeakMap;
 
 final class TranslationRepository implements TranslationRepositoryInterface
 {
     private ?TranslationModel $model = null;
 
+    /**
+     * @var WeakMap<mysqli, string>
+     */
+    private readonly WeakMap $serverUuids;
+
     public function __construct(private readonly Translatable $config)
     {
+        $this->serverUuids = new WeakMap();
     }
 
     public function fetchBatch(string $dbConnection, string $entityType, array $entityIds, string $locale, array $fields): array
@@ -128,11 +137,17 @@ final class TranslationRepository implements TranslationRepositoryInterface
     }
 
     /**
-     * @internal The service checks that the source and storage share this connection.
+     * @internal Compile the predicate for execution on the source connection.
+     *
+     * @param BaseConnection<mixed, mixed> $db
      */
-    public function matchingTranslation(EntityDefinition $source, string $locale, string $field, string $value, ?string $likeSide): RawSql
+    public function matchingTranslation(BaseConnection $db, EntityDefinition $source, string $locale, string $field, string $value, ?string $likeSide): RawSql
     {
-        $db         = $this->connection();
+        $storage = $this->connection();
+        if ($db !== $storage && $this->serverUuid($db) !== $this->serverUuid($storage)) {
+            throw InvalidTranslation::because('translationFilterConnection');
+        }
+
         $outerTable = $db->protectIdentifiers($source->table, true, false);
         $outerId    = $db->escapeIdentifier($outerTable) . '.' . $db->escapeIdentifier($source->primaryKey);
         $alias      = strcasecmp($outerTable, 'translation_match') === 0 ? 'translation_match_row' : 'translation_match';
@@ -144,7 +159,7 @@ final class TranslationRepository implements TranslationRepositoryInterface
         $aliases  = $db->aliasedTables;
 
         try {
-            $subquery = $this->translationModel()->builder($this->config->table . ' ' . $alias)
+            $subquery = $this->filterBuilder($db, $storage, $alias)
                 ->select('1', false)
                 ->where([
                     'db_connection' => $source->connection,
@@ -167,6 +182,71 @@ final class TranslationRepository implements TranslationRepositoryInterface
             return new RawSql('EXISTS (' . $subquery->getCompiledSelect(false) . ')');
         } finally {
             $db->setAliasedTables($aliases);
+        }
+    }
+
+    /**
+     * @param BaseConnection<mixed, mixed> $db
+     */
+    private function serverUuid(BaseConnection $db): string
+    {
+        if ($db->getPlatform() !== 'MySQLi') {
+            throw InvalidTranslation::because('translationFilterConnection');
+        }
+
+        try {
+            $db->initialize();
+            $session = $db->getConnection();
+            if (! $session instanceof mysqli) {
+                throw InvalidTranslation::because('translationFilterConnection');
+            }
+
+            if (isset($this->serverUuids[$session])) {
+                return $this->serverUuids[$session];
+            }
+
+            $result = $db->newQuery()->select(new RawSql('@@GLOBAL.server_uuid AS server_uuid'))->get(null, 0, false);
+            $uuid   = $result !== false ? ($result->getRowArray()['server_uuid'] ?? null) : null;
+            if (! is_string($uuid) || $uuid === '') {
+                throw InvalidTranslation::because('translationFilterConnection');
+            }
+
+            return $this->serverUuids[$session] = $uuid;
+        } catch (DatabaseException $e) {
+            throw InvalidTranslation::because('translationFilterConnection', previous: $e);
+        }
+    }
+
+    /**
+     * @param BaseConnection<mixed, mixed> $sourceDb
+     * @param BaseConnection<mixed, mixed> $storageDb
+     *
+     * @return BaseBuilder<BaseConnection<mixed, mixed>>
+     */
+    private function filterBuilder(BaseConnection $sourceDb, BaseConnection $storageDb, string $alias): BaseBuilder
+    {
+        $model = $this->translationModel();
+        if ($sourceDb === $storageDb) {
+            return $model->builder($model->getTableName() . ' AS ' . $alias);
+        }
+
+        $database = $storageDb->getDatabase();
+        if ($database === '') {
+            throw InvalidTranslation::because('translationFilterDatabase');
+        }
+
+        $table     = $storageDb->protectIdentifiers($model->getTableName(), true, false);
+        $qualified = $sourceDb->escapeIdentifier($database) . '.' . $sourceDb->escapeIdentifier($table);
+        $prefix    = $sourceDb->getPrefix();
+
+        // The storage prefix is already part of the qualified FROM. Build on the source
+        // connection so CI4 quotes search values using that session's SQL mode.
+        $sourceDb->setPrefix('');
+
+        try {
+            return $sourceDb->table($qualified . ' AS ' . $alias);
+        } finally {
+            $sourceDb->setPrefix($prefix);
         }
     }
 
@@ -231,7 +311,7 @@ final class TranslationRepository implements TranslationRepositoryInterface
      */
     private function builder(): BaseBuilder
     {
-        return $this->connection()->table($this->config->table);
+        return $this->connection()->table($this->translationModel()->getTableName());
     }
 
     /**
