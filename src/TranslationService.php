@@ -4,17 +4,23 @@ declare(strict_types=1);
 
 namespace Maniaba\Translatable;
 
+use CodeIgniter\Entity\Entity;
 use CodeIgniter\Model;
 use Maniaba\Translatable\Config\Translatable;
+use Maniaba\Translatable\Contracts\TranslatableEntityInterface;
 use Maniaba\Translatable\Contracts\TranslationRepositoryInterface;
 use Maniaba\Translatable\Entities\Translation;
+use Maniaba\Translatable\Enums\StalePolicy;
+use Maniaba\Translatable\Exceptions\IncompleteProjection;
 use Maniaba\Translatable\Exceptions\InvalidTranslation;
 use Maniaba\Translatable\Exceptions\SourceRevisionConflict;
+use stdClass;
 
 final class TranslationService
 {
     private readonly EntityRegistry $registry;
     private readonly Locales $locales;
+    private readonly StalePolicy $stalePolicy;
 
     public function __construct(
         private readonly TranslationRepositoryInterface $repository,
@@ -25,6 +31,74 @@ final class TranslationService
         if ($config->maxValueBytes < 1) {
             throw InvalidTranslation::because('invalidConfig', ['maxValueBytes']);
         }
+        if ($config->batchSize < 1) {
+            throw InvalidTranslation::because('invalidConfig', ['batchSize']);
+        }
+        $this->stalePolicy = StalePolicy::tryFrom($config->stalePolicy)
+            ?? throw InvalidTranslation::because('invalidConfig', ['stalePolicy']);
+    }
+
+    /**
+     * @param array<int|string, array<string, mixed>|Entity|stdClass>|Entity $rows
+     */
+    public function dataset(Model $model, array|Entity $rows): TranslationDataset
+    {
+        $dataset = $this->emptyDataset();
+        $definition = $this->registry->forModel($model);
+        foreach ($rows instanceof Entity ? [$rows] : $rows as $key => $row) {
+            $raw = $this->rawRow($row);
+            $dataset->add($definition, $this->rowReference($definition, $raw), $raw, $key);
+        }
+
+        return $dataset;
+    }
+
+    /**
+     * Compose a batch from multiple registered source models. Output order follows the selections and their rows.
+     *
+     * @param list<array{model: Model, rows: array<int|string, array<string, mixed>|Entity|stdClass>}> $selections
+     */
+    public function datasetFrom(array $selections): TranslationDataset
+    {
+        $dataset = $this->emptyDataset();
+        $index = 0;
+        foreach ($selections as $selection) {
+            $definition = $this->registry->forModel($selection['model']);
+            foreach ($selection['rows'] as $row) {
+                $raw = $this->rawRow($row);
+                $dataset->add($definition, $this->rowReference($definition, $raw), $raw, $index++);
+            }
+        }
+
+        return $dataset;
+    }
+
+    /**
+     * Attach or rebind entities to a shared snapshot without retaining the entities themselves.
+     *
+     * @param array<Entity&TranslatableEntityInterface> $entities
+     */
+    public function attach(Model $model, array $entities): TranslationDataset
+    {
+        $dataset = $this->emptyDataset();
+        $definition = $this->registry->forModel($model);
+        $references = [];
+        foreach ($entities as $key => $entity) {
+            $row = $entity->toRawArray();
+            if (! isset($row[$definition->primaryKey])) {
+                continue;
+            }
+
+            $reference = $this->rowReference($definition, $row);
+            $dataset->add($definition, $reference, $row, null);
+            $references[$key] = $reference;
+        }
+
+        foreach ($references as $key => $reference) {
+            $entities[$key]->attachTranslationContext($reference, $dataset);
+        }
+
+        return $dataset;
     }
 
     public function reference(Model $model, int|string $id): EntityReference
@@ -176,5 +250,31 @@ final class TranslationService
         }
 
         return $value;
+    }
+
+    private function emptyDataset(): TranslationDataset
+    {
+        return new TranslationDataset($this->repository, $this->locales, $this->config->batchSize, $this->stalePolicy);
+    }
+
+    /**
+     * @param array<string, mixed>|Entity|stdClass $row
+     *
+     * @return array<string, mixed>
+     */
+    private function rawRow(array|Entity|stdClass $row): array
+    {
+        return $row instanceof Entity ? $row->toRawArray() : (array) $row;
+    }
+
+    /** @param array<string, mixed> $row */
+    private function rowReference(EntityDefinition $definition, array $row): EntityReference
+    {
+        $id = $row[$definition->primaryKey] ?? null;
+        if (! is_int($id) && ! is_string($id)) {
+            throw IncompleteProjection::because('incompleteProjection', [$definition->primaryKey]);
+        }
+
+        return $definition->reference($id);
     }
 }

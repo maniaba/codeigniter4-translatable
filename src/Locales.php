@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Maniaba\Translatable;
 
+use Config\App;
 use Maniaba\Translatable\Config\Translatable;
 use Maniaba\Translatable\Exceptions\InvalidTranslation;
 
@@ -13,9 +14,26 @@ final class Locales
     /** @var list<string> */
     private readonly array $allowed;
 
-    public function __construct(Translatable $config)
+    /** @var array<string, list<string>> */
+    private array $fallbacks = [];
+
+    public function __construct(private readonly Translatable $config)
     {
         $this->allowed = array_map(self::canonical(...), $config->supportedLocales);
+        foreach ($config->fallbackLocales as $locale => $fallbacks) {
+            $tag = $this->target((string) $locale);
+            if (isset($this->fallbacks[$tag]) || ! is_array($fallbacks) || ! array_is_list($fallbacks) || count($fallbacks) > 16) {
+                throw InvalidTranslation::because('invalidFallbacks');
+            }
+
+            $this->fallbacks[$tag] = array_values(array_unique(array_map($this->target(...), $fallbacks)));
+        }
+
+        $active = [];
+        $checked = [];
+        foreach (array_keys($this->fallbacks) as $locale) {
+            $this->checkCycles($locale, $active, $checked);
+        }
     }
 
     public static function canonical(string $locale): string
@@ -50,5 +68,38 @@ final class Locales
         }
 
         return $tag;
+    }
+
+    public function resolve(?string $locale): string
+    {
+        return self::canonical($locale ?? $this->config->defaultLocale
+            ?? (is_cli() ? config(App::class)->defaultLocale : service('request')->getLocale()));
+    }
+
+    /** @return list<string> */
+    public function fallbacks(string $locale): array
+    {
+        return $this->fallbacks[$locale] ?? [];
+    }
+
+    /**
+     * @param array<string, true> $active
+     * @param array<string, true> $checked
+     */
+    private function checkCycles(string $locale, array &$active, array &$checked): void
+    {
+        if (isset($checked[$locale])) {
+            return;
+        }
+        if (isset($active[$locale])) {
+            throw InvalidTranslation::because('invalidFallbacks');
+        }
+
+        $active[$locale] = true;
+        foreach ($this->fallbacks($locale) as $fallback) {
+            $this->checkCycles($fallback, $active, $checked);
+        }
+        unset($active[$locale]);
+        $checked[$locale] = true;
     }
 }

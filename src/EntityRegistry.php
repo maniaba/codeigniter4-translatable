@@ -5,13 +5,18 @@ declare(strict_types=1);
 namespace Maniaba\Translatable;
 
 use CodeIgniter\Model;
+use Maniaba\Translatable\Attributes\Translatable as TranslationAttribute;
 use Maniaba\Translatable\Config\Translatable;
 use Maniaba\Translatable\Exceptions\InvalidDefinition;
 use Maniaba\Translatable\Exceptions\InvalidTranslation;
+use ReflectionClass;
 
 /** @internal */
 final class EntityRegistry
 {
+    /** @var array<class-string, TranslationAttribute|null> */
+    private array $attributes = [];
+
     public function __construct(private readonly Translatable $config)
     {
     }
@@ -75,7 +80,7 @@ final class EntityRegistry
                 throw InvalidDefinition::because('invalidDefinition', [$class]);
             }
 
-            $definition = new EntityDefinition($model, $binding, $this->config);
+            $definition = new EntityDefinition($model, $this->withAttribute($model, $binding), $this->config);
             if (isset($identities[$definition->connection][$definition->key])) {
                 throw InvalidDefinition::because('duplicateDefinition');
             }
@@ -84,5 +89,39 @@ final class EntityRegistry
         }
 
         return $definitions;
+    }
+
+    /**
+     * @param array<string, mixed> $binding
+     *
+     * @return array<string, mixed>
+     */
+    private function withAttribute(Model $model, array $binding): array
+    {
+        $returnType = $model->returnType;
+        if (! class_exists($returnType)) {
+            return $binding;
+        }
+
+        if (! array_key_exists($returnType, $this->attributes)) {
+            $attributes = (new ReflectionClass($returnType))->getAttributes(TranslationAttribute::class);
+            $this->attributes[$returnType] = isset($attributes[0]) ? $attributes[0]->newInstance() : null;
+        }
+
+        $attribute = $this->attributes[$returnType];
+        if ($attribute === null) {
+            return $binding;
+        }
+
+        if (isset($binding['key']) && $binding['key'] !== $attribute->key) {
+            throw InvalidDefinition::because('invalidDefinition', [$model::class]);
+        }
+
+        return $binding + [
+            'key' => $attribute->key,
+            'fields' => $attribute->fields,
+            'sourceLocale' => $attribute->sourceLocale,
+            'sourceLocaleField' => $attribute->sourceLocaleField,
+        ];
     }
 }

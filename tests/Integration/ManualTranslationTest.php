@@ -5,13 +5,19 @@ declare(strict_types=1);
 namespace Maniaba\Translatable\Tests\Integration;
 
 use CodeIgniter\Config\Factories;
+use CodeIgniter\Database\Query;
+use CodeIgniter\Events\Events;
 use CodeIgniter\Test\CIUnitTestCase;
 use Config\Database;
 use Maniaba\Translatable\Config\Translatable;
 use Maniaba\Translatable\Exceptions\InvalidDefinition;
 use Maniaba\Translatable\Exceptions\InvalidTranslation;
+use Maniaba\Translatable\Exceptions\IncompleteProjection;
 use Maniaba\Translatable\Exceptions\SourceNotFound;
 use Maniaba\Translatable\Exceptions\SourceRevisionConflict;
+use Maniaba\Translatable\Exceptions\UnboundEntity;
+use Maniaba\Translatable\Tests\Support\Article;
+use Maniaba\Translatable\Tests\Support\ArticleModel;
 use Maniaba\Translatable\Tests\Support\ErpModel;
 use Maniaba\Translatable\Tests\Support\PortalModel;
 use Maniaba\Translatable\Tests\Support\TestDatabase;
@@ -26,6 +32,8 @@ final class ManualTranslationTest extends CIUnitTestCase
     protected function setUp(): void
     {
         parent::setUp();
+        \Config\Services::resetSingle('translatable');
+        Events::simulate(false);
         if (! getenv('TRANSLATABLE_MYSQL_SOCKET') && ! getenv('TRANSLATABLE_MYSQL_HOST')) {
             self::markTestSkipped('Set TRANSLATABLE_MYSQL_HOST or TRANSLATABLE_MYSQL_SOCKET for the MySQL integration suite.');
         }
@@ -159,6 +167,179 @@ final class ManualTranslationTest extends CIUnitTestCase
         } catch (InvalidTranslation) {
             self::assertSame([], $this->service->listTranslations($reference));
         }
+    }
+
+    public function testEntityReadsBatchLazilyAndKeepOriginalsAndCallbacks(): void
+    {
+        [$service, $model] = $this->entityIntegration();
+        $ids = $this->datasetRows(100);
+        $reference = $service->reference($model, $ids[0]);
+        $service->putMany($reference, 'de', ['title' => 'Titel', 'body' => '']);
+        $count = 0;
+        $listener = $this->translationSelectListener($count);
+
+        try {
+            $articles = $model->find($ids);
+            $first = $articles[0];
+            $original = $first->toArray();
+            $dirty = $first->hasChanged();
+            self::assertCount(100, $articles);
+            self::assertSame('PORTAL', $first->title);
+            self::assertTrue($first->inspected);
+            self::assertSame(0, $count);
+            self::assertSame('PORTAL', $first->translated('title', 'bs'));
+            self::assertSame(0, $count);
+            self::assertSame('Titel', $first->getTranslation('title', 'de'));
+            self::assertSame(1, $count);
+
+            foreach ($articles as $article) {
+                $article->translated('title', 'de');
+                $article->toLocalizedArray('de');
+            }
+            self::assertSame('', $first->toLocalizedArray('de')['body']);
+            self::assertSame($original, $first->toArray());
+            self::assertSame($dirty, $first->hasChanged());
+            self::assertSame(1, $count);
+            self::assertNull($first->getTranslation('title', 'en'));
+            self::assertNull($articles[99]->getTranslation('body', 'en'));
+            self::assertSame(2, $count);
+
+            $other = $model->where('article_id', $ids[1])->first();
+            self::assertInstanceOf(Article::class, $other);
+            self::assertNull($other->getTranslation('title', 'de'));
+            self::assertSame(3, $count);
+            self::assertSame([], $model->where('article_id', 0)->findAll());
+            self::assertSame(3, $count);
+        } finally {
+            Events::removeListener('DBQuery', $listener);
+        }
+    }
+
+    public function testDeferredFallbackStalenessAndRefresh(): void
+    {
+        [$service, $model] = $this->entityIntegration();
+        $id = $this->sourceRecords();
+        $reference = $service->reference($model, $id);
+        $service->putMany($reference, 'de', ['title' => 'Titel', 'body' => 'Text']);
+        $model->update($id, ['title' => 'Verzija 2']);
+
+        $entity = $model->find($id);
+        self::assertNull($entity->getTranslation('title', 'de'));
+        self::assertNull($entity->getTranslation('body', 'de-CH'));
+        self::assertSame('Text', $entity->translated('body', 'de-CH'));
+        self::assertSame('VERZIJA 2', $entity->translated('title', 'de-CH'));
+        $dataset = $service->dataset($model, $model->asArray()->where('article_id', $id)->findAll());
+        self::assertSame('Verzija 2', $dataset->localized('de')[0]['title']);
+        $service->put($reference, 'de', 'title', 'Neu');
+        self::assertSame('Verzija 2', $dataset->localized('de')[0]['title']);
+        $dataset->refresh();
+        self::assertSame('Neu', $dataset->localized('de')[0]['title']);
+
+        $this->translations->stalePolicy = 'use_stale';
+        $this->entityIntegration();
+        $model->update($id, ['language' => 'hr']);
+        self::assertSame('Neu', $model->find($id)->translated('title', 'de'));
+    }
+
+    public function testChunkCountDeduplicatesIdsAndKeepsSourcesSeparate(): void
+    {
+        $ids = $this->datasetRows(1200);
+        $model = new PortalModel();
+        $rows = $model->find($ids);
+        $count = 0;
+        $listener = $this->translationSelectListener($count);
+
+        try {
+            $dataset = $this->service->dataset($model, [...$rows, $rows[0]]);
+            $dataset->preload('de');
+            $dataset->preload('DE');
+            self::assertCount(1201, $dataset->localized('de'));
+            self::assertSame(3, $count);
+
+            $id = $this->sourceRecords();
+            $erp = new ErpModel();
+            $this->service->put($this->service->reference($erp, $id), 'de', 'title', 'ERP Titel');
+            $mixed = $this->service->datasetFrom([
+                ['model' => $model, 'rows' => [$model->find($id)]],
+                ['model' => $erp, 'rows' => [(object) $erp->find($id)]],
+            ]);
+            $local = $mixed->localized('de');
+            self::assertSame('Portal', $local[0]['title']);
+            self::assertSame('ERP Titel', $local[1]['title']);
+            self::assertSame(6, $count); // One upsert readback and two dataset groups.
+        } finally {
+            Events::removeListener('DBQuery', $listener);
+        }
+    }
+
+    public function testProjectionDoesNotTreatAnOmittedFieldAsNull(): void
+    {
+        [, $model] = $this->entityIntegration();
+        $id = $this->sourceRecords();
+        $article = $model->select('article_id, title, language')->find($id);
+        self::assertSame('PORTAL', $article->title);
+        $this->expectException(IncompleteProjection::class);
+        $article->translated('body', 'de');
+    }
+
+    public function testCloneAndSerializedEntityLoseTheirTranslationBinding(): void
+    {
+        [$service, $model] = $this->entityIntegration();
+        $id = $this->sourceRecords();
+        $article = $model->find($id);
+        $service->put($article->translationReference(), 'de', 'title', 'Private translation');
+        self::assertSame('Private translation', $article->translated('title', 'de'));
+        $serialized = serialize($article);
+        self::assertStringNotContainsString('Private translation', $serialized);
+
+        foreach ([clone $article, unserialize($serialized)] as $detached) {
+            self::assertSame($article->toArray(), $detached->toArray());
+            try {
+                $detached->translationReference();
+                self::fail('The entity still points to the original dataset.');
+            } catch (UnboundEntity) {
+                self::assertSame('PORTAL', $detached->title);
+            }
+        }
+    }
+
+    /** @return array{TranslationService, ArticleModel} */
+    private function entityIntegration(): array
+    {
+        unset($this->translations->entities[PortalModel::class]);
+        $this->translations->entities[ArticleModel::class] = [];
+        $this->translations->fallbackLocales = ['de-CH' => ['de']];
+        // Fallback policy is validated when the service is constructed.
+        $service = \Maniaba\Translatable\Config\Services::translatable(false);
+        \Config\Services::injectMock('translatable', $service);
+
+        return [$service, new ArticleModel()];
+    }
+
+    private function translationSelectListener(int &$count): \Closure
+    {
+        $listener = function (Query $query) use (&$count): void {
+            $sql = $query->getQuery();
+            if (preg_match('/\bSELECT\b/i', $sql) === 1 && str_contains($sql, $this->translations->table)) {
+                $count++;
+            }
+        };
+        Events::on('DBQuery', $listener);
+
+        return $listener;
+    }
+
+    /** @return list<int> */
+    private function datasetRows(int $count): array
+    {
+        $start = random_int(1, 2_000_000_000 - $count);
+        $ids = range($start, $start + $count - 1);
+        Database::connect('portal')->table('articles')->insertBatch(array_map(
+            static fn (int $id): array => ['article_id' => $id, 'title' => 'Portal', 'body' => 'Body', 'language' => 'bs'],
+            $ids,
+        ));
+
+        return $ids;
     }
 
     private function sourceRecords(): int
