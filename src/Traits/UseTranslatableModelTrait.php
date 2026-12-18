@@ -71,14 +71,14 @@ trait UseTranslatableModelTrait
 
     public function whereTranslation(string $locale, string $field, string $value): static
     {
-        $this->builder()->where(service('translatable')->translationExists($this, $locale, $field, $value));
+        $this->where(service('translatable')->translationExists($this, $locale, $field, $value));
 
         return $this;
     }
 
     public function likeTranslation(string $locale, string $field, string $match, string $side = 'both'): static
     {
-        $this->builder()->where(service('translatable')->translationExists($this, $locale, $field, $match, $side));
+        $this->where(service('translatable')->translationExists($this, $locale, $field, $match, $side));
 
         return $this;
     }
