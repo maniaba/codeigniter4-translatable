@@ -26,7 +26,7 @@ final class TranslationModel extends Model
     public function __construct(?Translatable $config = null)
     {
         $config ??= config('Translatable');
-        $this->table   = $config->tableName();
+        $this->table   = $config->table;
         $this->DBGroup = $config->DBGroup ?? config(Database::class)->defaultGroup;
 
         parent::__construct();

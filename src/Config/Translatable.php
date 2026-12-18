@@ -7,7 +7,6 @@ namespace Maniaba\Translatable\Config;
 use CodeIgniter\Config\BaseConfig;
 use CodeIgniter\Model;
 use Maniaba\Translatable\Enums\StalePolicy;
-use Maniaba\Translatable\Exceptions\TranslationException;
 
 class Translatable extends BaseConfig
 {
@@ -34,16 +33,4 @@ class Translatable extends BaseConfig
      * @var array<class-string<Model>, array<string, mixed>>
      */
     public array $entities = [];
-
-    /**
-     * @internal
-     */
-    public function tableName(): string
-    {
-        if (preg_match('/\A[A-Za-z_][A-Za-z0-9_]*\z/', $this->table) !== 1) {
-            throw TranslationException::because('invalidTable');
-        }
-
-        return $this->table;
-    }
 }

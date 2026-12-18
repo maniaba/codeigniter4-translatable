@@ -171,7 +171,7 @@ final class TranslationRepository implements TranslationRepositoryInterface
      */
     private function builder(): BaseBuilder
     {
-        return $this->connection()->table($this->config->tableName());
+        return $this->connection()->table($this->config->table);
     }
 
     /**

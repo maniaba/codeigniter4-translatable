@@ -3,7 +3,6 @@
 declare(strict_types=1);
 
 return [
-    'invalidTable'           => 'Configure an unqualified translation table name.',
     'storageDriver'          => 'Translation storage requires the MySQLi driver with InnoDB.',
     'storageFailure'         => 'The translation database operation failed.',
     'invalidIdentifier'      => 'Invalid translation identity component: {0}.',

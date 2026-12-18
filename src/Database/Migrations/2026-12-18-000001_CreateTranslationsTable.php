@@ -20,7 +20,7 @@ final class CreateTranslationsTable extends Migration
     public function __construct(?Forge $forge = null)
     {
         $config        = config('Translatable');
-        $this->table   = $config->tableName();
+        $this->table   = $config->table;
         $this->DBGroup = $config->DBGroup ?? config(Database::class)->defaultGroup;
 
         parent::__construct($forge);
