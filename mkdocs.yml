@@ -1,0 +1,23 @@
+site_name: CodeIgniter 4 Translatable
+site_url: https://maniaba.github.io/codeigniter4-translatable/
+repo_url: https://github.com/maniaba/codeigniter4-translatable
+edit_uri: edit/develop/docs/
+theme:
+  name: material
+plugins:
+  - search
+  - mike
+extra:
+  version:
+    provider: mike
+markdown_extensions:
+  - admonition
+  - pymdownx.highlight
+  - pymdownx.superfences
+nav:
+  - Home: index.md
+  - Getting started: installation.md
+  - Working with translations: usage.md
+  - API and configuration: reference.md
+  - Verification: verification.md
+  - Upgrading: upgrading.md
