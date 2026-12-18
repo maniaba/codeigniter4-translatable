@@ -6,6 +6,7 @@ namespace Maniaba\Translatable\Models;
 
 use CodeIgniter\Database\Exceptions\DatabaseException;
 use Maniaba\Translatable\Entities\Translation;
+use Maniaba\Translatable\EntityReference;
 use Maniaba\Translatable\Exceptions\StorageFailure;
 
 /**
@@ -24,6 +25,15 @@ final class TranslationModel extends BaseModel
         'source_locale',
         'source_hash',
     ];
+
+    public function whereEntityReference(EntityReference $reference): static
+    {
+        return $this->where([
+            'db_connection' => $reference->dbConnection,
+            'entity_type'   => $reference->entityType,
+            'entity_id'     => $reference->entityId,
+        ]);
+    }
 
     /**
      * @internal CI4 model reads assume the Builder returned a result, even when a failed query returns false.

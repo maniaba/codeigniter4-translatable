@@ -37,18 +37,19 @@ final readonly class TranslationRepository implements TranslationRepositoryInter
 
     public function find(EntityReference $reference, string $locale, string $field): ?Translation
     {
-        return $this->model->where($this->referenceConditions($reference) + ['locale' => $locale, 'field_name' => $field])
+        return $this->model->whereEntityReference($reference)
+            ->where(['locale' => $locale, 'field_name' => $field])
             ->selectTranslations(1)[0] ?? null;
     }
 
     public function listTranslations(EntityReference $reference, ?string $locale = null): array
     {
-        $conditions = $this->referenceConditions($reference);
+        $model = $this->model->whereEntityReference($reference);
         if ($locale !== null) {
-            $conditions['locale'] = $locale;
+            $model->where('locale', $locale);
         }
 
-        return $this->model->where($conditions)->orderBy('locale')->orderBy('field_name')->selectTranslations();
+        return $model->orderBy('locale')->orderBy('field_name')->selectTranslations();
     }
 
     public function upsertMany(array $translations): array
@@ -88,7 +89,7 @@ final readonly class TranslationRepository implements TranslationRepositoryInter
                 throw StorageFailure::because('storageFailure');
             }
 
-            $saved = $this->model->where($this->referenceConditions($reference))
+            $saved = $this->model->whereEntityReference($reference)
                 ->whereIn('locale', array_unique(array_column($rows, 'locale')))
                 ->whereIn('field_name', array_unique(array_column($rows, 'field_name')))
                 ->selectTranslations();
@@ -194,36 +195,24 @@ final readonly class TranslationRepository implements TranslationRepositoryInter
             throw new InvalidArgumentException(lang('Translatable.invalidLocale', ['']));
         }
 
-        $conditions = $this->referenceConditions($reference);
-        if ($locale !== null) {
-            $conditions['locale'] = $locale;
-        }
-        if ($field !== null) {
-            $conditions['field_name'] = $field;
-        }
-
         try {
-            if (! $this->model->where($conditions)->delete()) {
+            $model = $this->model->whereEntityReference($reference);
+            if ($locale !== null) {
+                $model->where('locale', $locale);
+            }
+            if ($field !== null) {
+                $model->where('field_name', $field);
+            }
+
+            if (! $model->delete()) {
                 throw StorageFailure::because('storageFailure');
             }
 
-            return $this->model->affectedRows();
+            return $model->affectedRows();
         } catch (DatabaseException $e) {
             $this->model->builder()->resetQuery();
 
             throw StorageFailure::because('storageFailure', previous: $e);
         }
-    }
-
-    /**
-     * @return array{db_connection: string, entity_type: string, entity_id: string}
-     */
-    private function referenceConditions(EntityReference $reference): array
-    {
-        return [
-            'db_connection' => $reference->dbConnection,
-            'entity_type'   => $reference->entityType,
-            'entity_id'     => $reference->entityId,
-        ];
     }
 }
