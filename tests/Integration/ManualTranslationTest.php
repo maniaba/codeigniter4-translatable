@@ -13,7 +13,6 @@ use CodeIgniter\I18n\Time;
 use CodeIgniter\Test\CIUnitTestCase;
 use Config\Database;
 use Config\Services as AppServices;
-use Maniaba\Translatable\Config\Services;
 use Maniaba\Translatable\Config\Translatable;
 use Maniaba\Translatable\EntityReference;
 use Maniaba\Translatable\Exceptions\IncompleteProjection;
@@ -48,7 +47,7 @@ final class ManualTranslationTest extends CIUnitTestCase
     protected function setUp(): void
     {
         parent::setUp();
-        Services::resetSingle('translatable');
+        AppServices::resetSingle('translatable');
         Events::simulate(false);
         if (! getenv('TRANSLATABLE_MYSQL_SOCKET') && ! getenv('TRANSLATABLE_MYSQL_HOST')) {
             $this->markTestSkipped('Set TRANSLATABLE_MYSQL_HOST or TRANSLATABLE_MYSQL_SOCKET for the MySQL integration suite.');
@@ -63,7 +62,7 @@ final class ManualTranslationTest extends CIUnitTestCase
         $this->translations->table            = 'stored_translations';
         $this->translations->supportedLocales = ['de', 'de-CH', 'ar', 'en'];
         Factories::injectMock('config', Translatable::class, $this->translations);
-        $this->service = Services::translatable();
+        $this->service = service('translatable');
 
         if ($initialize) {
             foreach (['portal', 'erp'] as $group) {
@@ -342,7 +341,7 @@ final class ManualTranslationTest extends CIUnitTestCase
     {
         $id        = $this->sourceRecords();
         $reference = $this->service->reference(new ErpModel(), $id);
-        $service   = Services::translatable(false);
+        $service   = single_service('translatable');
 
         $this->assertSame(ErpModel::class, $reference->modelClass);
         $service->put($reference, 'de', 'title', 'ERP Titel');
@@ -742,8 +741,8 @@ final class ManualTranslationTest extends CIUnitTestCase
         $this->translations->table   = 'shared_translations';
         $migration                   = AppServices::migrations(null, null, false);
         $this->assertTrue($migration->setNamespace('Maniaba\\Translatable')->latest('tests'));
-        Services::resetSingle('translatable');
-        $this->service = Services::translatable();
+        AppServices::resetSingle('translatable');
+        $this->service = service('translatable');
     }
 
     public function testDeferredFallbackStalenessAndRefresh(): void
@@ -842,8 +841,8 @@ final class ManualTranslationTest extends CIUnitTestCase
     {
         $this->translations->fallbackLocales = ['de-CH' => ['de']];
         // Fallback policy is validated when the service is constructed.
-        $service = Services::translatable(false);
-        Services::injectMock('translatable', $service);
+        $service = single_service('translatable');
+        AppServices::injectMock('translatable', $service);
 
         return [$service, new ArticleModel()];
     }

@@ -8,8 +8,10 @@ use App\Models\SmokeSource;
 use CodeIgniter\CLI\BaseCommand;
 use CodeIgniter\CLI\CLI;
 use Config\Database;
+use Config\Services;
 use Config\Translatable;
-use Maniaba\Translatable\Config\Services;
+use Maniaba\Translatable\Config\Translatable as PackageTranslatable;
+use Maniaba\Translatable\TranslationService;
 use RuntimeException;
 
 final class SmokeTranslations extends BaseCommand
@@ -23,7 +25,17 @@ final class SmokeTranslations extends BaseCommand
      */
     public function run(array $params): void
     {
-        $config = config(Translatable::class);
+        $config = config('Translatable');
+        if ($params === ['defaults']) {
+            if ($config === null || $config::class !== PackageTranslatable::class || ! service('translatable') instanceof TranslationService) {
+                throw new RuntimeException('The default package config or service was not discovered.');
+            }
+
+            CLI::write('Default package config and service discovered.');
+
+            return;
+        }
+
         if (! $config instanceof Translatable || $config->table !== 'smoke_translations' || $config->defaultLocale !== 'de') {
             throw new RuntimeException('The application config override or its cached value was not resolved.');
         }
@@ -36,9 +48,13 @@ final class SmokeTranslations extends BaseCommand
         $forge->addPrimaryKey('id');
         $forge->createTable('smoke_source', true);
 
-        $source       = model(SmokeSource::class);
-        $id           = $source->withTranslations('de', ['title' => 'Übersetzt'])->insert(['title' => 'Original']);
-        $translations = Services::translatable();
+        $source = model(SmokeSource::class);
+        $id     = $source->withTranslations('de', ['title' => 'Übersetzt'])->insert(['title' => 'Original']);
+        if ($params === ['override'] && Services::$translationCreations !== 1) {
+            throw new RuntimeException('The model trait did not use the application service factory.');
+        }
+
+        $translations = service('translatable');
         $reference    = $translations->reference($source, $id);
         $exact        = $source->whereTranslation('de', 'title', 'Übersetzt')->find($id);
         $partial      = $source->likeTranslation('de', 'title', 'Übers', 'after')->find($id);

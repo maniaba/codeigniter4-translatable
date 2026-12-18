@@ -12,7 +12,6 @@ composer require --no-interaction --no-update maniaba/codeigniter4-translatable:
 composer update maniaba/codeigniter4-translatable --no-dev --no-interaction
 mkdir -p app/Commands
 cp "$checkout"/tests/AppStarter/Commands/*.php app/Commands/
-cp "$checkout"/tests/AppStarter/Config/*.php app/Config/
 cp "$checkout"/tests/AppStarter/Models/*.php app/Models/
 
 export app_baseURL=https://example.com/
@@ -25,6 +24,9 @@ export database_default_database=translatable_storage
 export database_default_DBPrefix="smoke_$(php -r 'echo bin2hex(random_bytes(4));')_"
 export CI_ENVIRONMENT=development
 
+php spark smoke:translations defaults
+cp "$checkout"/tests/AppStarter/Config/*.php app/Config/
+
 # Populate and read the config cache through the normal AppStarter boot path.
 sed -i 's/\$configCacheEnabled = false/\$configCacheEnabled = true/' app/Config/Optimize.php
 php spark migrate -n 'Maniaba\Translatable'
@@ -36,3 +38,6 @@ PHP
 php public/index.php translation-smoke
 test -f writable/cache/FactoriesCache_config
 translatable_defaultLocale=en php public/index.php translation-smoke
+
+cp "$checkout"/tests/AppStarter/Overrides/Services.php app/Config/Services.php
+php spark smoke:translations override

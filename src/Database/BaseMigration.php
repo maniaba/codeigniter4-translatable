@@ -19,7 +19,8 @@ abstract class BaseMigration extends Migration
      */
     public function __construct(?Forge $forge = null)
     {
-        $config        = Translatable::resolve();
+        /** @var Translatable $config */
+        $config        = config('Translatable');
         $this->table   = $config->table;
         $this->DBGroup = $config->DBGroup ?? config(Database::class)->defaultGroup;
 

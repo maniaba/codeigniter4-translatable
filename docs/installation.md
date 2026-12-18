@@ -30,4 +30,6 @@ php spark migrate -g localization -n 'Maniaba\Translatable'
 
 CI4 discovers the service, config, language files and migration through the package namespace. Keep migrations and feature activation under the application's control. Localize framework and interface messages with CI4's `lang()` files.
 
+Use `config('Translatable')` and `service('translatable')` to resolve the application overrides. To supply your own service factory, define `translatable()` in `app/Config/Services.php`.
+
 Declare `#[Translatable]` on each source model you want to translate. See the [model and entity example](usage.md#model-and-entity-integration).

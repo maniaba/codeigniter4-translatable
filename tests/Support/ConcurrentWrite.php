@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 use CodeIgniter\Config\Factories;
 use Config\Database;
-use Maniaba\Translatable\Config\Services;
 use Maniaba\Translatable\Config\Translatable;
 use Maniaba\Translatable\Tests\Support\PortalModel;
 use Maniaba\Translatable\Tests\Support\TestDatabase;
@@ -18,7 +17,7 @@ $config          = new Translatable();
 $config->DBGroup = 'localization';
 $config->table   = 'stored_translations';
 Factories::injectMock('config', Translatable::class, $config);
-$service   = Services::translatable();
+$service   = service('translatable');
 $reference = $service->reference(new PortalModel(), $id);
 
 fwrite(STDOUT, "ready\n");
