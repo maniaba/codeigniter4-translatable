@@ -4,12 +4,9 @@ declare(strict_types=1);
 
 namespace Maniaba\Translatable\Models;
 
-use CodeIgniter\Model;
-use Config\Database;
-use Maniaba\Translatable\Config\Translatable;
 use Maniaba\Translatable\Entities\Translation;
 
-final class TranslationModel extends Model
+final class TranslationModel extends BaseModel
 {
     protected $returnType    = Translation::class;
     protected $allowedFields = [
@@ -22,13 +19,4 @@ final class TranslationModel extends Model
         'source_locale',
         'source_hash',
     ];
-
-    public function __construct(?Translatable $config = null)
-    {
-        $config ??= config('Translatable');
-        $this->table   = $config->table;
-        $this->DBGroup = $config->DBGroup ?? config(Database::class)->defaultGroup;
-
-        parent::__construct();
-    }
 }

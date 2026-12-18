@@ -4,28 +4,11 @@ declare(strict_types=1);
 
 namespace Maniaba\Translatable\Database\Migrations;
 
-use CodeIgniter\Database\BaseConnection;
-use CodeIgniter\Database\Forge;
-use CodeIgniter\Database\Migration;
-use Config\Database;
+use Maniaba\Translatable\Database\BaseMigration;
 use Maniaba\Translatable\Exceptions\StorageFailure;
 
-final class CreateTranslationsTable extends Migration
+final class CreateTranslationsTable extends BaseMigration
 {
-    private readonly string $table;
-
-    /**
-     * @param Forge<BaseConnection<mixed, mixed>>|null $forge
-     */
-    public function __construct(?Forge $forge = null)
-    {
-        $config        = config('Translatable');
-        $this->table   = $config->table;
-        $this->DBGroup = $config->DBGroup ?? config(Database::class)->defaultGroup;
-
-        parent::__construct($forge);
-    }
-
     public function up(): void
     {
         if ($this->db->getPlatform() !== 'MySQLi') {
