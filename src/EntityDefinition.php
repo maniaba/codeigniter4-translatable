@@ -7,6 +7,7 @@ namespace Maniaba\Translatable;
 use CodeIgniter\Database\BaseConnection;
 use CodeIgniter\Model;
 use Config\Database;
+use Maniaba\Translatable\Attributes\Translatable as TranslationAttribute;
 use Maniaba\Translatable\Config\Translatable;
 use Maniaba\Translatable\Exceptions\InvalidDefinition;
 use Maniaba\Translatable\Exceptions\InvalidTranslation;
@@ -17,6 +18,11 @@ use Maniaba\Translatable\Exceptions\SourceNotFound;
  */
 final readonly class EntityDefinition
 {
+    /**
+     * @var class-string<Model>
+     */
+    public string $modelClass;
+
     public string $connection;
     public string $key;
     public string $table;
@@ -37,14 +43,12 @@ final readonly class EntityDefinition
      */
     private BaseConnection $db;
 
-    /**
-     * @param array<string, mixed> $binding
-     */
-    public function __construct(private Model $model, private array $binding, Translatable $config)
+    public function __construct(private Model $model, private TranslationAttribute $attribute, Translatable $config)
     {
+        $this->modelClass   = $model::class;
         $this->db           = $model->db;
         $group              = $model->DBGroup ?? (ENVIRONMENT === 'testing' ? 'tests' : config(Database::class)->defaultGroup);
-        $explicitConnection = $binding['sourceConnection'] ?? null;
+        $explicitConnection = $attribute->sourceConnection;
         $this->connection   = $explicitConnection ?? $group;
 
         if ($explicitConnection === null && $this->db !== Database::connect($group)) {
@@ -53,23 +57,23 @@ final readonly class EntityDefinition
 
         $this->table      = $this->column($model->__get('table'));
         $this->primaryKey = $this->column($model->__get('primaryKey'));
-        $type             = $binding['primaryKeyType'] ?? ($model->__get('useAutoIncrement') ? 'integer' : 'string');
+        $type             = $attribute->primaryKeyType ?? ($model->__get('useAutoIncrement') ? 'integer' : 'string');
         if (! in_array($type, ['integer', 'string'], true)) {
             throw InvalidDefinition::because('invalidDefinition', [$model::class]);
         }
         $this->numericPrimaryKey = $type === 'integer';
         $this->deletedField      = $model->__get('useSoftDeletes') ? $this->column($model->__get('deletedField')) : null;
-        $this->key               = $binding['key'] ?? $this->table;
+        $this->key               = $attribute->key ?? $this->table;
 
         EntityReference::assertIdentifier($this->connection, 'db_connection', 64);
         EntityReference::assertIdentifier($this->key, 'entity_type');
 
-        $fields      = $binding['fields'] ?? [];
-        $fixedLocale = $binding['sourceLocale'] ?? null;
-        $localeField = $binding['sourceLocaleField'] ?? null;
-        if (! is_array($fields) || ! array_is_list($fields) || $fields === []
-                                || ($fixedLocale !== null && $localeField !== null)
-                                || ($fixedLocale === null && $localeField === null && $config->defaultSourceLocale === null)
+        $fields      = $attribute->fields;
+        $fixedLocale = $attribute->sourceLocale;
+        $localeField = $attribute->sourceLocaleField;
+        if (! array_is_list($fields) || $fields === []
+                                     || ($fixedLocale !== null && $localeField !== null)
+                                     || ($fixedLocale === null && $localeField === null && $config->defaultSourceLocale === null)
         ) {
             throw InvalidDefinition::because('invalidDefinition', [$model::class]);
         }
@@ -109,7 +113,7 @@ final readonly class EntityDefinition
             $id     = $digits === '' ? '0' : (str_starts_with((string) $id, '-') ? '-' : '') . $digits;
         }
 
-        return new EntityReference($this->connection, $this->key, (string) $id);
+        return new EntityReference($this->connection, $this->key, (string) $id, $this->modelClass);
     }
 
     public function assertField(string $field): void
@@ -130,8 +134,8 @@ final readonly class EntityDefinition
         }
 
         $query = $this->db->table($this->table);
-        if (isset($this->binding['sourceScope'])) {
-            $scope = $this->binding['sourceScope'];
+        $scope = $this->attribute->sourceScope;
+        if (is_callable($scope)) {
             $query->groupStart();
             $scope($query, $this->model);
             $query->groupEnd();

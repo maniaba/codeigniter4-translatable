@@ -7,7 +7,6 @@ namespace Maniaba\Translatable;
 use CodeIgniter\Entity\Entity;
 use CodeIgniter\Model;
 use Maniaba\Translatable\Config\Translatable;
-use Maniaba\Translatable\Contracts\TranslatableEntityInterface;
 use Maniaba\Translatable\Contracts\TranslationRepositoryInterface;
 use Maniaba\Translatable\Entities\Translation;
 use Maniaba\Translatable\Enums\StalePolicy;
@@ -79,15 +78,20 @@ final readonly class TranslationService
     /**
      * Attach or rebind entities to a shared snapshot without retaining the entities themselves.
      *
-     * @param list<Entity&TranslatableEntityInterface> $entities
+     * @param array<array-key, Entity> $entities
      */
     public function attach(Model $model, array $entities): TranslationDataset
     {
-        $dataset    = $this->emptyDataset();
-        $definition = $this->registry->forModel($model);
-        $references = [];
+        $dataset     = $this->emptyDataset();
+        $definition  = $this->registry->forModel($model);
+        $attachments = [];
 
-        foreach ($entities as $key => $entity) {
+        foreach ($entities as $entity) {
+            $attach = [$entity, 'attachTranslationContext'];
+            if (! is_callable($attach)) {
+                continue;
+            }
+
             $row = $entity->toRawArray();
             if (! isset($row[$definition->primaryKey])) {
                 continue;
@@ -95,11 +99,11 @@ final readonly class TranslationService
 
             $reference = $this->rowReference($definition, $row);
             $dataset->add($definition, $reference, $row, null);
-            $references[$key] = $reference;
+            $attachments[] = [$attach, $reference];
         }
 
-        foreach ($references as $key => $reference) {
-            $entities[$key]->attachTranslationContext($reference, $dataset);
+        foreach ($attachments as [$attach, $reference]) {
+            $attach($reference, $dataset);
         }
 
         return $dataset;

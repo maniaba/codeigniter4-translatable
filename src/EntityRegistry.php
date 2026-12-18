@@ -17,9 +17,14 @@ use ReflectionClass;
 final class EntityRegistry
 {
     /**
-     * @var array<class-string, TranslationAttribute|null>
+     * @var array<class-string<Model>, TranslationAttribute>
      */
     private array $attributes = [];
+
+    /**
+     * @var array<string, array<string, class-string<Model>>>
+     */
+    private array $owners = [];
 
     public function __construct(private readonly Translatable $config)
     {
@@ -27,132 +32,98 @@ final class EntityRegistry
 
     public function forModel(Model $model): EntityDefinition
     {
-        $definition = $this->definitions()[$model::class] ?? null;
-        if ($definition === null) {
-            throw InvalidDefinition::because('unregisteredModel', [$model::class]);
-        }
-
+        $definition = $this->definition($model::class);
         $definition->assertModel($model);
+        $this->rememberIdentity($definition);
 
         return $definition;
     }
 
     public function forReference(EntityReference $reference): EntityDefinition
     {
-        foreach ($this->definitions() as $definition) {
-            if ($reference->dbConnection === $definition->connection && $reference->entityType === $definition->key) {
-                if ($definition->reference($reference->entityId)->entityId !== $reference->entityId) {
-                    throw InvalidTranslation::because('invalidIdentifier', ['entity_id']);
-                }
-
-                return $definition;
-            }
+        $class = $reference->modelClass;
+        if ($class === null || ! is_subclass_of($class, Model::class)) {
+            throw InvalidTranslation::because('unboundReference');
         }
 
-        throw InvalidTranslation::because('unregisteredReference');
+        $definition = $this->definition($class);
+        if ($reference->dbConnection !== $definition->connection || $reference->entityType !== $definition->key) {
+            throw InvalidTranslation::because('mismatchedReference');
+        }
+        if ($definition->reference($reference->entityId)->entityId !== $reference->entityId) {
+            throw InvalidTranslation::because('invalidIdentifier', ['entity_id']);
+        }
+
+        $this->rememberIdentity($definition);
+
+        return $definition;
     }
 
     /**
-     * @return array<class-string<Model>, EntityDefinition>
+     * @param class-string<Model> $class
      */
-    private function definitions(): array
+    private function definition(string $class): EntityDefinition
     {
-        $definitions = [];
-        $identities  = [];
-        $aliases     = [];
-
-        foreach ($this->config->entities as $key => $binding) {
-            $class = is_int($key) ? ($binding['model'] ?? '') : $key;
-            if (! is_array($binding) || ! is_string($class) || ! is_subclass_of($class, Model::class)
-                                     || isset($definitions[$class]) || isset($aliases[$class])
-                                     || array_diff(array_keys($binding), [
-                                         'model', 'key', 'fields', 'sourceLocale', 'sourceLocaleField', 'sourceConnection',
-                                         'primaryKeyType', 'sourceFactory', 'sourceScope', 'aliasOf',
-                                     ]) !== []
-                || (isset($binding['sourceFactory']) && (! isset($binding['sourceConnection']) || ! $this->isStaticMethod($binding['sourceFactory'])))
-                || (isset($binding['sourceScope']) && ! $this->isStaticMethod($binding['sourceScope']))
-            ) {
-                throw InvalidDefinition::because('invalidDefinition', [is_string($class) ? $class : '']);
-            }
-
-            if (isset($binding['aliasOf'])) {
-                if (! is_string($binding['aliasOf']) || array_diff(array_keys($binding), ['aliasOf', 'model']) !== []) {
-                    throw InvalidDefinition::because('invalidDefinition', [$class]);
-                }
-                $aliases[$class] = $binding['aliasOf'];
-
-                continue;
-            }
-
-            foreach (['key', 'sourceConnection', 'sourceLocale', 'sourceLocaleField', 'primaryKeyType'] as $option) {
-                if (isset($binding[$option]) && ! is_string($binding[$option])) {
-                    throw InvalidDefinition::because('invalidDefinition', [$class]);
-                }
-            }
-
-            $factory = $binding['sourceFactory'] ?? null;
-            $model   = $factory === null ? model($class, false) : $factory();
-            if (! $model instanceof $class || $model::class !== $class) {
+        $attribute = $this->attribute($class);
+        if ($attribute->aliasOf !== null) {
+            $class = $attribute->aliasOf;
+            if (! is_subclass_of($class, Model::class)) {
                 throw InvalidDefinition::because('invalidDefinition', [$class]);
             }
-
-            $definition = new EntityDefinition($model, $this->withAttribute($model, $binding), $this->config);
-            if (isset($identities[$definition->connection][$definition->key])) {
-                throw InvalidDefinition::because('duplicateDefinition');
-            }
-            $identities[$definition->connection][$definition->key] = true;
-            $definitions[$class]                                   = $definition;
-        }
-
-        foreach ($aliases as $class => $canonical) {
-            if (! isset($definitions[$canonical]) || isset($aliases[$canonical])) {
+            $attribute = $this->attribute($class);
+            if ($attribute->aliasOf !== null) {
                 throw InvalidDefinition::because('invalidDefinition', [$class]);
             }
-
-            $definitions[$class] = $definitions[$canonical];
         }
 
-        return $definitions;
+        $factory = $attribute->sourceFactory;
+        if (($factory !== null && ($attribute->sourceConnection === null || ! is_callable($factory)))
+            || ($attribute->sourceScope !== null && ! is_callable($attribute->sourceScope))
+        ) {
+            throw InvalidDefinition::because('invalidDefinition', [$class]);
+        }
+
+        $model = $factory === null ? model($class, false) : $factory();
+        if (! $model instanceof Model || $model::class !== $class) {
+            throw InvalidDefinition::because('invalidDefinition', [$class]);
+        }
+
+        return new EntityDefinition($model, $attribute, $this->config);
     }
 
     /**
-     * @param array<string, mixed> $binding
-     *
-     * @return array<string, mixed>
+     * @param class-string<Model> $class
      */
-    private function withAttribute(Model $model, array $binding): array
+    private function attribute(string $class): TranslationAttribute
     {
-        $returnType = $model->__get('returnType');
-        if (! class_exists($returnType)) {
-            return $binding;
+        if (isset($this->attributes[$class])) {
+            return $this->attributes[$class];
         }
 
-        if (! array_key_exists($returnType, $this->attributes)) {
-            $attributes                    = (new ReflectionClass($returnType))->getAttributes(TranslationAttribute::class);
-            $this->attributes[$returnType] = isset($attributes[0]) ? $attributes[0]->newInstance() : null;
+        $reflection = new ReflectionClass($class);
+        $attributes = $reflection->getAttributes(TranslationAttribute::class);
+        if (! $reflection->isInstantiable() || count($attributes) !== 1) {
+            throw InvalidDefinition::because('unregisteredModel', [$class]);
         }
 
-        $attribute = $this->attributes[$returnType];
-        if ($attribute === null) {
-            return $binding;
+        $attribute = $attributes[0]->newInstance();
+        if ($attribute->aliasOf !== null && ($attribute->fields !== [] || $attribute->key !== null
+                                                                       || $attribute->sourceLocale !== null || $attribute->sourceLocaleField !== null || $attribute->primaryKeyType !== null
+                                                                       || $attribute->sourceConnection !== null || $attribute->sourceFactory !== null || $attribute->sourceScope !== null)
+        ) {
+            throw InvalidDefinition::because('invalidDefinition', [$class]);
         }
 
-        if (isset($binding['key']) && $binding['key'] !== $attribute->key) {
-            throw InvalidDefinition::because('invalidDefinition', [$model::class]);
-        }
-
-        return $binding + [
-            'key'               => $attribute->key,
-            'fields'            => $attribute->fields,
-            'sourceLocale'      => $attribute->sourceLocale,
-            'sourceLocaleField' => $attribute->sourceLocaleField,
-        ];
+        return $this->attributes[$class] = $attribute;
     }
 
-    private function isStaticMethod(mixed $value): bool
+    private function rememberIdentity(EntityDefinition $definition): void
     {
-        return ((is_string($value) && str_contains($value, '::'))
-            || (is_array($value) && array_is_list($value) && count($value) === 2 && is_string($value[0]) && is_string($value[1])))
-            && is_callable($value);
+        $owner = $this->owners[$definition->connection][$definition->key] ?? null;
+        if ($owner !== null && $owner !== $definition->modelClass) {
+            throw InvalidDefinition::because('duplicateDefinition');
+        }
+
+        $this->owners[$definition->connection][$definition->key] = $definition->modelClass;
     }
 }

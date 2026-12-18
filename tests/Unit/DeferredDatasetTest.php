@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Maniaba\Translatable\Tests\Unit;
 
 use CodeIgniter\Test\CIUnitTestCase;
+use Maniaba\Translatable\Attributes\Translatable as TranslationAttribute;
 use Maniaba\Translatable\Config\Translatable;
 use Maniaba\Translatable\Contracts\TranslationRepositoryInterface;
 use Maniaba\Translatable\Exceptions\StorageFailure;
@@ -20,7 +21,6 @@ final class DeferredDatasetTest extends CIUnitTestCase
     {
         $config            = new Translatable();
         $config->batchSize = 1;
-        $config->entities  = [DeferredSourceModel::class => ['fields' => ['title'], 'sourceLocale' => 'bs']];
         $repository        = $this->createMock(TranslationRepositoryInterface::class);
         $calls             = [];
         $repository->expects($this->exactly(4))->method('fetchBatch')->willReturnCallback(
@@ -55,6 +55,7 @@ final class DeferredDatasetTest extends CIUnitTestCase
     }
 }
 
+#[TranslationAttribute(fields: ['title'], sourceLocale: 'bs')]
 final class DeferredSourceModel extends PortalModel
 {
     protected $DBGroup = 'default';

@@ -4,7 +4,6 @@
 | --- | --- | --- |
 | `DBGroup` | `null` | CI4 storage group, defaulting to the app's database `defaultGroup`. |
 | `table` | `translations` | Storage table name before the connection prefix. |
-| `entities` | `[]` | Trusted model bindings. Registrars can contribute a list of declarations, each with a `model` key. |
 | `defaultLocale` | `null` | Package-specific requested locale, ahead of CI4's request locale or CLI app default. |
 | `defaultSourceLocale` | `null` | Locale of original text when omitted from a model's declaration. |
 | `supportedLocales` | `[]` | Optional allowlist of target locales. |
@@ -15,11 +14,16 @@
 
 ## Trusted source identity
 
-The registered tuple is source connection, entity key, and primary key. The entity key defaults to the model's table. Choose a permanent key if the table might be renamed. Use `primaryKeyType` to declare `integer` or `string`. By default, auto-increment models use integer canonicalization. A string key retains its case and leading zeros. Composite keys are unsupported. Use `aliasOf` for a second model that addresses the same registered table on the same connection and uses the same primary key and soft-delete metadata.
+Each eligible model declares `#[Translatable(fields: [...])]`. The stored tuple is source connection, entity key, and primary key. The entity key defaults to the model's table. Choose a permanent key if the table might be renamed. Use `primaryKeyType` to declare `integer` or `string`. Auto-increment models use integer canonicalization by default. A string key retains its case and leading zeros.
 
-A source model normally uses its declared CI4 database group, or the group CI4 actually selected by default. For a custom connection, register a trusted `sourceFactory` that returns the registered model using the same connection as the caller. Pair it with an explicit `sourceConnection` logical identifier. A switched shared connection cannot be detected from object identity alone. Use a distinct trusted registration for each independent logical source. Source and translation storage groups may refer to different databases.
+References created by `$service->reference($model, $id)` or emitted by `$entity->translationReference()` include the model class. The service opens a fresh CI4 model or calls its declared factory, then checks the source identity against the reference. For a stored tuple or job payload, choose the known model in application code and rebuild the reference using the ID. Keep the source connection and key stable across model renames.
 
-The service checks persisted source text through a fresh native Builder with the registered table and CI4 soft-delete column. Register a trusted static `sourceScope` callable to apply application predicates such as tenant scope. Supply a class and method as config scalars. Apply source authorization in the host application, including for administrative reads and cleanup. Stored translations are scoped to the registered identity.
+Use `#[Translatable(aliasOf: ArticleModel::class)]` for a second model addressing the same table, connection, primary key and soft-delete metadata. Each other source must have a distinct connection and key pair. Conflicts between attributed models are detected when both are used by the same service instance.
+
+A source model normally uses its declared CI4 database group, or the group CI4 actually selected by default. For a custom connection, set the model attribute's `sourceFactory` to a trusted static callable returning the source model with the same connection as the caller. Pair it with an explicit `sourceConnection` identifier. A switched shared connection cannot be detected from object identity alone. Source and translation storage groups may refer to different databases.
+
+The service verifies persisted source text through a fresh native Builder with the model's table and CI4 soft-delete column. Set `sourceScope` in the attribute to a trusted static callable to add application predicates such as tenant scope. Apply source authorization in the host application, including for administrative reads and cleanup.
+
 
 ## Values and freshness
 

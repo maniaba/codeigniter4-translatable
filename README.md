@@ -11,20 +11,10 @@ In `app/Config/Translatable.php`:
 ```php
 namespace Config;
 
-use App\Models\ArticleModel;
-
 class Translatable extends \Maniaba\Translatable\Config\Translatable
 {
     public ?string $DBGroup = 'localization';
     public string $table = 'translations';
-
-    public array $entities = [
-        ArticleModel::class => [
-            'key' => 'articles',
-            'fields' => ['title', 'body'],
-            'sourceLocale' => 'bs',
-        ],
-    ];
 }
 ```
 
@@ -44,19 +34,17 @@ echo $translations->find($article, 'de', 'title')?->translated_value;
 
 Use `putMany()` for atomic multi-field edits and `listTranslations()` for administrative reads. Use `delete()`, `deleteLocale()` and `deleteAll()` for explicit cleanup. These operations address the registered source identity. Apply the host application's authorization before exposing them, including raw reads and cleanup of deleted originals.
 
-Storage and source groups serve different purposes. The reference contains the named source group selected by CI4, the registered entity key and the canonical primary key. Set `primaryKeyType` to `string` for string identifiers or `integer` for non-autoincrement integer keys. Use the same stable registration when renaming a model class. To expose one registered source through a second model, register the second model with `aliasOf` pointing to the canonical model class. If a custom connection is necessary, register a trusted `sourceFactory` callable and a unique `sourceConnection` identifier. The factory and caller must use the same connection instance. Use declarations with a `model` key when multiple Registrars contribute bindings to the config.
+Declare `#[Translatable(fields: ['title', 'body'], sourceLocale: 'bs')]` on `ArticleModel` to opt in. Its source group, entity key and canonical primary key identify the stored translation. The reference also carries the model class used by the service to verify the source. Use `reference($model, $id)` to build a reference from a model chosen by your application. Set `primaryKeyType` to `string` for string identifiers or `integer` for non-autoincrement integer keys. Keep the source group and entity key stable across model renames. Use `#[Translatable(aliasOf: ArticleModel::class)]` to expose the same source through a second model. For a custom connection, configure a trusted `sourceFactory` and unique `sourceConnection` in the model attribute. The factory and caller must use the same connection instance.
 
 For a guarded edit or import, capture `TranslationService::sourceHash($sourceLocale, $rawSourceText)` with the original text. Pass the captured hash to `put()` or the field-to-hash map to `putMany()`. `sourceHashes()` reads the current original values. If a source edit changes a submitted hash, the service throws `SourceRevisionConflict` before writing any fields. Writes against unchanged source text use last successful write wins. Changes after the source check are detectable from the stored hash, including when source and storage are on different connections.
 
-Empty translations are valid. Missing translations return `null` from `find()`. Writes require a persisted source in an eligible scope with a non-null text value and a target locale that differs from the source locale. The source check uses an independent native Builder on the registered model's connection. It honors the configured soft-delete field. Register a trusted `sourceScope` callable accepting the Builder and model for application-specific row visibility. The callable must add filtering predicates. Model callback filters and temporary Builder predicates must be expressed explicitly there.
+Empty translations are valid. Missing translations return `null` from `find()`. Writes require a persisted source in an eligible scope with a non-null text value and a target locale that differs from the source locale. The source check uses an independent native Builder on the registered model's connection. It honors the configured soft-delete field. Set the model attribute’s `sourceScope` to a trusted static callable accepting the Builder and model for application-specific row visibility. The callable must add filtering predicates. Model callback filters and temporary Builder predicates must be expressed explicitly there.
 
 Storage writes join an existing CI4 transaction on the storage connection. Its owner must commit on success or roll back on failure. The package starts and finishes the transaction when it owns the connection's transaction scope.
 
 ## Localize a result set
 
-Put the translatable fields on a registered entity with `#[Translatable(key: 'articles', fields: ['title', 'body'], sourceLocale: 'bs')]`, or declare them in config. An attributed model can use an empty config binding. A persisted language column can be declared as `sourceLocaleField` instead of a fixed source locale.
-
-An entity implementing `TranslatableEntityInterface` can use `UseTranslatableTrait`. Add `UseTranslatableModelTrait` to its model and call `$this->initializeTranslatable()` once, after the application's initialization and any callbacks that shape the result. Existing callbacks still run and the ordinary CI4 properties, array export and dirty tracking retain their native behavior.
+On the model, declare the fields and the source locale in `#[Translatable]`. A persisted language column can be declared as `sourceLocaleField` in place of a fixed locale. For automatic attachment, add `UseTranslatableModelTrait` and call `$this->initializeTranslatable()` from the model's `initialize()` method. Add `UseTranslatableTrait` to the entity to expose the localized read methods. Existing callbacks, property access, array export and dirty tracking retain their native behavior.
 
 ```php
 $articles = model(\App\Models\ArticleModel::class)->findAll(100);

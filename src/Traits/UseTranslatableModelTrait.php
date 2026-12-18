@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Maniaba\Translatable\Traits;
 
 use CodeIgniter\Entity\Entity;
-use Maniaba\Translatable\Contracts\TranslatableEntityInterface;
 
 trait UseTranslatableModelTrait
 {
@@ -22,7 +21,7 @@ trait UseTranslatableModelTrait
     protected function attachTranslationContext(array $event): array
     {
         $rows     = $event['singleton'] ? [$event['data']] : $event['data'];
-        $entities = array_filter($rows, static fn ($row): bool => $row instanceof Entity && $row instanceof TranslatableEntityInterface);
+        $entities = array_filter($rows, static fn ($row): bool => $row instanceof Entity && is_callable([$row, 'attachTranslationContext']));
 
         if ($entities !== []) {
             service('translatable')->attach($this, $entities);

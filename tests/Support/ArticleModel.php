@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace Maniaba\Translatable\Tests\Support;
 
+use Maniaba\Translatable\Attributes\Translatable;
 use Maniaba\Translatable\Traits\UseTranslatableModelTrait;
 
+#[Translatable(aliasOf: PortalModel::class)]
 final class ArticleModel extends PortalModel
 {
     use UseTranslatableModelTrait;

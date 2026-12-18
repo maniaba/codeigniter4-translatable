@@ -40,8 +40,12 @@ final class SmokeTranslations extends BaseCommand
         $translations = service('translatable');
         $reference    = $translations->reference($source, $id);
         $translations->put($reference, 'de', 'title', 'Übersetzt');
-        $data = $translations->dataset($source, [$source->find($id)])->localized();
-        if ($data[0]['title'] !== 'Übersetzt' || $reference->dbConnection !== config(Database::class)->defaultGroup) {
+        $data     = $translations->dataset($source, [$source->find($id)])->localized();
+        $fallback = $translations->dataset($source, [$source->find($id)])->localized('en');
+        if ($data[0]['title'] !== 'Übersetzt' || $fallback[0]['title'] !== 'Übersetzt'
+                                              || $reference->dbConnection !== config(Database::class)->defaultGroup
+                                              || $reference->modelClass !== SmokeSource::class
+        ) {
             throw new RuntimeException('Localization through the discovered service failed.');
         }
 

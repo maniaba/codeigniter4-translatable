@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Maniaba\Translatable\Config;
 
 use CodeIgniter\Config\BaseConfig;
-use CodeIgniter\Model;
 use Maniaba\Translatable\Enums\StalePolicy;
 
 class Translatable extends BaseConfig
@@ -28,9 +27,4 @@ class Translatable extends BaseConfig
     public int $batchSize      = 500;
     public string $stalePolicy = StalePolicy::Fallback->value;
     public int $maxValueBytes  = 1_048_576;
-
-    /**
-     * @var array<class-string<Model>, array<string, mixed>>
-     */
-    public array $entities = [];
 }

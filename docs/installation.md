@@ -8,23 +8,17 @@ After the package is published:
 composer require maniaba/codeigniter4-translatable
 ```
 
-Add `app/Config/Translatable.php` to choose the table and storage connection and register the source models.
+Add `app/Config/Translatable.php` to choose the table and storage connection.
 
 ```php
 <?php
 
 namespace Config;
 
-use App\Models\ArticleModel;
-
 class Translatable extends \Maniaba\Translatable\Config\Translatable
 {
     public ?string $DBGroup = 'localization';
     public string $table = 'translations';
-
-    public array $entities = [
-        ['model' => ArticleModel::class, 'fields' => ['title', 'body'], 'sourceLocale' => 'bs'],
-    ];
 }
 ```
 
@@ -35,3 +29,5 @@ php spark migrate -g localization -n 'Maniaba\Translatable'
 ```
 
 CI4 discovers the service, config, language files and migration through the package namespace. Keep migrations and feature activation under the application's control. Localize framework and interface messages with CI4's `lang()` files.
+
+Declare `#[Translatable]` on each source model you want to translate. See the [model and entity example](usage.md#model-and-entity-integration).

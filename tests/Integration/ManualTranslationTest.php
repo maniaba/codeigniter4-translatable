@@ -13,6 +13,7 @@ use CodeIgniter\Test\CIUnitTestCase;
 use Config\Database;
 use Config\Services;
 use Maniaba\Translatable\Config\Translatable;
+use Maniaba\Translatable\EntityReference;
 use Maniaba\Translatable\Exceptions\IncompleteProjection;
 use Maniaba\Translatable\Exceptions\InvalidDefinition;
 use Maniaba\Translatable\Exceptions\InvalidTranslation;
@@ -23,7 +24,9 @@ use Maniaba\Translatable\Exceptions\UnboundEntity;
 use Maniaba\Translatable\Tests\Support\Article;
 use Maniaba\Translatable\Tests\Support\ArticleModel;
 use Maniaba\Translatable\Tests\Support\ErpModel;
+use Maniaba\Translatable\Tests\Support\InjectedPortalModel;
 use Maniaba\Translatable\Tests\Support\PortalModel;
+use Maniaba\Translatable\Tests\Support\ScopedPortalModel;
 use Maniaba\Translatable\Tests\Support\StringKeyModel;
 use Maniaba\Translatable\Tests\Support\TestDatabase;
 use Maniaba\Translatable\TranslationService;
@@ -53,8 +56,6 @@ final class ManualTranslationTest extends CIUnitTestCase
         $this->translations                   = new Translatable();
         $this->translations->DBGroup          = 'localization';
         $this->translations->table            = 'stored_translations';
-        $binding                              = ['fields' => ['title', 'body'], 'sourceLocaleField' => 'language'];
-        $this->translations->entities         = [PortalModel::class => $binding, ErpModel::class => $binding];
         $this->translations->supportedLocales = ['de', 'de-CH', 'ar', 'en'];
         Factories::injectMock('config', Translatable::class, $this->translations);
         $this->service = service('translatable');
@@ -199,10 +200,9 @@ final class ManualTranslationTest extends CIUnitTestCase
 
     public function testRegisteredModelAliasUsesTheCanonicalSource(): void
     {
-        $this->translations->entities[ArticleModel::class] = ['aliasOf' => PortalModel::class];
-        $id                                                = $this->sourceRecords();
-        $model                                             = new ArticleModel();
-        $reference                                         = $this->service->reference(new PortalModel(), $id);
+        $id        = $this->sourceRecords();
+        $model     = new ArticleModel();
+        $reference = $this->service->reference(new PortalModel(), $id);
         $this->service->put($reference, 'de', 'title', 'Titel');
 
         $aliasReference = $model->find($id)->translationReference();
@@ -254,13 +254,44 @@ final class ManualTranslationTest extends CIUnitTestCase
         $this->service->reference(new PortalModel(Database::connect('erp', false)), 42);
     }
 
+    public function testReferenceResolvesInAFreshServiceWithoutDiscoveringOtherModels(): void
+    {
+        $id        = $this->sourceRecords();
+        $reference = $this->service->reference(new ErpModel(), $id);
+        $service   = \Maniaba\Translatable\Config\Services::translatable(false);
+
+        $this->assertSame(ErpModel::class, $reference->modelClass);
+        $service->put($reference, 'de', 'title', 'ERP Titel');
+        $this->assertSame('ERP Titel', $this->service->find($reference, 'de', 'title')->translated_value);
+    }
+
+    public function testReferenceRejectsAConnectionThatDoesNotMatchTheAttributedModel(): void
+    {
+        $id = $this->sourceRecords();
+
+        $this->expectException(InvalidTranslation::class);
+        $this->service->put(new EntityReference('erp', 'articles', (string) $id, PortalModel::class), 'de', 'title', 'Titel');
+    }
+
+    public function testReferenceRejectsAnIdentityWithoutItsModel(): void
+    {
+        $this->expectException(InvalidTranslation::class);
+        $this->service->find(new EntityReference('erp', 'articles', '42'), 'de', 'title');
+    }
+
+    public function testTwoModelsCannotClaimTheSameIdentityWithoutAnAlias(): void
+    {
+        $this->service->reference(new PortalModel(), 42);
+
+        $this->expectException(InvalidDefinition::class);
+        $this->service->reference(new ScopedPortalModel(), 42);
+    }
+
     public function testTrustedFactoryCanReverseResolveAnInjectedConnection(): void
     {
-        $id                                                                   = $this->sourceRecords();
-        $this->translations->entities[PortalModel::class]['sourceConnection'] = 'erp-catalog';
-        $this->translations->entities[PortalModel::class]['sourceFactory']    = PortalModel::class . '::forErpStorage';
-        $reference                                                            = $this->service->reference(PortalModel::forErpStorage(), $id);
-        $row                                                                  = $this->service->put($reference, 'de', 'title', 'Ersatzteile');
+        $id        = $this->sourceRecords();
+        $reference = $this->service->reference(InjectedPortalModel::forErpStorage(), $id);
+        $row       = $this->service->put($reference, 'de', 'title', 'Ersatzteile');
 
         $this->assertSame('erp-catalog', $reference->dbConnection);
         $this->assertSame(TranslationService::sourceHash('bs', 'ERP'), $row->source_hash);
@@ -268,9 +299,8 @@ final class ManualTranslationTest extends CIUnitTestCase
 
     public function testSourceScopeAppliesToPersistedWrites(): void
     {
-        $id                                                              = $this->sourceRecords();
-        $this->translations->entities[PortalModel::class]['sourceScope'] = PortalModel::class . '::englishSourceScope';
-        $reference                                                       = $this->service->reference(new PortalModel(), $id);
+        $id        = $this->sourceRecords();
+        $reference = $this->service->reference(new ScopedPortalModel(), $id);
 
         $this->expectException(SourceNotFound::class);
         $this->service->put($reference, 'de', 'title', 'Titel');
@@ -286,8 +316,7 @@ final class ManualTranslationTest extends CIUnitTestCase
         $forge->addPrimaryKey('external_id');
         $this->assertTrue($forge->createTable('external_articles'));
 
-        $this->translations->entities[StringKeyModel::class] = ['fields' => ['title'], 'sourceLocale' => 'bs'];
-        $model                                               = new StringKeyModel();
+        $model = new StringKeyModel();
 
         foreach (['00042', '42', 'Ž', 'ž'] as $key) {
             Database::connect('portal')->table('external_articles')->insert(['external_id' => $key, 'title' => 'Original']);
@@ -453,9 +482,7 @@ final class ManualTranslationTest extends CIUnitTestCase
      */
     private function entityIntegration(): array
     {
-        unset($this->translations->entities[PortalModel::class]);
-        $this->translations->entities[ArticleModel::class] = [];
-        $this->translations->fallbackLocales               = ['de-CH' => ['de']];
+        $this->translations->fallbackLocales = ['de-CH' => ['de']];
         // Fallback policy is validated when the service is constructed.
         $service = \Maniaba\Translatable\Config\Services::translatable(false);
         Services::injectMock('translatable', $service);

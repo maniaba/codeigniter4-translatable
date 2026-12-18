@@ -19,7 +19,36 @@ For an importer or editor that has a persisted source snapshot, capture `Transla
 
 ## Model and entity integration
 
-Use `UseTranslatableTrait` and implement `TranslatableEntityInterface` on a CI4 Entity. Metadata can be supplied by app config or a class attribute such as `#[Translatable(key: 'articles', fields: ['title', 'body'], sourceLocale: 'bs')]`. Use `UseTranslatableModelTrait` in the model and call `$this->initializeTranslatable()` in its `initialize()` method after any application initialization and existing callback registration. An attributed model still requires a config registration.
+Declare the metadata on the model and add the entity trait to enable localized reads. Call `initializeTranslatable()` after any application initialization or callback registration.
+
+```php
+use CodeIgniter\Entity\Entity;
+use CodeIgniter\Model;
+use Maniaba\Translatable\Attributes\Translatable;
+use Maniaba\Translatable\Traits\UseTranslatableModelTrait;
+use Maniaba\Translatable\Traits\UseTranslatableTrait;
+
+class Article extends Entity
+{
+    use UseTranslatableTrait;
+}
+
+#[Translatable(key: 'articles', fields: ['title', 'body'], sourceLocale: 'bs')]
+class ArticleModel extends Model
+{
+    use UseTranslatableModelTrait;
+
+    protected $table = 'articles';
+    protected $returnType = Article::class;
+
+    protected function initialize(): void
+    {
+        $this->initializeTranslatable();
+    }
+}
+```
+
+Models that return arrays and callers that use the service directly only need the model attribute.
 
 ```php
 $articles = $model->where('published', 1)->findAll(100);

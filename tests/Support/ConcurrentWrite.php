@@ -13,10 +13,9 @@ require __DIR__ . '/../../vendor/codeigniter4/framework/system/Test/bootstrap.ph
 
 [, $prefix, $id, $value] = $argv;
 Factories::injectMock('config', Database::class, new TestDatabase($prefix));
-$config           = new Translatable();
-$config->DBGroup  = 'localization';
-$config->table    = 'stored_translations';
-$config->entities = [PortalModel::class => ['fields' => ['title', 'body'], 'sourceLocaleField' => 'language']];
+$config          = new Translatable();
+$config->DBGroup = 'localization';
+$config->table   = 'stored_translations';
 Factories::injectMock('config', Translatable::class, $config);
 $service   = service('translatable');
 $reference = $service->reference(new PortalModel(), $id);
