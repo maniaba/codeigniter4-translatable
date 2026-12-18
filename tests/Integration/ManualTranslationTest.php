@@ -68,7 +68,7 @@ final class ManualTranslationTest extends CIUnitTestCase
             foreach (['portal', 'erp'] as $group) {
                 $forge = Database::forge($group);
                 $forge->addField([
-                    'article_id' => ['type' => 'INT', 'auto_increment' => true],
+                    'article_id' => ['type' => 'BIGINT', 'auto_increment' => true],
                     'title'      => ['type' => 'TEXT'],
                     'body'       => ['type' => 'TEXT', 'null' => true],
                     'language'   => ['type' => 'VARCHAR', 'constraint' => 64],
@@ -708,6 +708,23 @@ final class ManualTranslationTest extends CIUnitTestCase
 
         $this->assertSame(['42'], array_column($model->whereTranslation('de', 'title', 'Numerisch')->findAll(), 'external_id'));
         $this->assertSame(['Ž'], array_column($model->whereTranslation('de', 'title', 'Buchstabe')->findAll(), 'external_id'));
+    }
+
+    public function testTranslationFiltersKeepAdjacentBigintKeysDistinct(): void
+    {
+        $this->useSharedStorage();
+        $db    = Database::connect('tests');
+        $model = new ArticleModel();
+        $key   = '-9007199254740993';
+
+        foreach ([$key, '-9007199254740992'] as $id) {
+            $db->table('articles')->insert(['article_id' => $id, 'title' => 'Izvor', 'language' => 'bs']);
+        }
+
+        $this->service->put($this->service->reference($model, $key), 'de', 'title', 'Genau');
+        $matches = $model->whereTranslation('de', 'title', 'Genau')->asArray()->findAll();
+
+        $this->assertSame([$key], array_map(strval(...), array_column($matches, 'article_id')));
     }
 
     public function testTranslationFiltersRejectDifferentGroupsBeforeQuerying(): void

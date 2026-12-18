@@ -85,7 +85,9 @@ Each filter uses the exact requested locale, a field declared on the model, and 
 
 Filters include stored translations from previous source revisions. Fallback and stale display policies apply when you localize the returned records. Use the model's registered source table as the outer `FROM`.
 
-Both filters require the source model and translation storage to use the same shared MySQLi `DBGroup`. A filter throws `InvalidTranslation` when the connections differ, even on the same server. The service can still store, retrieve and localize translations across independent database groups.
+Both filters require the source model and translation storage to use the same shared `DBGroup`. A filter throws `InvalidTranslation` when the connections differ, even on the same server. The service can still store, retrieve and localize translations across independent database groups. The SQL comparison uses the driver's type conversion and exact comparison rules to preserve large integer IDs and distinguish textual IDs by case and trailing spaces.
+
+The MySQLi filters use `utf8mb4_0900_bin`, available in MySQL 8.0.17 and later.
 
 ### Models with a custom initialize
 

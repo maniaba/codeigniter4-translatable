@@ -8,8 +8,6 @@ use CodeIgniter\Database\BaseConnection;
 use CodeIgniter\Database\Exceptions\DatabaseException;
 use CodeIgniter\Database\RawSql;
 use CodeIgniter\I18n\Time;
-use CodeIgniter\Model;
-use Error;
 use InvalidArgumentException;
 use Maniaba\Translatable\Contracts\TranslationRepositoryInterface;
 use Maniaba\Translatable\Entities\Translation;
@@ -31,24 +29,16 @@ final readonly class TranslationRepository implements TranslationRepositoryInter
             return [];
         }
 
-        try {
-            return $this->model->where(['db_connection' => $dbConnection, 'entity_type' => $entityType, 'locale' => $locale])
-                ->whereIn('entity_id', $entityIds)
-                ->whereIn('field_name', $fields)
-                ->findAll();
-        } catch (DatabaseException|Error $e) {
-            throw $this->storageFailure($e);
-        }
+        return $this->model->where(['db_connection' => $dbConnection, 'entity_type' => $entityType, 'locale' => $locale])
+            ->whereIn('entity_id', $entityIds)
+            ->whereIn('field_name', $fields)
+            ->selectTranslations();
     }
 
     public function find(EntityReference $reference, string $locale, string $field): ?Translation
     {
-        try {
-            return $this->model->where($this->referenceConditions($reference) + ['locale' => $locale, 'field_name' => $field])
-                ->first();
-        } catch (DatabaseException|Error $e) {
-            throw $this->storageFailure($e);
-        }
+        return $this->model->where($this->referenceConditions($reference) + ['locale' => $locale, 'field_name' => $field])
+            ->selectTranslations(1)[0] ?? null;
     }
 
     public function listTranslations(EntityReference $reference, ?string $locale = null): array
@@ -58,11 +48,7 @@ final readonly class TranslationRepository implements TranslationRepositoryInter
             $conditions['locale'] = $locale;
         }
 
-        try {
-            return $this->model->where($conditions)->orderBy('locale')->orderBy('field_name')->findAll();
-        } catch (DatabaseException|Error $e) {
-            throw $this->storageFailure($e);
-        }
+        return $this->model->where($conditions)->orderBy('locale')->orderBy('field_name')->selectTranslations();
     }
 
     public function upsertMany(array $translations): array
@@ -102,11 +88,10 @@ final readonly class TranslationRepository implements TranslationRepositoryInter
                 throw StorageFailure::because('storageFailure');
             }
 
-            /** @var list<Translation> $saved */
             $saved = $this->model->where($this->referenceConditions($reference))
                 ->whereIn('locale', array_unique(array_column($rows, 'locale')))
                 ->whereIn('field_name', array_unique(array_column($rows, 'field_name')))
-                ->findAll();
+                ->selectTranslations();
             $byKey = [];
 
             foreach ($saved as $translation) {
@@ -121,8 +106,10 @@ final readonly class TranslationRepository implements TranslationRepositoryInter
             }
 
             return array_values(array_replace($rows, $byKey));
-        } catch (DatabaseException|Error $e) {
-            throw $this->storageFailure($e);
+        } catch (DatabaseException $e) {
+            $this->model->builder()->resetQuery();
+
+            throw StorageFailure::because('storageFailure', previous: $e);
         } finally {
             if ($owner && $db->transDepth > 0) {
                 $db->transRollback();
@@ -154,22 +141,25 @@ final readonly class TranslationRepository implements TranslationRepositoryInter
         if (! $this->usesConnection($db)) {
             throw InvalidTranslation::because('translationFilterConnection');
         }
-        if ($db->getPlatform() !== 'MySQLi') {
-            throw InvalidTranslation::because('translationFilterDriver');
-        }
-
         $outerTable = $db->protectIdentifiers($source->table, true, false);
         $outerId    = $db->escapeIdentifier($outerTable) . '.' . $db->escapeIdentifier($source->primaryKey);
         $alias      = strcasecmp($outerTable, 'translation_match') === 0 ? 'translation_match_row' : 'translation_match';
         $innerId    = $db->escapeIdentifier($alias) . '.' . $db->escapeIdentifier('entity_id');
 
-        // Use the same character comparison as the stored identifier. The length check
-        // keeps padding in a textual primary key from matching a different identity.
-        $sourceId = "CAST({$outerId} AS CHAR CHARACTER SET utf8mb4)";
-        $aliases  = $db->aliasedTables;
+        // The storage key is text. Match its exact spelling without implicit numeric coercion or space padding.
+        $driver  = $db->getPlatform();
+        $idMatch = match ($driver) {
+            'MySQLi'  => "{$innerId} = CAST({$outerId} AS CHAR CHARACTER SET utf8mb4) COLLATE utf8mb4_0900_bin",
+            'SQLite3' => "{$innerId} = CAST({$outerId} AS TEXT) COLLATE BINARY",
+            'Postgre' => "{$innerId} = CAST({$outerId} AS TEXT) COLLATE \"C\"",
+            'SQLSRV'  => "CAST(CAST({$innerId} AS NVARCHAR(MAX)) AS VARBINARY(MAX)) = CAST(CAST({$outerId} AS NVARCHAR(MAX)) AS VARBINARY(MAX))",
+            'OCI8'    => "UTL_RAW.CAST_TO_RAW({$innerId}) = UTL_RAW.CAST_TO_RAW(CAST({$outerId} AS VARCHAR2(512)))",
+            default   => throw InvalidTranslation::because('translationFilterDriver', [$driver]),
+        };
+        $aliases = $db->aliasedTables;
 
         try {
-            $subquery = $this->model->builder($this->model->getTableName() . ' AS ' . $alias)
+            $subquery = $this->model->builder($this->model->getTableName() . ' ' . $alias)
                 ->select('1', false)
                 ->where([
                     'db_connection' => $source->connection,
@@ -177,16 +167,19 @@ final readonly class TranslationRepository implements TranslationRepositoryInter
                     'locale'        => $locale,
                     'field_name'    => $field,
                 ], null, true)
-                ->where(new RawSql("{$innerId} = {$sourceId} COLLATE utf8mb4_bin"))
-                ->where(new RawSql("OCTET_LENGTH({$innerId}) = OCTET_LENGTH({$sourceId})"));
+                ->where(new RawSql($idMatch));
 
             if ($likeSide === null) {
                 $subquery->where('translated_value', $value, true);
             } else {
                 // Builder adds the wildcards for the selected side and quotes the bind.
-                $escape = $db->likeEscapeChar;
-                $match  = strtr($value, [$escape => $escape . $escape, '%' => $escape . '%', '_' => $escape . '_']);
-                $subquery->like('translated_value', $match, $likeSide, true);
+                $escape   = $db->likeEscapeChar;
+                $literals = [$escape => $escape . $escape, '%' => $escape . '%', '_' => $escape . '_'];
+                if ($driver === 'SQLSRV') {
+                    $literals['['] = $escape . '[';
+                }
+
+                $subquery->like('translated_value', strtr($value, $literals), $likeSide, true);
             }
 
             return new RawSql('EXISTS (' . $subquery->getCompiledSelect(false) . ')');
@@ -216,7 +209,9 @@ final readonly class TranslationRepository implements TranslationRepositoryInter
 
             return $this->model->affectedRows();
         } catch (DatabaseException $e) {
-            throw $this->storageFailure($e);
+            $this->model->builder()->resetQuery();
+
+            throw StorageFailure::because('storageFailure', previous: $e);
         }
     }
 
@@ -230,21 +225,5 @@ final readonly class TranslationRepository implements TranslationRepositoryInter
             'entity_type'   => $reference->entityType,
             'entity_id'     => $reference->entityId,
         ];
-    }
-
-    private function storageFailure(DatabaseException|Error $e): StorageFailure
-    {
-        // A thrown query can leave predicates on the model's shared Builder.
-        $this->model->builder()->resetQuery();
-
-        // When CI4 suppresses database exceptions, its model reads try to hydrate a false result.
-        if ($e instanceof Error && (($e->getTrace()[0]['class'] ?? null) !== Model::class || ! in_array($e->getMessage(), [
-            'Call to a member function getFirstRow() on false',
-            'Call to a member function getResult() on false',
-        ], true))) {
-            throw $e;
-        }
-
-        return StorageFailure::because('storageFailure', previous: $e);
     }
 }

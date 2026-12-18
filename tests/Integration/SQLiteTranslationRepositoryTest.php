@@ -7,12 +7,15 @@ namespace Maniaba\Translatable\Tests\Integration;
 use CodeIgniter\Config\Factories;
 use CodeIgniter\Test\CIUnitTestCase;
 use Config\Database;
+use Config\Services;
 use Maniaba\Translatable\Config\Translatable;
 use Maniaba\Translatable\Entities\Translation;
 use Maniaba\Translatable\EntityReference;
 use Maniaba\Translatable\Exceptions\StorageFailure;
 use Maniaba\Translatable\Models\TranslationModel;
 use Maniaba\Translatable\Repositories\TranslationRepository;
+use Maniaba\Translatable\Tests\Support\SQLiteSearchKeyModel;
+use Maniaba\Translatable\TranslationService;
 use PHPUnit\Framework\Attributes\RequiresPhpExtension;
 
 /**
@@ -76,5 +79,22 @@ final class SQLiteTranslationRepositoryTest extends CIUnitTestCase
         $this->assertCount(1, $repository->fetchBatch('source', 'articles', ['42'], 'de', ['title']));
         $this->assertSame(1, $repository->delete($reference, 'de'));
         $this->assertSame([], $repository->listTranslations($reference));
+
+        $forge->addField(['external_id' => ['type' => 'TEXT'], 'title' => ['type' => 'TEXT']]);
+        $forge->addPrimaryKey('external_id');
+        $this->assertTrue($forge->createTable('articles'));
+
+        foreach (['42', '42 ', '00042', 'Ž', 'ž'] as $id) {
+            $model->db->table('articles')->insert(['external_id' => $id, 'title' => 'Original']);
+        }
+
+        $service = new TranslationService($repository, $config);
+        Services::injectMock('translatable', $service);
+        $source = new SQLiteSearchKeyModel();
+        $service->put($service->reference($source, '42'), 'de', 'title', 'Titel');
+        $service->put($service->reference($source, 'Ž'), 'de', 'title', '100%_! Titel');
+
+        $this->assertSame(['42'], array_column($source->whereTranslation('de', 'title', 'Titel')->findAll(), 'external_id'));
+        $this->assertSame(['Ž'], array_column($source->likeTranslation('de', 'title', '100%_!', 'after')->findAll(), 'external_id'));
     }
 }
