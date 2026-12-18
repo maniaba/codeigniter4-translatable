@@ -12,7 +12,7 @@ abstract class BaseModel extends Model
 {
     public function __construct(?Translatable $config = null)
     {
-        $config ??= config('Translatable');
+        $config ??= Translatable::resolve();
         $this->table   = $config->table;
         $this->DBGroup = $config->DBGroup ?? config(Database::class)->defaultGroup;
 

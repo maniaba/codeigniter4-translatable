@@ -23,7 +23,7 @@ final class SmokeTranslations extends BaseCommand
      */
     public function run(array $params): void
     {
-        $config = config('Translatable');
+        $config = config(Translatable::class);
         if (! $config instanceof Translatable || $config->table !== 'smoke_translations' || $config->defaultLocale !== 'de') {
             throw new RuntimeException('The application config override or its cached value was not resolved.');
         }

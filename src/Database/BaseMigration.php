@@ -8,6 +8,7 @@ use CodeIgniter\Database\BaseConnection;
 use CodeIgniter\Database\Forge;
 use CodeIgniter\Database\Migration;
 use Config\Database;
+use Maniaba\Translatable\Config\Translatable;
 
 abstract class BaseMigration extends Migration
 {
@@ -18,7 +19,7 @@ abstract class BaseMigration extends Migration
      */
     public function __construct(?Forge $forge = null)
     {
-        $config        = config('Translatable');
+        $config        = Translatable::resolve();
         $this->table   = $config->table;
         $this->DBGroup = $config->DBGroup ?? config(Database::class)->defaultGroup;
 
