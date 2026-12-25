@@ -70,22 +70,22 @@ A separate write leaves previously loaded datasets as snapshots. Use `invalidate
 
 ### Filter records by stored translations
 
-Use the model trait's `whereTranslation($field, $value, $locale = null)` for equality and `likeTranslation($field, $text, $side = LikeSide::Both, $locale = null)` for a text match. Both add a correlated `EXISTS` condition to the native Query Builder, so other conditions, ordering, and pagination apply to the filtered originals.
+Use the model trait's `whereTranslation($field, $value, $locale = null)` for equality and `likeTranslation($field, $text, $side = LikeSideEnum::Both, $locale = null)` for a text match. Both add a correlated `EXISTS` condition to the native Query Builder, so other conditions, ordering, and pagination apply to the filtered originals.
 
 ```php
-use Maniaba\Translatable\Enums\LikeSide;
+use Maniaba\Translatable\Enums\LikeSideEnum;
 
 $articles = model(ArticleModel::class)
     ->where('published', 1)
     ->whereTranslation('title', 'Anleitung')
-    ->likeTranslation('body', 'Installation', LikeSide::Both)
+    ->likeTranslation('body', 'Installation', LikeSideEnum::Both)
     ->orderBy('id', 'DESC')
     ->paginate(20);
 ```
 
 Pass `locale: 'de'` to choose an explicit locale. When the argument is omitted or `null`, both filters use the package's configured default if set, CI4's current request locale on the web, or the application's default locale in CLI. Each filter matches only that locale, a field declared on the model, and the full source identity.
 
-Matching follows the translation column's SQL collation. The default LIKE side is `LikeSide::Both`. Use `LikeSide::After` for a prefix, `LikeSide::Before` for a suffix, or `LikeSide::None` to search the entire value. The strings `both`, `after`, `before` and `none` are also accepted. The search text treats `%` and `_` as literal characters.
+Matching follows the translation column's SQL collation. The default LIKE side is `LikeSideEnum::Both`. Use `LikeSideEnum::After` for a prefix, `LikeSideEnum::Before` for a suffix, or `LikeSideEnum::None` to search the entire value. The strings `both`, `after`, `before` and `none` are also accepted. The search text treats `%` and `_` as literal characters.
 
 Filters include stored translations from previous source revisions. Fallback and stale display policies apply when you localize the returned records. Use the model's registered source table as the outer `FROM`.
 
@@ -96,9 +96,9 @@ Both filters require the source model and translation storage to use the same sh
 Models use integer keys by default, including when `$useAutoIncrement` is false. Pass a PHP integer or a decimal integer string. The service canonicalizes leading zeros and accepts signed 64-bit integers. MySQLi and OCI8 storage also accept nonnegative integers through `18446744073709551615`. The source column must be able to store the ID.
 
 ```php
-use Maniaba\Translatable\Enums\PrimaryKeyType;
+use Maniaba\Translatable\Enums\PrimaryKeyTypeEnum;
 
-#[Translatable(fields: ['title'], sourceLocale: 'bs', primaryKeyType: PrimaryKeyType::String)]
+#[Translatable(fields: ['title'], sourceLocale: 'bs', primaryKeyType: PrimaryKeyTypeEnum::String)]
 class ArticleModel extends Model
 {
     use UseTranslatableModelTrait;

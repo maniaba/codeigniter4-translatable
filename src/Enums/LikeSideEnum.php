@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Maniaba\Translatable\Enums;
 
-enum LikeSide: string
+enum LikeSideEnum: string
 {
     case Both   = 'both';
     case Before = 'before';

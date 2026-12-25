@@ -7,7 +7,7 @@ namespace Maniaba\Translatable\Enums;
 /**
  * @internal CI4 drivers with tested translation filters.
  */
-enum FilterDriver: string
+enum FilterDriverEnum: string
 {
     case MySQLi  = 'MySQLi';
     case SQLite3 = 'SQLite3';

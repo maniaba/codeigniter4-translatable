@@ -11,8 +11,8 @@ use CodeIgniter\Model;
 use Maniaba\Translatable\Config\Translatable;
 use Maniaba\Translatable\Contracts\TranslationRepositoryInterface;
 use Maniaba\Translatable\Entities\Translation;
-use Maniaba\Translatable\Enums\LikeSide;
-use Maniaba\Translatable\Enums\StalePolicy;
+use Maniaba\Translatable\Enums\LikeSideEnum;
+use Maniaba\Translatable\Enums\StalePolicyEnum;
 use Maniaba\Translatable\Exceptions\IncompleteProjection;
 use Maniaba\Translatable\Exceptions\InvalidTranslation;
 use Maniaba\Translatable\Exceptions\SourceRevisionConflict;
@@ -24,7 +24,7 @@ final readonly class TranslationService
 {
     private EntityRegistry $registry;
     private Locales $locales;
-    private StalePolicy $stalePolicy;
+    private StalePolicyEnum $stalePolicy;
 
     public function __construct(
         private TranslationRepositoryInterface $repository,
@@ -38,7 +38,7 @@ final readonly class TranslationService
         if ($config->batchSize < 1) {
             throw InvalidTranslation::because('invalidConfig', ['batchSize']);
         }
-        $this->stalePolicy = StalePolicy::tryFrom($config->stalePolicy)
+        $this->stalePolicy = StalePolicyEnum::tryFrom($config->stalePolicy)
             ?? throw InvalidTranslation::because('invalidConfig', ['stalePolicy']);
     }
 
@@ -122,7 +122,7 @@ final readonly class TranslationService
     /**
      * @internal Build a predicate for the model trait using the SQL repository.
      */
-    public function translationExists(Model $model, string $field, string $value, LikeSide|string|null $likeSide = null, ?string $locale = null): RawSql
+    public function translationExists(Model $model, string $field, string $value, LikeSideEnum|string|null $likeSide = null, ?string $locale = null): RawSql
     {
         $definition = $this->registry->forModel($model);
         $definition->assertField($field);
@@ -130,7 +130,7 @@ final readonly class TranslationService
 
         if (is_string($likeSide)) {
             $side     = strtolower($likeSide);
-            $likeSide = LikeSide::tryFrom($side) ?? throw InvalidTranslation::because('invalidLikeSide', [$side]);
+            $likeSide = LikeSideEnum::tryFrom($side) ?? throw InvalidTranslation::because('invalidLikeSide', [$side]);
         }
 
         if (! $this->repository instanceof TranslationRepository) {

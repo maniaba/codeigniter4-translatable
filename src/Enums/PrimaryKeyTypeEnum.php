@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Maniaba\Translatable\Enums;
 
-enum PrimaryKeyType: string
+enum PrimaryKeyTypeEnum: string
 {
     case Integer = 'integer';
     case String  = 'string';

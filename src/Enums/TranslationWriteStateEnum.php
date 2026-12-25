@@ -7,7 +7,7 @@ namespace Maniaba\Translatable\Enums;
 /**
  * @internal
  */
-enum TranslationWriteState
+enum TranslationWriteStateEnum
 {
     case Idle;
     case Pending;

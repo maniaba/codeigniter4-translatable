@@ -8,6 +8,8 @@ Move source declarations from `Config\Translatable::$entities` and entity attrib
 
 The unreleased initial migration now creates a numeric `entity_id` and a text `entity_id_string`. Use the current migration for a clean installation. For an existing development table, preserve the translations before changing the schema and use each source model's declared key type when transferring its rows. A text key like `00042` belongs in `entity_id_string` and retains its leading zeros. Keep the inactive column `NULL`. Review the [identifier schema](usage.md#identifier-schema) before using translation filters.
 
-In model attributes and explicit `EntityReference` construction, replace `primaryKeyType: 'string'` with `primaryKeyType: PrimaryKeyType::String` and `primaryKeyType: 'integer'` with `primaryKeyType: PrimaryKeyType::Integer`. Applications reading `EntityReference::$primaryKeyType` now receive the enum and can use `->value` for its string representation.
+In model attributes and explicit `EntityReference` construction, replace `primaryKeyType: 'string'` with `primaryKeyType: PrimaryKeyTypeEnum::String` and `primaryKeyType: 'integer'` with `primaryKeyType: PrimaryKeyTypeEnum::Integer`. Applications reading `EntityReference::$primaryKeyType` now receive the enum and can use `->value` for its string representation.
 
-Move the locale from the first to the last argument in positional calls to `whereTranslation()` and `likeTranslation()`. For example, use `whereTranslation('title', 'Anleitung', locale: 'de')` or `likeTranslation('title', 'Anleitung', LikeSide::After, locale: 'de')`. Omit the locale to use the locale resolved by the package.
+Update imports and type hints for the public enums to `PrimaryKeyTypeEnum`, `LikeSideEnum` and `StalePolicyEnum` in `Maniaba\Translatable\Enums`.
+
+Move the locale from the first to the last argument in positional calls to `whereTranslation()` and `likeTranslation()`. For example, use `whereTranslation('title', 'Anleitung', locale: 'de')` or `likeTranslation('title', 'Anleitung', LikeSideEnum::After, locale: 'de')`. Omit the locale to use the locale resolved by the package.

@@ -6,7 +6,7 @@ namespace Maniaba\Translatable;
 
 use Maniaba\Translatable\Contracts\TranslationRepositoryInterface;
 use Maniaba\Translatable\Entities\Translation;
-use Maniaba\Translatable\Enums\StalePolicy;
+use Maniaba\Translatable\Enums\StalePolicyEnum;
 use Maniaba\Translatable\Exceptions\IncompleteProjection;
 use Maniaba\Translatable\Exceptions\InvalidTranslation;
 use Maniaba\Translatable\Repositories\TranslationRepository;
@@ -38,7 +38,7 @@ final class TranslationDataset
         private readonly TranslationRepositoryInterface $repository,
         private readonly Locales $locales,
         private readonly int $batchSize,
-        private readonly StalePolicy $stalePolicy,
+        private readonly StalePolicyEnum $stalePolicy,
     ) {
     }
 
@@ -201,7 +201,7 @@ final class TranslationDataset
 
             $this->load($candidate);
             $translation = $this->loaded[$candidate][$key][$field] ?? null;
-            if ($translation !== null && ($translation->source_hash === $hash || $this->stalePolicy === StalePolicy::UseStale)) {
+            if ($translation !== null && ($translation->source_hash === $hash || $this->stalePolicy === StalePolicyEnum::UseStale)) {
                 return $translation->translated_value;
             }
         }

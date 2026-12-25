@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Maniaba\Translatable\Config;
 
 use CodeIgniter\Config\BaseConfig;
-use Maniaba\Translatable\Enums\StalePolicy;
+use Maniaba\Translatable\Enums\StalePolicyEnum;
 
 class Translatable extends BaseConfig
 {
@@ -25,6 +25,6 @@ class Translatable extends BaseConfig
     public array $fallbackLocales = [];
 
     public int $batchSize      = 500;
-    public string $stalePolicy = StalePolicy::Fallback->value;
+    public string $stalePolicy = StalePolicyEnum::Fallback->value;
     public int $maxValueBytes  = 1_048_576;
 }

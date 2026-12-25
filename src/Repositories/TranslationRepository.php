@@ -16,9 +16,9 @@ use Maniaba\Translatable\Database\IdentifierSchema;
 use Maniaba\Translatable\Entities\Translation;
 use Maniaba\Translatable\EntityDefinition;
 use Maniaba\Translatable\EntityReference;
-use Maniaba\Translatable\Enums\FilterDriver;
-use Maniaba\Translatable\Enums\LikeSide;
-use Maniaba\Translatable\Enums\PrimaryKeyType;
+use Maniaba\Translatable\Enums\FilterDriverEnum;
+use Maniaba\Translatable\Enums\LikeSideEnum;
+use Maniaba\Translatable\Enums\PrimaryKeyTypeEnum;
 use Maniaba\Translatable\Exceptions\InvalidTranslation;
 use Maniaba\Translatable\Exceptions\StorageFailure;
 use Maniaba\Translatable\Models\TranslationModel;
@@ -29,14 +29,14 @@ final readonly class TranslationRepository implements TranslationRepositoryInter
     {
     }
 
-    public function fetchBatch(string $dbConnection, string $entityType, array $entityIds, string $locale, array $fields, PrimaryKeyType $primaryKeyType = PrimaryKeyType::Integer): array
+    public function fetchBatch(string $dbConnection, string $entityType, array $entityIds, string $locale, array $fields, PrimaryKeyTypeEnum $primaryKeyType = PrimaryKeyTypeEnum::Integer): array
     {
         if ($entityIds === [] || $fields === []) {
             return [];
         }
 
         $idColumn = $primaryKeyType->column();
-        if ($primaryKeyType === PrimaryKeyType::Integer) {
+        if ($primaryKeyType === PrimaryKeyTypeEnum::Integer) {
             $driver    = $this->model->db->getPlatform();
             $entityIds = array_map(static fn (string $id): RawSql => EntityReference::integerForQuery($id, $driver), $entityIds);
         }
@@ -187,7 +187,7 @@ final readonly class TranslationRepository implements TranslationRepositoryInter
      *
      * @param BaseConnection<mixed, mixed> $db
      */
-    public function matchingTranslation(BaseConnection $db, EntityDefinition $source, string $locale, string $field, string $value, ?LikeSide $likeSide): RawSql
+    public function matchingTranslation(BaseConnection $db, EntityDefinition $source, string $locale, string $field, string $value, ?LikeSideEnum $likeSide): RawSql
     {
         if (! $this->usesConnection($db)) {
             throw InvalidTranslation::because('translationFilterConnection');
@@ -197,7 +197,7 @@ final readonly class TranslationRepository implements TranslationRepositoryInter
         $alias      = strcasecmp($outerTable, 'translation_match') === 0 ? 'translation_match_row' : 'translation_match';
         $innerId    = $db->escapeIdentifier($alias) . '.' . $db->escapeIdentifier($source->primaryKeyType->column());
         $platform   = $db->getPlatform();
-        $driver     = FilterDriver::tryFrom($platform)
+        $driver     = FilterDriverEnum::tryFrom($platform)
             ?? throw InvalidTranslation::because('translationFilterDriver', [$platform]);
         $aliases = $db->aliasedTables;
 
@@ -218,7 +218,7 @@ final readonly class TranslationRepository implements TranslationRepositoryInter
                 // Builder adds the wildcards for the selected side and quotes the bind.
                 $escape   = $db->likeEscapeChar;
                 $literals = [$escape => $escape . $escape, '%' => $escape . '%', '_' => $escape . '_'];
-                if ($driver === FilterDriver::SQLSRV) {
+                if ($driver === FilterDriverEnum::SQLSRV) {
                     $literals['['] = $escape . '[';
                 }
 

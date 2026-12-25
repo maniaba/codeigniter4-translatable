@@ -11,7 +11,7 @@ use Config\Database;
 use Config\Services;
 use Config\Translatable;
 use Maniaba\Translatable\Config\Translatable as PackageTranslatable;
-use Maniaba\Translatable\Enums\LikeSide;
+use Maniaba\Translatable\Enums\LikeSideEnum;
 use Maniaba\Translatable\TranslationService;
 use RuntimeException;
 
@@ -58,7 +58,7 @@ final class SmokeTranslations extends BaseCommand
         $translations = service('translatable');
         $reference    = $translations->reference($source, $id);
         $exact        = $source->whereTranslation('title', 'Übersetzt')->find($id);
-        $partial      = $source->likeTranslation('title', 'Übers', LikeSide::After, locale: 'de')->find($id);
+        $partial      = $source->likeTranslation('title', 'Übers', LikeSideEnum::After, locale: 'de')->find($id);
         if ($exact === null || $partial === null) {
             throw new RuntimeException('Filtering through the model translation trait failed.');
         }
