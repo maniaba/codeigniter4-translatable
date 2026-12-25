@@ -25,6 +25,7 @@ use Maniaba\Translatable\Exceptions\SourceNotFound;
 use Maniaba\Translatable\Exceptions\SourceRevisionConflict;
 use Maniaba\Translatable\Exceptions\StorageFailure;
 use Maniaba\Translatable\Exceptions\TranslationValidationFailed;
+use Maniaba\Translatable\Exceptions\TranslationVersionConflict;
 use Maniaba\Translatable\Exceptions\UnboundEntity;
 use Maniaba\Translatable\Models\TranslationModel;
 use Maniaba\Translatable\Repositories\TranslationRepository;
@@ -235,12 +236,74 @@ final class ManualTranslationTest extends CIUnitTestCase
     {
         $id        = $this->sourceRecords();
         $reference = $this->service->reference(new PortalModel(), $id);
-        $children  = [];
+        $this->runConcurrentWriters($id);
+
+        $saved = $this->service->listTranslations($reference, 'de');
+        $this->assertCount(2, $saved);
+        $this->assertContains($saved[0]->translated_value, ['eins', 'zwei']);
+        $this->assertSame($saved[0]->translated_value, $saved[1]->translated_value);
+    }
+
+    public function testConcurrentGuardsAllowExactlyOneInsertAndOneVersionedUpdate(): void
+    {
+        $id        = $this->sourceRecords();
+        $reference = $this->service->reference(new PortalModel(), $id);
+        $this->assertEqualsCanonicalizing(['saved', 'exists'], $this->runConcurrentWriters($id, 'missing'));
+
+        $before = $this->service->find($reference, 'de', 'title');
+        $this->assertEqualsCanonicalizing(['saved', 'conflict'], $this->runConcurrentWriters($id, $before->version));
+        $after = $this->service->find($reference, 'de', 'title');
+        $this->assertSame($before->id, $after->id);
+        $this->assertNotSame($before->version, $after->version);
+        $this->assertCount(1, $this->service->listTranslations($reference, 'de'));
+    }
+
+    public function testVersionGuardsAlsoProtectAgainstAnUnconditionalManualEdit(): void
+    {
+        $reference = $this->service->reference(new PortalModel(), $this->sourceRecords());
+        $first     = $this->service->putIfMissing($reference, 'de', 'title', '');
+        $this->assertSame('', $first?->translated_value);
+        $this->assertNull($this->service->putIfMissing($reference, 'de', 'title', 'Imported'));
+        $manual = $this->service->putMany($reference, 'de', ['title' => 'Manual edit'])[0];
+        $this->assertNotSame($first->version, $manual->version);
+
+        try {
+            $this->service->put($reference, 'de', 'title', 'Old draft', expectedVersion: $first->version);
+            $this->fail('A changed translation was overwritten.');
+        } catch (TranslationVersionConflict) {
+            $this->assertSame('Manual edit', $this->service->find($reference, 'de', 'title')?->translated_value);
+        }
+    }
+
+    public function testGuardedWriteJoinsTheStorageTransaction(): void
+    {
+        $reference = $this->service->reference(new PortalModel(), $this->sourceRecords());
+        $before    = $this->service->put($reference, 'de', 'title', 'Before');
+        $db        = Database::connect('localization');
+        $this->assertTrue($db->transBegin());
+
+        try {
+            $this->service->put($reference, 'de', 'title', 'Draft', expectedVersion: $before->version);
+            $this->assertSame(1, $db->transDepth);
+            $this->assertSame('Draft', $this->service->find($reference, 'de', 'title')?->translated_value);
+        } finally {
+            $this->assertTrue($db->transRollback());
+        }
+        $this->assertSame($before->version, $this->service->find($reference, 'de', 'title')?->version);
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function runConcurrentWriters(int $id, string $guard = ''): array
+    {
+        $children = [];
+        $results  = [];
 
         try {
             foreach (['eins', 'zwei'] as $value) {
                 $process = proc_open(
-                    [PHP_BINARY, SUPPORTPATH . 'ConcurrentWrite.php', self::$database->localization['DBPrefix'], (string) $id, $value],
+                    [PHP_BINARY, SUPPORTPATH . 'ConcurrentWrite.php', self::$database->localization['DBPrefix'], (string) $id, $value, $guard],
                     [['pipe', 'r'], ['pipe', 'w'], ['pipe', 'w']],
                     $pipes,
                 );
@@ -255,8 +318,10 @@ final class ManualTranslationTest extends CIUnitTestCase
             }
 
             foreach ($children as [$process, $pipes]) {
+                stream_set_timeout($pipes[1], 10);
                 stream_set_timeout($pipes[2], 10);
-                $message = stream_get_contents($pipes[2]);
+                $results[] = trim(stream_get_contents($pipes[1]));
+                $message   = stream_get_contents($pipes[2]);
                 $this->assertFalse(stream_get_meta_data($pipes[2])['timed_out'], 'Concurrent write timed out.');
                 $this->assertSame(0, proc_close($process), $message);
             }
@@ -275,10 +340,7 @@ final class ManualTranslationTest extends CIUnitTestCase
             }
         }
 
-        $saved = $this->service->listTranslations($reference, 'de');
-        $this->assertCount(2, $saved);
-        $this->assertContains($saved[0]->translated_value, ['eins', 'zwei']);
-        $this->assertSame($saved[0]->translated_value, $saved[1]->translated_value);
+        return $results;
     }
 
     public function testRepositoryRollsBackIfTheWriteCannotFinish(): void

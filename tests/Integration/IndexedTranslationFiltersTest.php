@@ -104,6 +104,16 @@ final class IndexedTranslationFiltersTest extends CIUnitTestCase
             $this->assertSame([$id], array_map(strval(...), array_column($missing, 'source_id')));
             $this->assertNull($service->find($reference, 'de', 'title'));
             $this->assertSame($storedValue, $service->find($other, 'de', 'title')?->translated_value);
+            if (in_array($driver, ['MySQLi', 'SQLite3', 'Postgre'], true)) {
+                $created = $service->putIfMissing($reference, 'de', 'title', 'Created');
+                $this->assertSame('Created', $created?->translated_value);
+                $this->assertNull($service->putIfMissing($reference, 'de', 'title', 'Overwrite'));
+                $this->assertSame($created->version, $service->find($reference, 'de', 'title')?->version);
+            }
+            $existing = $service->find($other, 'de', 'title');
+            $edited   = $service->put($other, 'de', 'title', 'Edited', expectedVersion: $existing->version);
+            $this->assertSame('Edited', $edited->translated_value);
+            $this->assertNotSame($existing->version, $edited->version);
         }
     }
 
@@ -215,6 +225,7 @@ final class IndexedTranslationFiltersTest extends CIUnitTestCase
             \"translated_value\" {$value} NOT NULL,
             \"source_locale\" {$strType}(64) NOT NULL,
             \"source_hash\" {$strType}(64) NOT NULL,
+            \"version\" {$strType}(32) NOT NULL,
             \"created_at\" {$date} NOT NULL,
             \"updated_at\" {$date} NOT NULL,
             CHECK ((\"entity_id\" IS NULL AND \"entity_id_string\" IS NOT NULL)
@@ -248,6 +259,7 @@ final class IndexedTranslationFiltersTest extends CIUnitTestCase
                 'translated_value' => 'Needle 100%_!',
                 'source_locale'    => 'bs',
                 'source_hash'      => str_repeat('0', 64),
+                'version'          => str_repeat('0', 32),
                 'created_at'       => '2026-12-18 00:00:00',
                 'updated_at'       => '2026-12-18 00:00:00',
             ];

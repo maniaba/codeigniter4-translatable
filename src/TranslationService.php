@@ -9,6 +9,7 @@ use CodeIgniter\Database\RawSql;
 use CodeIgniter\Entity\Entity;
 use CodeIgniter\Model;
 use Maniaba\Translatable\Config\Translatable;
+use Maniaba\Translatable\Contracts\GuardedTranslationRepositoryInterface;
 use Maniaba\Translatable\Contracts\TranslationRepositoryInterface;
 use Maniaba\Translatable\Entities\Translation;
 use Maniaba\Translatable\Enums\StalePolicyEnum;
@@ -205,14 +206,31 @@ final readonly class TranslationService
         return $this->repository->listTranslations($reference, $locale === null ? null : $this->locales->target($locale));
     }
 
-    public function put(EntityReference $reference, string $locale, string $field, string $value, ?string $expectedSourceHash = null): Translation
+    public function put(EntityReference $reference, string $locale, string $field, string $value, ?string $expectedSourceHash = null, ?string $expectedVersion = null): Translation
     {
-        return $this->putMany(
+        $values = [$field => $value];
+        $hashes = $expectedSourceHash === null ? [] : [$field => $expectedSourceHash];
+        if ($expectedVersion === null) {
+            return $this->putMany($reference, $locale, $values, $hashes)[0];
+        }
+        if (preg_match('/\A[0-9a-f]{32}\z/', $expectedVersion) !== 1) {
+            throw InvalidTranslation::because('invalidTranslationVersion');
+        }
+
+        return $this->guardedRepository()->updateIfVersion(
+            $this->prepareWrite($reference, $locale, $values, $hashes)[0],
+            $expectedVersion,
+        );
+    }
+
+    public function putIfMissing(EntityReference $reference, string $locale, string $field, string $value, ?string $expectedSourceHash = null): ?Translation
+    {
+        return $this->guardedRepository()->insertIfMissing($this->prepareWrite(
             $reference,
             $locale,
             [$field => $value],
             $expectedSourceHash === null ? [] : [$field => $expectedSourceHash],
-        )[0];
+        )[0]);
     }
 
     /**
@@ -223,6 +241,19 @@ final readonly class TranslationService
      */
     public function putMany(EntityReference $reference, string $locale, array $values, array $expectedSourceHashes = []): array
     {
+        $prepared = $this->prepareWrite($reference, $locale, $values, $expectedSourceHashes);
+
+        return $prepared === [] ? [] : $this->repository->upsertMany($prepared);
+    }
+
+    /**
+     * @param array<string, string> $values
+     * @param array<string, string> $expectedSourceHashes
+     *
+     * @return list<Translation>
+     */
+    private function prepareWrite(EntityReference $reference, string $locale, array $values, array $expectedSourceHashes): array
+    {
         $definition  = $this->registry->forReference($reference);
         $submissions = $this->validateSubmissions($definition, [
             $locale => ['values' => $values, 'hashes' => $expectedSourceHashes],
@@ -230,7 +261,16 @@ final readonly class TranslationService
 
         return $submissions === []
             ? []
-            : $this->repository->upsertMany($this->prepareTranslations($definition, $reference, $submissions));
+            : $this->prepareTranslations($definition, $reference, $submissions);
+    }
+
+    private function guardedRepository(): GuardedTranslationRepositoryInterface
+    {
+        if (! $this->repository instanceof GuardedTranslationRepositoryInterface) {
+            throw InvalidTranslation::because('guardedTranslationRepository');
+        }
+
+        return $this->repository;
     }
 
     /**

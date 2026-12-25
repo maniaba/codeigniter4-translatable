@@ -24,6 +24,10 @@ Move the locale from the first to the last argument in positional calls to `wher
 
 Run the development schema check after updating models that filter by translated text. The source and storage must share a CI4 connection for SQL filters. If the app uses dedicated translation storage, the service can still localize previously selected results.
 
+## Add translation versions to an existing development table
+
+The unreleased initial migration now adds a non-null `version` column to the translation table for guarded edits. For an existing development database, preserve your rows, add a 32-character ASCII column with exact comparison on the translation table and populate it with opaque version tokens before upgrading the application. New writes replace those tokens. Clean installations get the column from the package migration.
+
 ## Convert timestamps from earlier development builds
 
 Earlier development builds wrote translation timestamps in UTC. If you keep those rows in an application that uses another timezone, convert their `created_at` and `updated_at` values to the application's timezone before mixing them with new writes.

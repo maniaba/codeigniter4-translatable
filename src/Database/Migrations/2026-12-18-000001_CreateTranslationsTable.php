@@ -30,6 +30,7 @@ final class CreateTranslationsTable extends BaseMigration
             'translated_value' => ['type' => 'LONGTEXT'],
             'source_locale'    => $locale,
             'source_hash'      => ['type' => 'CHAR(64) CHARACTER SET ascii COLLATE ascii_bin'],
+            'version'          => ['type' => 'CHAR(32) CHARACTER SET ascii COLLATE ascii_bin'],
             'created_at'       => ['type' => 'DATETIME', 'constraint' => 6],
             'updated_at'       => ['type' => 'DATETIME', 'constraint' => 6],
         ]);

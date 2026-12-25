@@ -21,6 +21,7 @@ use Maniaba\Translatable\Enums\PrimaryKeyTypeEnum;
  * @property string      $source_locale
  * @property string      $translated_value
  * @property Time|null   $updated_at
+ * @property string      $version
  */
 final class Translation extends Entity
 {

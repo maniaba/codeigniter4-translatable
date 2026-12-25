@@ -11,7 +11,7 @@ use CodeIgniter\Database\RawSql;
 use CodeIgniter\I18n\Time;
 use Error;
 use InvalidArgumentException;
-use Maniaba\Translatable\Contracts\TranslationRepositoryInterface;
+use Maniaba\Translatable\Contracts\GuardedTranslationRepositoryInterface;
 use Maniaba\Translatable\Database\IdentifierSchema;
 use Maniaba\Translatable\Entities\Translation;
 use Maniaba\Translatable\EntityDefinition;
@@ -20,10 +20,13 @@ use Maniaba\Translatable\Enums\FilterDriverEnum;
 use Maniaba\Translatable\Enums\PrimaryKeyTypeEnum;
 use Maniaba\Translatable\Exceptions\InvalidTranslation;
 use Maniaba\Translatable\Exceptions\StorageFailure;
+use Maniaba\Translatable\Exceptions\TranslationVersionConflict;
 use Maniaba\Translatable\Models\TranslationModel;
 
-final readonly class TranslationRepository implements TranslationRepositoryInterface
+final readonly class TranslationRepository implements GuardedTranslationRepositoryInterface
 {
+    private const array UPDATED_FIELDS = ['translated_value', 'source_locale', 'source_hash', 'version', 'updated_at'];
+
     public function __construct(private TranslationModel $model)
     {
     }
@@ -101,7 +104,7 @@ final readonly class TranslationRepository implements TranslationRepositoryInter
             }
 
             $key        = $translation->locale . ':' . $translation->field_name;
-            $rows[$key] = $identity + $translation->toRawArray() + ['created_at' => $now, 'updated_at' => $now];
+            $rows[$key] = $identity + $this->storageRow($translation, $now);
         }
 
         // Acquire duplicate-key locks consistently when two editors submit overlapping translations.
@@ -117,7 +120,7 @@ final readonly class TranslationRepository implements TranslationRepositoryInter
 
             $builder  = $this->model->builder();
             $affected = $builder->onConstraint(['db_connection', 'entity_type', $idColumn, 'locale', 'field_name'])
-                ->updateFields(['translated_value', 'source_locale', 'source_hash', 'updated_at'])
+                ->updateFields(self::UPDATED_FIELDS)
                 ->upsertBatch(array_values($sorted));
             if ($affected === false || ! $db->transStatus()) {
                 $builder->resetQuery();
@@ -157,6 +160,84 @@ final readonly class TranslationRepository implements TranslationRepositoryInter
                 $db->resetTransStatus();
             }
         }
+    }
+
+    public function insertIfMissing(Translation $translation): ?Translation
+    {
+        if (! in_array($this->model->db->getPlatform(), ['MySQLi', 'SQLite3', 'Postgre'], true)) {
+            throw InvalidTranslation::because('insertIfMissingDriver', [$this->model->db->getPlatform()]);
+        }
+
+        return $this->writeGuarded($translation, null);
+    }
+
+    public function updateIfVersion(Translation $translation, string $expectedVersion): Translation
+    {
+        return $this->writeGuarded($translation, $expectedVersion)
+            ?? throw TranslationVersionConflict::because('translationVersionConflict', [$translation->field_name, $translation->locale]);
+    }
+
+    private function writeGuarded(Translation $translation, ?string $expectedVersion): ?Translation
+    {
+        $db        = $this->model->db;
+        $owner     = $db->transDepth === 0;
+        $reference = $translation->reference();
+        $idColumn  = $reference->primaryKeyType->column();
+        $row       = [$idColumn => $reference->idForQuery($db->getPlatform())] + $this->storageRow($translation, Time::now()->format('Y-m-d H:i:s.u'));
+        $builder   = $this->model->builder();
+
+        try {
+            if (! $db->transStatus() || ($owner && ! $db->transBegin())) {
+                throw StorageFailure::because('storageFailure');
+            }
+
+            if ($expectedVersion === null) {
+                $success = $builder->ignore(true)->insert($row);
+            } else {
+                $this->model->whereEntityReference($reference)->where([
+                    'locale'     => $translation->locale,
+                    'field_name' => $translation->field_name,
+                    'version'    => $expectedVersion,
+                ]);
+                $success = $builder->update(array_intersect_key($row, array_fill_keys(self::UPDATED_FIELDS, true)));
+            }
+            if ($success !== true || ! $db->transStatus()) {
+                throw StorageFailure::because('storageFailure');
+            }
+
+            if ($db->affectedRows() === 0) {
+                return null;
+            }
+
+            $saved = $this->find($reference, $translation->locale, $translation->field_name);
+            if ($saved === null || $saved->version !== $row['version'] || ($owner && ! $db->transCommit())) {
+                throw StorageFailure::because('storageFailure');
+            }
+
+            return $saved;
+        } catch (DatabaseException $e) {
+            throw StorageFailure::because('storageFailure', previous: $e);
+        } finally {
+            $builder->resetQuery();
+            if ($owner && $db->transDepth > 0) {
+                $db->transRollback();
+            }
+            if ($owner && ! $db->transStatus()) {
+                $db->resetTransStatus();
+            }
+        }
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function storageRow(Translation $translation, string $now): array
+    {
+        return [
+            'version'    => bin2hex(random_bytes(16)),
+            'created_at' => $now,
+            'updated_at' => $now,
+        ] + $translation->toRawArray();
     }
 
     /**

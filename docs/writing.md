@@ -100,7 +100,32 @@ try {
 
 For `putMany()`, pass `expectedSourceHashes: ['title' => $titleHash, 'body' => $bodyHash]` to guard multiple fields. If any supplied hash mismatches, the whole submission is rejected. A field without an expected hash is written against the source found at submission. `sourceHashes($reference, ['title', 'body'])` reads the current stored originals. Use it when capturing the current revision, or use `sourceHash()` on the exact raw text already captured. Computing a fresh hash for an earlier snapshot loses the stale-write check.
 
-The fingerprint identifies the source text and language. Two translators can still submit against the same source revision. The last successful write wins. When the source changes after the service verifies it, the recorded fingerprint makes the translation stale for readers of the newer source.
+The fingerprint identifies the source text and language. Two translators can still submit against the same source revision. Without a translation version check, the last successful write wins. When the source changes after the service verifies it, the recorded fingerprint makes the translation stale for readers of the newer source.
+
+## Protect an existing translation
+
+For an import that should fill gaps, call `putIfMissing()`. It returns the newly saved row or `null` if the exact field and locale are already stored. Retrying the import preserves the existing value, including intentionally empty translations.
+
+```php
+$translations->putIfMissing($reference, 'de', 'title', $importedTitle);
+```
+
+For an editor, capture the row's `version` when loading the form, then send it back on submission. Include the captured source hash when the edit also depends on a particular revision of the original.
+
+```php
+$updated = $translations->put(
+    $reference,
+    'de',
+    'title',
+    $translatedTitle,
+    expectedSourceHash: $capturedSourceHash,
+    expectedVersion: $capturedVersion,
+);
+```
+
+A mismatched or removed translation raises `TranslationVersionConflict`. Reload the stored row and keep the editor's draft available for review. Every successful write replaces the version token, including unguarded writes and writes through the model. Source fingerprint conflicts still raise `SourceRevisionConflict`.
+
+Both guards run in the storage statement for one translation and join an existing transaction on the storage connection. The default repository supports create-only writes on MySQLi, SQLite3 and Postgre. With a custom repository, implement `GuardedTranslationRepositoryInterface` to expose these write paths.
 
 ## Choose a write path
 

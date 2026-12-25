@@ -99,6 +99,7 @@ The bundled migration creates a MySQL/InnoDB table with a surrogate row key `id`
 | `locale`, `field_name` | Canonical target locale and translatable source field. |
 | `translated_value` | Stored text, including intentionally empty strings. |
 | `source_locale`, `source_hash` | Original language and fingerprint used for freshness checks. |
+| `version` | Opaque 32-character token that changes on each write. Used for conditional edits. |
 | `created_at`, `updated_at` | Storage timestamps available through normal CI4 entity date handling. |
 
 Exactly one ID column is populated per row. Each type has its own indexed translation key and dataset lookup key in MySQL. Use the model's actual key type and matching storage definitions when creating the table on a different driver. The [driver-specific requirements](usage.md#identifier-schema) cover column types, collations and uniqueness constraints. The [verification page](verification.md) describes the SQLite, PostgreSQL, SQL Server and Oracle fixture coverage.

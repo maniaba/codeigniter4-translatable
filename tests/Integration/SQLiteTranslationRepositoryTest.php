@@ -56,7 +56,7 @@ final class SQLiteTranslationRepositoryTest extends CIUnitTestCase
         }
 
         $identity = ['db_connection', 'entity_type', 'entity_id', 'locale', 'field_name'];
-        $text     = ['db_connection', 'entity_type', 'locale', 'field_name', 'translated_value', 'source_locale', 'source_hash', 'created_at', 'updated_at'];
+        $text     = ['db_connection', 'entity_type', 'locale', 'field_name', 'translated_value', 'source_locale', 'source_hash', 'version', 'created_at', 'updated_at'];
         $forge    = Database::forge('translationSqlite');
         $forge->addField([
             'id'               => ['type' => 'INTEGER', 'auto_increment' => true],
