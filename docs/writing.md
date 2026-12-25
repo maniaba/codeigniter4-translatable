@@ -1,0 +1,94 @@
+# Editing and importing translations
+
+The application supplies the translated text. A manual editor, a file importer and a background job use the same service and validation rules. Select the source model from application code, authorize the record and action, then build the reference with its primary key.
+
+## Add or update a translation
+
+Use `put()` for one field. Use `putMany()` to save a field map in one locale as a unit.
+
+```php
+$translations = service('translatable');
+$reference = $translations->reference(model(ArticleModel::class), $id);
+
+$translations->put($reference, 'de', 'title', 'Ein neuer Artikel');
+
+$stored = $translations->putMany($reference, 'fr', [
+    'title' => 'Un nouvel article',
+    'body' => 'Le contenu de l’article.',
+]);
+```
+
+Each field must be declared on the model and backed by a persisted, non-null text value. The locale must be accepted by the package and differ from the source locale. The translated value must be UTF-8 and fit within `maxValueBytes`. Use an empty string when a translation should intentionally display as blank. To make the field fall back, delete its stored translation.
+
+Submitting the same identity, locale and field updates the existing row. Unmentioned fields and locales keep their values. The returned `Translation` or list of translations includes the source language and fingerprint recorded for each submitted field.
+
+## Guard a write with the captured source revision
+
+When opening an edit form or preparing an import item, save the fingerprint alongside the raw original text. Use the locale persisted for that row, or the fixed source locale declared on its model. For example, an editor of a Bosnian article can prepare the following data from a source row already fetched and authorized by the application.
+
+```php
+use Maniaba\Translatable\TranslationService;
+
+$edit = [
+    'id' => $sourceRow['id'],
+    'originalTitle' => $sourceRow['title'],
+    'titleHash' => TranslationService::sourceHash('bs', $sourceRow['title']),
+];
+```
+
+On submission, resolve and authorize the same record. Pass the fingerprint captured when preparing the text.
+
+```php
+use Maniaba\Translatable\Exceptions\SourceRevisionConflict;
+
+$translations = service('translatable');
+$reference = $translations->reference(model(ArticleModel::class), $edit['id']);
+
+try {
+    $translations->put(
+        $reference,
+        'de',
+        'title',
+        $translatedTitle,
+        expectedSourceHash: $edit['titleHash'],
+    );
+} catch (SourceRevisionConflict $exception) {
+    // Reload the original and invite the editor to review the new text.
+    throw $exception;
+}
+```
+
+For `putMany()`, pass `expectedSourceHashes: ['title' => $titleHash, 'body' => $bodyHash]` to guard multiple fields. If any supplied hash mismatches, the whole submission is rejected. A field without an expected hash is written against the source found at submission. `sourceHashes($reference, ['title', 'body'])` reads the current stored originals. Use it when capturing the current revision, or use `sourceHash()` on the exact raw text already captured. Computing a fresh hash for an earlier snapshot loses the stale-write check.
+
+The fingerprint identifies the source text and language. Two translators can still submit against the same source revision. The last successful write wins. When the source changes after the service verifies it, the recorded fingerprint makes the translation stale for readers of the newer source.
+
+## Choose a write path
+
+| Scenario | Write path |
+| --- | --- |
+| Only translations change | Call `put()` or `putMany()` on the existing source. |
+| One original also changes through CI4 | Use [`withTranslations()`](usage.md#write-translations-with-a-model) on the model with `insert()`, `update()` or `save()`. |
+| Direct Builder write, batch write or callbacks disabled | Persist originals through the application and call the service with the resulting IDs. |
+| An importer processes one captured record in multiple locales | Group the values by target locale and call `putMany()` for each locale. |
+| The same CI4 connection has an app-owned transaction | Make translation and source calls on that connection and commit or roll back in the app. |
+
+The service writes each `putMany()` atomically in storage. An existing transaction on that same connection is owned by the caller. A `withTranslations()` chain writes all its submitted locales together in storage and can commit the original with them when the source and storage share a transactional connection. With separate connections, the original commits before the translation batch. If the app owns a transaction on a separate source connection, perform the translation write explicitly after source commit. See [database layouts](database-layouts.md) for examples of both configurations.
+
+## Inspect, export and retry
+
+Use `find($reference, 'de', 'title')` to inspect one stored row and `listTranslations($reference, 'de')` for every German field on that source. Omit the locale to examine all rows. Administrative reads include metadata and stale translations. They resolve the registered identity without rereading the source, so gate them through the application's permissions.
+
+Export identity, locale, field, translated value and source metadata from those rows. When reimporting, resolve the source from the application's known model bindings and current permissions. A queued job can carry the stable ID, target locale, field map and captured source hashes. Retrying the same field map for an unchanged source updates the same stored keys. Retrying against a revised source must handle `SourceRevisionConflict` by reviewing the changed text.
+
+## Remove stored values
+
+```php
+$removed = $translations->delete($reference, 'de', 'title');
+$removedInFrench = $translations->deleteLocale($reference, 'fr');
+```
+
+`delete()` returns whether a row was removed. `deleteLocale()` returns the number of rows removed in the locale. Both leave the original record in place. The model trait offers [equivalent shortcuts](usage.md#delete-translations-through-the-model).
+
+Soft deletion retains translations so they can be used again on restore. For a permanent source deletion, keep the reference and call `deleteAll($reference)` after the source transaction commits. Authorize this cleanup before deleting the source. `deleteAll()` returns the number of rows affected and can run after the source no longer exists. Purge an old identity before reusing it for a different record.
+
+If a view already loaded a translation you changed or deleted, [refresh its dataset](reading.md#refresh-a-dataset-or-rebind-an-entity) or refetch the originals.

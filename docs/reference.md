@@ -1,5 +1,7 @@
 # API and configuration
 
+## Settings
+
 | Setting | Default | Effect |
 | --- | --- | --- |
 | `DBGroup` | `null` | CI4 storage group, defaulting to the app's database `defaultGroup`. |
@@ -12,6 +14,24 @@
 | `stalePolicy` | `fallback` | Use `StalePolicyEnum::UseStale->value` in PHP or `use_stale` in `.env` to display stored translations from previous source versions. |
 | `maxValueBytes` | `1048576` | Maximum translated UTF-8 bytes per field. |
 
+See [Configuration](configuration.md) for application overrides and CI4 discovery.
+
+## Source model attribute
+
+Import `Maniaba\Translatable\Attributes\Translatable` on the CI4 source model and declare the persisted fields. The attribute takes the following named arguments.
+
+| Argument | Meaning |
+| --- | --- |
+| `fields` | List of original text column names eligible for translation. |
+| `key` | Stable entity key. Defaults to the source table name. |
+| `sourceLocale` | Fixed language of the originals. Mutually exclusive with `sourceLocaleField`. |
+| `sourceLocaleField` | Persisted column holding the original language per row. |
+| `primaryKeyType` | `PrimaryKeyTypeEnum::Integer` by default, or `PrimaryKeyTypeEnum::String` for textual primary keys. |
+| `sourceConnection` | Stable logical identity for a [custom source connection](database-layouts.md#bind-a-custom-source). |
+| `sourceFactory` | Trusted static callable that reconstructs the model on its declared source connection. Requires `sourceConnection`. |
+| `sourceScope` | Trusted static callable adding predicates to source verification queries. |
+| `aliasOf` | Canonical model class for a second model of the same source. Use as the sole argument on the alias. |
+
 ## Trusted source identity
 
 Each eligible model declares `#[Translatable(fields: [...])]`. The stored tuple is source connection, entity key and primary key. The entity key defaults to the model's table. Choose a permanent key if the table might be renamed. `primaryKeyType` defaults to `PrimaryKeyTypeEnum::Integer`, including for application-assigned keys. Use `primaryKeyType: PrimaryKeyTypeEnum::String` for text keys. Import the enum from `Maniaba\Translatable\Enums`. `EntityReference::entityId` and `Translation::$entity_id` expose the canonical ID as a string. A string key retains its case and leading zeros. Raw storage arrays expose the two nullable columns, `entity_id` and `entity_id_string`.
@@ -23,6 +43,48 @@ Use `#[Translatable(aliasOf: ArticleModel::class)]` for a second model addressin
 A source model normally uses its declared CI4 database group, or the group CI4 actually selected by default. For a custom connection, set the model attribute's `sourceFactory` to a trusted static callable returning the source model with the same connection as the caller. Pair it with an explicit `sourceConnection` identifier. A switched shared connection cannot be detected from object identity alone. Source and translation storage groups may refer to different databases.
 
 The service verifies persisted source text through a fresh native Builder with the model's table and CI4 soft-delete column. Set `sourceScope` in the attribute to a trusted static callable to add application predicates such as tenant scope. Apply source authorization in the host application, including for administrative reads and cleanup.
+
+## Translation service
+
+Obtain `Maniaba\Translatable\TranslationService` with `service('translatable')`. In the following table, `$reference` is an `EntityReference` from the source model or a bound entity.
+
+| Method | Return and behavior |
+| --- | --- |
+| `reference($model, $id)` | Canonical reference for a known model and ID. Source existence is checked by operations that read the original. |
+| `sourceHashes($reference, $fields)` | Field-to-fingerprint map for the current persisted originals. |
+| `sourceHash($sourceLocale, $sourceValue)` | Static method to compute the hash for a known raw source snapshot. |
+| `find($reference, $locale, $field)` | Stored `Translation` or `null`. Includes stale rows. |
+| `listTranslations($reference, $locale = null)` | List of rows for one locale or all locales. Includes stale rows. |
+| `put($reference, $locale, $field, $value, $expectedSourceHash = null)` | Saved `Translation`. Optional hash guards the write against a changed original. |
+| `putMany($reference, $locale, $values, $expectedSourceHashes = [])` | List of saved rows for a field map in one locale. All rows are saved atomically. |
+| `delete($reference, $locale, $field)` | Boolean indicating whether the stored field was removed. |
+| `deleteLocale($reference, $locale)` | Number of rows removed for the specified locale. |
+| `deleteAll($reference)` | Number of rows removed for the source identity across all locales. |
+| `dataset($model, $rows)` | Deferred dataset for an explicit selection on one model. |
+| `datasetFrom($selections)` | Deferred dataset for a list of `['model' => $model, 'rows' => $rows]` selections in output order. |
+| `attach($model, $entities)` | Deferred dataset bound to the supplied eligible CI4 entities. |
+
+## Model trait
+
+| Method | Return and behavior |
+| --- | --- |
+| `withTranslations($locale, $values, $expectedSourceHashes = [])` | One-use chain for a single CI4 `insert()`, `update()` or `save()`. Can accept more locales before the write. |
+| `deleteTranslation($id, $locale, $field)` | Boolean indicating whether a stored field was removed. |
+| `deleteTranslations($id, $locale)` | Number of rows removed for that locale. |
+| `whereTranslation($field, $value, $locale = null)` | Current model with an exact stored-text filter. |
+| `likeTranslation($field, $match, $side = 'both', $locale = null)` | Current model with a stored-text LIKE filter. |
+
+## Entities and datasets
+
+Use `UseTranslatableTrait` on a CI4 entity to expose `translationReference()`, `getTranslation($field, $locale = null)`, `translated($field, $locale = null)` and `toLocalizedArray($locale = null)`. See the [read-method comparison](reading.md#pick-the-right-read-method) for return values and fallback. `TranslatableEntityInterface` lets application code type-hint entities that support these localized methods and binding.
+
+| Dataset method | Return and behavior |
+| --- | --- |
+| `getTranslation($reference, $field, $locale = null)` | Exact usable translation or `null` for a member of the dataset. |
+| `localized($locale = null)` | Localized projection of the result supplied to `dataset()` or `datasetFrom()`. |
+| `preload($locale = null)` | Loads the requested locale if necessary. |
+| `invalidate($locale = null)` | Clears one cached locale, or all cached locales when omitted. |
+| `refresh($locale = null)` | Rereads the specified locale, or rereads previously loaded locales when omitted. |
 
 
 ## Values and freshness
@@ -37,8 +99,24 @@ The package joins an existing storage transaction on the same CI4 connection. It
 
 On a persisted `Translation` entity, `created_at` and `updated_at` use CI4's standard `$dates` handling. The repository writes timestamps in the application's timezone with microsecond precision. An upsert preserves `created_at` and refreshes `updated_at`. Use `toRawArray()` for the original database timestamp strings.
 
-Custom repositories receive prepared `Translation` entities populated with the same ID columns as persisted entities. Use `$translation->entity_id` for the canonical ID or `toRawArray()` for the separate numeric and string storage columns.
+## Storage extension
+
+Implement `Maniaba\Translatable\Contracts\TranslationRepositoryInterface` to change persistence or inject a test repository. The service performs locale, identity, field and source validation. The repository implements `fetchBatch()`, `find()`, `listTranslations()`, `upsertMany()` and `delete()`. A batch fetch uses one source connection, entity key and locale for the supplied IDs and fields. `upsertMany()` must persist the prepared batch atomically, including batches with multiple locales. A field-specific delete must also specify the locale.
+
+Custom repositories receive prepared `Translation` entities populated with the same ID columns as persisted entities. Use `$translation->entity_id` for the canonical ID or `toRawArray()` for the separate numeric and string storage columns. The model trait's SQL filters and schema check use the default SQL repository.
 
 ## Exceptions
 
-`InvalidDefinition` and `InvalidTranslation` cover configuration, references, fields, locales and values. `SourceNotFound` signals a missing or out-of-scope original. `SourceRevisionConflict` signals an expected hash mismatch. `StorageFailure` reports a translation database error. `IncompleteProjection` signals missing source columns and `UnboundEntity` signals missing process-local binding. Exceptions share the `TranslationException` base.
+Package exceptions extend `TranslationException` and use CI4 language files for their message text. Handle exceptions by type so the behavior remains the same in different application languages.
+
+| Exception | Meaning |
+| --- | --- |
+| `InvalidDefinition` | Source model is unregistered, ambiguous or declared with incompatible metadata. |
+| `InvalidTranslation` | Invalid configuration, reference, locale, field or value, or an unsupported filter connection. |
+| `SourceNotFound` | Source verification found no eligible original. |
+| `SourceRevisionConflict` | A supplied source fingerprint differs from the current original. |
+| `StorageFailure` | Failure reported by translation persistence. |
+| `IncompleteProjection` | A source key, field or language column needed for localization is absent. |
+| `UnboundEntity` | An entity was accessed without a bound translation dataset. |
+
+See [Troubleshooting](troubleshooting.md) for common causes and fixes.

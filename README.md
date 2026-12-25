@@ -1,92 +1,76 @@
 # CodeIgniter 4 Translatable
 
-Store translations of CodeIgniter model content in one InnoDB table. The source records stay in their own databases. The application supplies translated text through `service('translatable')`.
+Store translated titles, descriptions and other model content in one shared table. The application supplies the translated text through `service('translatable')`. Original records stay in their source databases, and reading original fields issues no translation queries.
 
 ## Set up
 
-The minimum versions are PHP 8.3 and CodeIgniter 4.7.7. Choose the storage connection group and table name before running the migration. The bundled migration requires MySQL 8.0.17 or newer, InnoDB and `utf8mb4`.
+The minimum versions are PHP 8.3 and CodeIgniter 4.7.7. The bundled migration requires MySQL 8.0.17 or newer, InnoDB and `utf8mb4`. Use the [installation guide](docs/installation.md) for Composer installation from a development checkout and migration with a dedicated storage group.
 
-In `app/Config/Translatable.php`:
+With the package installed and storage in the default database group:
+
+```sh
+php spark migrate -n 'Maniaba\Translatable'
+```
+
+Before migrating, set the storage group, table and prefix if the application uses anything other than the defaults. See [database layouts](docs/database-layouts.md) for multiple source databases and application-managed storage.
+
+## Translate a record
+
+Declare the source fields and language on your CI4 model. Add the model and entity traits for localized results.
 
 ```php
-namespace Config;
+use App\Entities\Article;
+use CodeIgniter\Model;
+use Maniaba\Translatable\Attributes\Translatable;
+use Maniaba\Translatable\Traits\UseTranslatableModelTrait;
 
-class Translatable extends \Maniaba\Translatable\Config\Translatable
+#[Translatable(key: 'articles', fields: ['title', 'body'], sourceLocale: 'bs')]
+class ArticleModel extends Model
 {
-    public ?string $DBGroup = 'localization';
-    public string $table = 'translations';
+    use UseTranslatableModelTrait;
+
+    protected $table = 'articles';
+    protected $returnType = Article::class;
 }
 ```
 
-```sh
-php spark migrate -g localization -n 'Maniaba\Translatable'
-```
-
-## Write and inspect translations
+Store the supplied translation for a persisted, authorized record.
 
 ```php
+$model = model(ArticleModel::class);
 $translations = service('translatable');
-$article = $translations->reference(model(\App\Models\ArticleModel::class), 42);
-$stored = $translations->put($article, 'de', 'title', 'Ein neuer Artikel');
+$reference = $translations->reference($model, 42);
 
-echo $translations->find($article, 'de', 'title')?->translated_value;
+$translations->putMany($reference, 'de', [
+    'title' => 'Installationsanleitung',
+    'body' => 'Installieren Sie das Paket mit Composer.',
+]);
+
+$article = $model->find(42);
+echo $article->translated('title', 'de');
 ```
 
-Use `putMany()` for atomic multi-field edits and `listTranslations()` for administrative reads. Use `delete()`, `deleteLocale()` and `deleteAll()` for explicit cleanup. These operations address the registered source identity. Apply the host application's authorization before exposing them, including raw reads and cleanup of deleted originals.
-
-Declare `#[Translatable(fields: ['title', 'body'], sourceLocale: 'bs')]` on `ArticleModel` to opt in. Its source group, entity key and canonical primary key identify the stored translation. Use `reference($model, $id)` to build a reference from a model chosen by your application. Integer keys use `entity_id` by default, including keys assigned by the application. Declare `primaryKeyType: PrimaryKeyTypeEnum::String` from `Maniaba\Translatable\Enums` for UUIDs, ULIDs and other text keys stored in `entity_id_string`. Keep the source group and entity key stable across model renames. Use `#[Translatable(aliasOf: ArticleModel::class)]` to expose the same source through a second model. For a custom connection, configure a trusted `sourceFactory` and unique `sourceConnection` in the model attribute. The factory and caller must use the same connection instance.
-
-For a guarded edit or import, capture `TranslationService::sourceHash($sourceLocale, $rawSourceText)` with the original text. Pass the captured hash to `put()` or the field-to-hash map to `putMany()`. `sourceHashes()` reads the current original values. If a source edit changes a submitted hash, the service throws `SourceRevisionConflict` before writing any fields. Writes against unchanged source text use last successful write wins. Changes after the source check are detectable from the stored hash, including when source and storage are on different connections.
-
-Empty translations are valid. Missing translations return `null` from `find()`. Writes require a persisted source in an eligible scope with a non-null text value and a target locale that differs from the source locale. The source check uses an independent native Builder on the registered model's connection. It honors the configured soft-delete field. Set the model attribute’s `sourceScope` to a trusted static callable accepting the Builder and model for application-specific row visibility. The callable must add filtering predicates. Model callback filters and temporary Builder predicates must be expressed explicitly there.
-
-Storage writes join an existing CI4 transaction on the storage connection. Its owner must commit on success or roll back on failure. The package starts and finishes the transaction when it owns the connection's transaction scope.
+The [complete quick start](docs/quick-start.md) includes the entity, source table, original insert and localized response. Entities returned by a find share a deferred translation dataset. A first lookup loads the selected IDs in batches for that locale, and later reads reuse the results. Use the [explicit dataset API](docs/reading.md#localize-arrays-or-builder-results) for array or Builder results.
 
 ### Write translations with the model
 
-A model using `UseTranslatableModelTrait` accepts a one-use chain ending in `insert()`, `update()`, or `save()`.
+Use `withTranslations()` with a single source `insert()`, `update()` or `save()` to submit original text and translations through the model. Use the service directly for translation-only edits or batch operations. See [model writes](docs/usage.md#write-translations-with-a-model) for the available methods and transaction behavior.
 
-```php
-$id = model(\App\Models\ArticleModel::class)
-    ->withTranslations('de', ['title' => 'Ein neuer Artikel'])
-    ->withTranslations('en', ['title' => 'A new article'])
-    ->insert(['title' => 'Novi članak', 'body' => 'Sadržaj']);
-```
+### Localize and filter a result set
 
-The service uses the key reported by CI4 and verifies the persisted source before storing the translations. See the [write paths and transaction behavior](docs/usage.md#write-translations-with-a-model).
+`getTranslation()` reads the exact locale. `translated()` and `toLocalizedArray()` apply configured fallbacks and then use the original. Stale rows are retained for editing and skipped in display by default. Use a source fingerprint when [submitting a guarded edit](docs/writing.md#guard-a-write-with-the-captured-source-revision).
 
-Use `$model->deleteTranslation($id, 'de', 'title')` to delete one field, or `$model->deleteTranslations($id, 'de')` to delete the locale for that record. [Model deletion API](docs/usage.md#delete-translations-through-the-model)
+When the source and translation table share a CI4 connection, `whereTranslation()` and `likeTranslation()` filter SQL results by stored text. They compare the source primary key directly with the matching translation index column. [Filtering by stored translations](docs/usage.md#filter-records-by-stored-translations)
 
-## Localize a result set
+## Documentation
 
-On the model, declare the fields and the source locale in `#[Translatable]`. A persisted language column can be declared as `sourceLocaleField` in place of a fixed locale. Add `UseTranslatableModelTrait` to register the translation callback during CI4 model initialization. Add `UseTranslatableTrait` to the entity to expose the localized read methods. See the [initialization examples](docs/usage.md#models-with-a-custom-initialize) if the model or another trait already defines `initialize()`.
-
-```php
-$articles = model(\App\Models\ArticleModel::class)->findAll(100);
-
-echo $articles[0]->title;
-echo $articles[0]->translated('title', 'de');
-
-$data = array_map(static fn ($article) => $article->toLocalizedArray('de'), $articles);
-```
-
-The find and original property access execute zero translation queries. The first German lookup fetches German translations for the selected identities in chunks of 500 by default. Later lookups share the stored results, including misses. Fallback locales load on demand. A new find creates a new snapshot.
-
-When the source and translations share a `DBGroup`, use `whereTranslation('title', 'Anleitung')` or `likeTranslation('title', 'Anleitung')` to filter by the current locale. Pass `locale: 'de'` as the last argument to select German explicitly. [Filtering by stored translations](docs/usage.md#filter-records-by-stored-translations)
-
-For arrays and objects, Builder results, or finds with callbacks disabled, pass the selected rows and their registered model explicitly.
-
-```php
-$model = model(\App\Models\ArticleModel::class);
-$rows = $model->asArray()->findAll(100);
-$dataset = service('translatable')->dataset($model, $rows);
-$data = $dataset->localized('de');
-```
-
-Use `datasetFrom()` for ordered groups from different registered models. A partial projection must select the real primary key, each field being localized, and any per-record language column. Use explicit array rows from the native Builder if an entity supplies default attributes or the model casts source columns on hydration. Those operations can obscure which raw columns the database returned. Automatic attachment skips entities whose primary key is absent. Localized projections preserve the SQL result's sorting, filtering and page membership.
-
-`getTranslation()` uses only the exact locale and returns `null` on a miss. `translated()` tries the exact locale, then the explicitly configured fallback list, then the original value. A source-locale request returns the original directly. Locale tags are case-normalized, with underscores accepted as separators. Language, script, region and variant subtags are accepted. Extensions, private-use, extended-language and grandfathered forms outside this syntax are unsupported. The locale comes from the explicit argument, the package default, or CI4's request locale, in that order. CLI uses the application's default locale in place of a request locale. `supportedLocales` can restrict configured target locales.
-
-Stale rows are retained and skipped by default. Set `stalePolicy` to `'use_stale'` to continue displaying them. Call `$dataset->invalidate()` or `$dataset->refresh()` after an independent write, or refetch the original rows to capture a newer source snapshot. You can detach an entity with `detachTranslationContext()` and rebind it with `$service->attach($model, [$entity])` for a smaller batch. Clones and deserialized entities require rebinding. If your entity defines its own clone hook, call `detachTranslationContext()` there.
-
-Keep translated content subject to the host application's ordinary output escaping. For batch source writes and direct Builder mutations, use the service for translation changes and explicit cleanup.
+| Topic | Guide |
+| --- | --- |
+| Installation and your first translation | [Installation](docs/installation.md) · [Quick start](docs/quick-start.md) |
+| Configuration, locales and fallbacks | [Configuration](docs/configuration.md) |
+| Model traits, callbacks and filters | [Models and translation filters](docs/usage.md) |
+| Arrays, pagination and dataset refresh | [Localizing results](docs/reading.md) |
+| Manual editing, imports and cleanup | [Editing and importing](docs/writing.md) |
+| Multiple databases, keys and indexes | [Database layouts](docs/database-layouts.md) |
+| Public methods, return types and errors | [Package API](docs/reference.md) · [Troubleshooting](docs/troubleshooting.md) |
+| Compatibility, tests and doc builds | [Verification](docs/verification.md) · [Upgrading](docs/upgrading.md) |

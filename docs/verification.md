@@ -34,3 +34,17 @@ Measured on MySQL 8.4.10 and PHP 8.3.35 using a private Unix socket. The fixture
 | 1,200 | 3 | 2,400 | 151.80 | 161.14 | 9.38 |
 
 MySQL `EXPLAIN` selected `ix_translation_dataset` for each query in this fixture. These timings describe this environment and fixture.
+
+## Build the documentation
+
+Install the pinned Markdown and theme dependencies in an isolated Python environment, then build the site from the repository root.
+
+```sh
+python -m venv .venv-docs
+. .venv-docs/bin/activate
+python -m pip install -r docs/requirements.txt
+python -m pip check
+python -m mkdocs build --strict
+```
+
+Use `python -m mkdocs serve` to preview the navigation and code samples. Pull requests run a read-only strict build. The trusted documentation workflow publishes `develop` as `dev` and release tags as their major/minor version with the `latest` alias using mike.

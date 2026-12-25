@@ -1,4 +1,4 @@
-# Working with translations
+# Models and translation filters
 
 ## Manual edits and imports
 
@@ -13,9 +13,7 @@ $service->putMany($reference, 'de', [
 ]);
 ```
 
-Call `find()` and `listTranslations()` to inspect stored rows, including stale ones. Use `delete()` to remove one field and `deleteLocale()` to remove one locale. Use `deleteAll()` for explicit cleanup after a committed source deletion. Soft-deleted source rows retain their translations for possible restoration. Authorize administrative reads, writes and cleanup in the application.
-
-For an importer or editor that has a persisted source snapshot, capture `TranslationService::sourceHash($locale, $original)` with that field. Pass the hash as `expectedSourceHash` to `put()` or as an entry of `expectedSourceHashes` to `putMany()`. The service verifies the current source and rejects a mismatch before writing. `sourceHashes()` fetches the latest original fields. An import retry uses the originally captured hashes.
+See [Editing and importing](writing.md) for guarded writes, import retries, transactions and cleanup.
 
 ## Model and entity integration
 
@@ -25,10 +23,11 @@ Declare the metadata on the model and add the entity trait to enable localized r
 use CodeIgniter\Entity\Entity;
 use CodeIgniter\Model;
 use Maniaba\Translatable\Attributes\Translatable;
+use Maniaba\Translatable\Contracts\TranslatableEntityInterface;
 use Maniaba\Translatable\Traits\UseTranslatableModelTrait;
 use Maniaba\Translatable\Traits\UseTranslatableTrait;
 
-class Article extends Entity
+class Article extends Entity implements TranslatableEntityInterface
 {
     use UseTranslatableTrait;
 }
@@ -53,24 +52,11 @@ echo $articles[0]->translated('title', 'de');
 $data = array_map(static fn ($article) => $article->toLocalizedArray('de'), $articles);
 ```
 
-Each find owns a separate snapshot. Translation queries start on the first lookup that needs them. Lookups for the same locale share results and misses across the dataset. Different locales, fallback locales, source groups and chunks can require additional queries.
-
-For array rows, raw Builder results, or finds with callbacks disabled, attach your result explicitly:
-
-```php
-$rows = $model->asArray()->findAll(100);
-$dataset = $service->dataset($model, $rows);
-$dataset->preload('de');
-$data = $dataset->localized('de');
-```
-
-Pass raw rows with the canonical primary-key column, each requested text field and any per-record language column. If your entity supplies default attributes or casts those columns during model hydration, use raw arrays for partial projections. Use `datasetFrom()` for results grouped by registered model. Localization preserves the SQL query's ordering and pagination. Escape the resulting text for its output context.
-
-A separate write leaves previously loaded datasets as snapshots. Use `invalidate()` to clear cached translations, `refresh()` to reread stored rows, or refetch the source to refresh both the originals and their fingerprints. Application batch and Builder operations use the explicit service for translation writes and cleanup.
+For array rows, raw Builder results or finds with callbacks disabled, use the [explicit result APIs](reading.md#localize-arrays-or-builder-results).
 
 ### Filter records by stored translations
 
-Use the model trait's `whereTranslation($field, $value, $locale = null)` for equality and `likeTranslation($field, $text, $side = 'both', $locale = null)` for a text match. Both add a correlated `EXISTS` condition to the native Query Builder, so other conditions, ordering, and pagination apply to the filtered originals.
+Use the model trait's `whereTranslation($field, $value, $locale = null)` for equality and `likeTranslation($field, $match, $side = 'both', $locale = null)` for a text match. Both add a correlated `EXISTS` condition to the native Query Builder, so other conditions, ordering and pagination apply to the filtered originals.
 
 ```php
 $articles = model(ArticleModel::class)
