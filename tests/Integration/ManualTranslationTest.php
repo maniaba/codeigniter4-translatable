@@ -15,6 +15,7 @@ use Config\Database;
 use Config\Services as AppServices;
 use Error;
 use Maniaba\Translatable\Config\Translatable;
+use Maniaba\Translatable\Entities\Translation;
 use Maniaba\Translatable\EntityReference;
 use Maniaba\Translatable\Exceptions\IncompleteProjection;
 use Maniaba\Translatable\Exceptions\InvalidDefinition;
@@ -181,6 +182,13 @@ final class ManualTranslationTest extends CIUnitTestCase
         try {
             $created = '2026-12-18 10:20:30.123456';
             $updated = '2026-12-18 10:20:32.654321';
+
+            $entity = new Translation(['created_at' => $created, 'updated_at' => null]);
+            $this->assertSame($created . ' UTC', $entity->created_at?->format('Y-m-d H:i:s.u T'));
+            $this->assertNull($entity->updated_at);
+            $entity->updated_at = Time::parse('2026-12-18 11:20:32.654321', 'Europe/Sarajevo');
+            $this->assertSame($updated . ' UTC', $entity->updated_at?->format('Y-m-d H:i:s.u T'));
+
             Time::setTestNow($created, 'UTC');
             $this->service->put($reference, 'de', 'title', 'Titel');
             Time::setTestNow($updated, 'UTC');

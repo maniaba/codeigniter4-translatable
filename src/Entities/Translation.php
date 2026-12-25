@@ -6,6 +6,7 @@ namespace Maniaba\Translatable\Entities;
 
 use CodeIgniter\Entity\Entity;
 use CodeIgniter\I18n\Time;
+use Maniaba\Translatable\Entities\Cast\UtcDatetimeCast;
 use Maniaba\Translatable\EntityReference;
 use Maniaba\Translatable\Enums\PrimaryKeyTypeEnum;
 
@@ -24,7 +25,14 @@ use Maniaba\Translatable\Enums\PrimaryKeyTypeEnum;
  */
 final class Translation extends Entity
 {
-    protected $dates = ['created_at', 'updated_at'];
+    protected $dates = [];
+    protected $casts = [
+        'created_at' => '?utc-datetime',
+        'updated_at' => '?utc-datetime',
+    ];
+    protected $castHandlers = [
+        'utc-datetime' => UtcDatetimeCast::class,
+    ];
 
     /**
      * @internal
@@ -39,19 +47,5 @@ final class Translation extends Entity
     protected function getEntityId(): string
     {
         return (string) ($this->attributes['entity_id_string'] ?? $this->attributes['entity_id'] ?? '');
-    }
-
-    protected function mutateDate($value): ?Time
-    {
-        if ($value === null) {
-            return null;
-        }
-
-        // Persisted DATETIME strings are in UTC, independent of the app timezone.
-        $date = is_string($value) && ! is_numeric($value)
-            ? Time::parse($value, 'UTC')
-            : parent::mutateDate($value);
-
-        return $date->setTimezone('UTC');
     }
 }
