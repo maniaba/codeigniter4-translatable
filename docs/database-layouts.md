@@ -21,6 +21,16 @@ Set `protected $DBGroup = 'portal';` on the first model, `protected $DBGroup = '
 
 The default entity key is the model's table name. Choose an explicit key when a table might be renamed. Keep the source identity stable across PHP class renames. If a logical source is moved or renamed, plan a data migration for its stored identity before deploying the changed declaration.
 
+## Check registered definitions
+
+Run the Spark command with every translatable model used by the application to check them together before deployment.
+
+```sh
+php spark translatable:check-definitions 'App\Models\ArticleModel' 'App\Models\ProductModel'
+```
+
+The command validates the supplied declarations and exits with an error when two canonical models claim the same source connection and entity key. An explicit alias of the same model is valid. Include all of your translatable model classes in the invocation to catch conflicts between models used by different requests. The command can run before migrating translation storage. Use `translatable:check-ids` separately to diagnose SQL filter compatibility after creating the tables.
+
 ## Bind a custom source
 
 For an injected or dynamically selected connection, declare a stable `sourceConnection` and a trusted `sourceFactory` on the model. The factory must return the model with the same source connection instance used by the caller. Give different logical databases distinct source identifiers whenever their entity keys and IDs can overlap. If the application switches the target of a shared connection at runtime, declare the intended logical source explicitly.

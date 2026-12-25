@@ -138,7 +138,7 @@ final class EntityRegistry
     {
         $owner = $this->owners[$definition->connection][$definition->key] ?? null;
         if ($owner !== null && $owner !== $definition->modelClass) {
-            throw InvalidDefinition::because('duplicateDefinition');
+            throw InvalidDefinition::because('duplicateDefinition', [$definition->connection, $definition->key, $owner, $definition->modelClass]);
         }
 
         $this->owners[$definition->connection][$definition->key] = $definition->modelClass;

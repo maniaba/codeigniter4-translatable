@@ -41,7 +41,7 @@ Each eligible model declares `#[Translatable(fields: [...])]`. The stored tuple 
 
 References created by `$service->reference($model, $id)` or emitted by `$entity->translationReference()` include the model class. The service opens a fresh CI4 model or calls its declared factory, then checks the source identity against the reference. For a stored tuple or job payload, choose the known model in application code and rebuild the reference using the ID. Keep the source connection and key stable across model renames.
 
-Use `#[Translatable(aliasOf: ArticleModel::class)]` for a second model addressing the same table, connection, primary key and soft-delete metadata. Each other source must have a distinct connection and key pair. Conflicts between attributed models are detected when both are used by the same service instance.
+Use `#[Translatable(aliasOf: ArticleModel::class)]` for a second model addressing the same table, connection, primary key and soft-delete metadata. Each other source must have a distinct connection and key pair. Run [`translatable:check-definitions`](database-layouts.md#check-registered-definitions) with all your model classes to catch conflicts across request paths.
 
 A source model normally uses its declared CI4 database group, or the group CI4 actually selected by default. For a custom connection, set the model attribute's `sourceFactory` to a trusted static callable returning the source model with the same connection as the caller. Pair it with an explicit `sourceConnection` identifier. A switched shared connection cannot be detected from object identity alone. Source and translation storage groups may refer to different databases.
 
