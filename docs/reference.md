@@ -74,6 +74,8 @@ Obtain `Maniaba\Translatable\TranslationService` with `service('translatable')`.
 | `deleteTranslations($id, $locale)` | Number of rows removed for that locale. |
 | `whereTranslation($field, $value, $locale = null)` | Current model with an exact stored-text filter. |
 | `likeTranslation($field, $match, $side = 'both', $locale = null)` | Current model with a stored-text LIKE filter. |
+| `whereHasTranslation($field, $locale = null)` | Current model with a filter for the presence of an exact stored row. |
+| `whereMissingTranslation($field, $locale = null)` | Current model with a filter for the absence of an exact stored row. |
 
 ## Entities and datasets
 
@@ -82,6 +84,7 @@ Use `UseTranslatableTrait` on a CI4 entity to expose `translationReference()`, `
 | Dataset method | Return and behavior |
 | --- | --- |
 | `getTranslation($reference, $field, $locale = null)` | Exact usable translation or `null` for a member of the dataset. |
+| `coverage($reference, $field, $locale = null)` | Exact translation status and display locale. Available on trait entities as `translationCoverage($field, $locale = null)`. |
 | `localized($locale = null)` | Localized projection of the result supplied to `dataset()` or `datasetFrom()`. |
 | `preload($locale = null)` | Loads the requested locale if necessary. |
 | `invalidate($locale = null)` | Clears one cached locale, or all cached locales when omitted. |

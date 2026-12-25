@@ -121,7 +121,7 @@ final readonly class TranslationService
     /**
      * @internal Build a predicate for the model trait using the SQL repository.
      */
-    public function translationExists(Model $model, string $field, string $value, ?string $likeSide = null, ?string $locale = null): RawSql
+    public function translationExists(Model $model, string $field, ?string $value = null, ?string $likeSide = null, ?string $locale = null, bool $negated = false): RawSql
     {
         $definition = $this->registry->forModel($model);
         $definition->assertField($field);
@@ -138,7 +138,7 @@ final readonly class TranslationService
             throw InvalidTranslation::because('translationFilterRepository');
         }
 
-        return $this->repository->matchingTranslation($model->db, $definition, $locale, $field, $value, $likeSide);
+        return $this->repository->matchingTranslation($model->db, $definition, $locale, $field, $value, $likeSide, $negated);
     }
 
     /**

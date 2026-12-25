@@ -46,6 +46,20 @@ trait UseTranslatableModelTrait
         }
     }
 
+    public function whereHasTranslation(string $field, ?string $locale = null): static
+    {
+        $this->where(service('translatable')->translationExists($this, $field, locale: $locale));
+
+        return $this;
+    }
+
+    public function whereMissingTranslation(string $field, ?string $locale = null): static
+    {
+        $this->where(service('translatable')->translationExists($this, $field, locale: $locale, negated: true));
+
+        return $this;
+    }
+
     /**
      * @param array<string, string> $values
      * @param array<string, string> $expectedSourceHashes

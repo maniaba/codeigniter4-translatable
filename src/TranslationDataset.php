@@ -7,6 +7,7 @@ namespace Maniaba\Translatable;
 use Maniaba\Translatable\Contracts\TranslationRepositoryInterface;
 use Maniaba\Translatable\Entities\Translation;
 use Maniaba\Translatable\Enums\StalePolicyEnum;
+use Maniaba\Translatable\Enums\TranslationStatusEnum;
 use Maniaba\Translatable\Exceptions\IncompleteProjection;
 use Maniaba\Translatable\Exceptions\InvalidTranslation;
 use Maniaba\Translatable\Repositories\TranslationRepository;
@@ -88,7 +89,14 @@ final class TranslationDataset
 
     public function getTranslation(EntityReference $reference, string $field, ?string $locale = null): ?string
     {
-        return $this->resolve($reference, $field, $locale, false);
+        return $this->resolve($reference, $field, $locale, false)['translation'];
+    }
+
+    public function coverage(EntityReference $reference, string $field, ?string $locale = null): TranslationCoverage
+    {
+        $resolved = $this->resolve($reference, $field, $locale, true);
+
+        return new TranslationCoverage($resolved['requestedLocale'], $resolved['status'], $resolved['displayLocale']);
     }
 
     /**
@@ -96,7 +104,7 @@ final class TranslationDataset
      */
     public function withFallback(EntityReference $reference, string $field, ?string $locale = null): ?string
     {
-        return $this->resolve($reference, $field, $locale, true);
+        return $this->resolve($reference, $field, $locale, true)['translation'];
     }
 
     /**
@@ -182,7 +190,10 @@ final class TranslationDataset
         return ['locale' => $entry['sourceLocale'], 'values' => $entry['original']];
     }
 
-    private function resolve(EntityReference $reference, string $field, ?string $locale, bool $fallback): ?string
+    /**
+     * @return array{requestedLocale: string, status: TranslationStatusEnum, displayLocale: string, translation: ?string}
+     */
+    private function resolve(EntityReference $reference, string $field, ?string $locale, bool $fallback): array
     {
         $key   = $this->key($reference);
         $entry = $this->entries[$key] ?? throw InvalidTranslation::because('datasetMember');
@@ -202,12 +213,15 @@ final class TranslationDataset
         }
 
         $target = $this->locales->resolve($locale);
+        $result = ['requestedLocale' => $target, 'status' => TranslationStatusEnum::Source, 'displayLocale' => $entry['sourceLocale'], 'translation' => null];
         if ($target === $entry['sourceLocale']) {
-            return null;
+            return $result;
         }
         $this->locales->target($target);
         $hash       = TranslationService::sourceHash($entry['sourceLocale'], $original);
         $candidates = $fallback ? [$target, ...$this->locales->fallbacks($target)] : [$target];
+
+        $result['status'] = TranslationStatusEnum::Missing;
 
         foreach ($candidates as $candidate) {
             if ($candidate === $entry['sourceLocale']) {
@@ -216,12 +230,23 @@ final class TranslationDataset
 
             $this->load($candidate);
             $translation = $this->loaded[$candidate][$key][$field] ?? null;
-            if ($translation !== null && ($translation->source_hash === $hash || $this->stalePolicy === StalePolicyEnum::UseStale)) {
-                return $translation->translated_value;
+            if ($translation === null) {
+                continue;
+            }
+
+            $current = $translation->source_hash === $hash;
+            if ($candidate === $target) {
+                $result['status'] = $current ? TranslationStatusEnum::Current : TranslationStatusEnum::Stale;
+            }
+            if ($current || $this->stalePolicy === StalePolicyEnum::UseStale) {
+                $result['displayLocale'] = $candidate;
+                $result['translation']   = $translation->translated_value;
+
+                break;
             }
         }
 
-        return null;
+        return $result;
     }
 
     private function load(string $locale): void
