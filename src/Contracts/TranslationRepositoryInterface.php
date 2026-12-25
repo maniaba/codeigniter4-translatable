@@ -34,5 +34,8 @@ interface TranslationRepositoryInterface
      */
     public function upsertMany(array $translations): array;
 
+    /**
+     * Deleting a specific field requires a locale.
+     */
     public function delete(EntityReference $reference, ?string $locale = null, ?string $field = null): int;
 }

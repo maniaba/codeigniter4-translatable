@@ -10,7 +10,6 @@ use CodeIgniter\Database\Query;
 use CodeIgniter\Database\RawSql;
 use CodeIgniter\I18n\Time;
 use Error;
-use InvalidArgumentException;
 use Maniaba\Translatable\Contracts\ConnectionAwareTranslationRepositoryInterface;
 use Maniaba\Translatable\Contracts\GuardedTranslationRepositoryInterface;
 use Maniaba\Translatable\Contracts\TranslationFilterRepositoryInterface;
@@ -290,7 +289,7 @@ final readonly class TranslationRepository implements ConnectionAwareTranslation
     public function delete(EntityReference $reference, ?string $locale = null, ?string $field = null): int
     {
         if ($field !== null && $locale === null) {
-            throw new InvalidArgumentException(lang('Translatable.invalidLocale', ['']));
+            throw InvalidTranslation::because('deleteFieldRequiresLocale', [$field]);
         }
 
         try {
