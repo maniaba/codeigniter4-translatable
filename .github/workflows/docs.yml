@@ -1,0 +1,39 @@
+name: Publish documentation
+
+on:
+  push:
+    branches: [develop]
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-translatable-documentation
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.14'
+      - run: pip install -r docs/requirements.txt
+      - run: pip check
+      - run: mkdocs build --strict --site-dir "$RUNNER_TEMP/translatable-docs"
+      - name: Publish with mike
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          if [[ "$GITHUB_REF" == "refs/heads/develop" ]]; then
+            mike deploy --push dev
+          elif [[ "$GITHUB_REF_NAME" =~ ^v([0-9]+\.[0-9]+)\.[0-9]+$ ]]; then
+            mike deploy --push --update-aliases "${BASH_REMATCH[1]}" latest
+            mike set-default --push latest
+          fi

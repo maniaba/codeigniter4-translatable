@@ -1,2 +1,42 @@
 {
+    "name": "maniaba/codeigniter4-translatable",
+    "description": "Stored content translations and deferred dataset localization for CodeIgniter 4",
+    "type": "library",
+    "license": "MIT",
+    "require": {
+        "php": "^8.3",
+        "codeigniter4/framework": "^4.7.7"
+    },
+    "require-dev": {
+        "codeigniter/coding-standard": "^1.9",
+        "phpstan/phpstan": "^2.1",
+        "phpunit/phpunit": "^11.5",
+        "rector/rector": "^2.4"
+    },
+    "suggest": {
+        "ext-mysqli": "Required by the bundled MySQL/InnoDB migration."
+    },
+    "autoload": {
+        "psr-4": {
+            "Maniaba\\Translatable\\": "src/"
+        },
+        "exclude-from-classmap": [
+            "/src/Database/Migrations/"
+        ]
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "Maniaba\\Translatable\\Tests\\Support\\": "tests/_support/",
+            "Maniaba\\Translatable\\Tests\\": "tests/"
+        },
+        "exclude-from-classmap": [
+            "/tests/AppStarter/"
+        ]
+    },
+    "scripts": {
+        "test": "phpunit",
+        "stan": "phpstan analyse",
+        "rector": "rector process --dry-run",
+        "cs": "php-cs-fixer fix --dry-run --diff"
+    }
 }

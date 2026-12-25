@@ -1,0 +1,43 @@
+site_name: CodeIgniter 4 Translatable
+site_description: Store, edit and retrieve localized model content in CodeIgniter 4.
+site_url: https://maniaba.github.io/codeigniter4-translatable/
+repo_url: https://github.com/maniaba/codeigniter4-translatable
+edit_uri: edit/develop/docs/
+theme:
+  name: material
+  features:
+    - content.action.edit
+    - content.code.copy
+    - navigation.footer
+    - navigation.top
+    - search.highlight
+plugins:
+  - search
+  - mike
+extra:
+  version:
+    provider: mike
+markdown_extensions:
+  - admonition
+  - pymdownx.highlight
+  - pymdownx.superfences
+validation:
+  links:
+    anchors: warn
+nav:
+  - Home: index.md
+  - Getting started:
+      - Installation: installation.md
+      - Quick start: quick-start.md
+      - Configuration: configuration.md
+  - Guides:
+      - Models and filters: usage.md
+      - Localizing results: reading.md
+      - Editing and importing: writing.md
+      - Events: events.md
+      - Database layouts: database-layouts.md
+      - Troubleshooting: troubleshooting.md
+  - Reference:
+      - Package API: reference.md
+      - Verification: verification.md
+  - Upgrading: upgrading.md

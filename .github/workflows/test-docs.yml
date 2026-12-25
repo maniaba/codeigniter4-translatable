@@ -1,0 +1,22 @@
+name: Test documentation
+
+on:
+  pull_request:
+  push:
+    branches: [develop, main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.14'
+      - run: pip install -r docs/requirements.txt
+      - run: pip check
+      - run: mkdocs build --strict --site-dir "$RUNNER_TEMP/translatable-docs"

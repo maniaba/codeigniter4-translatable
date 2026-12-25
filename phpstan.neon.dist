@@ -1,0 +1,15 @@
+parameters:
+    phpVersion: 80300
+    tmpDir: build/phpstan
+    level: 6
+    paths:
+        - src
+        - tests/_support/Article.php
+        - tests/_support/ArticleModel.php
+        - tests/_support/PortalModel.php
+    bootstrapFiles:
+        - vendor/codeigniter4/framework/system/Test/bootstrap.php
+    dynamicConstantNames:
+        - ENVIRONMENT
+    treatPhpDocTypesAsCertain: false
+    rememberPossiblyImpureFunctionValues: false

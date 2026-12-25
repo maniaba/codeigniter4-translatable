@@ -1,0 +1,302 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Maniaba\Translatable\Reading;
+
+use Maniaba\Translatable\Contracts\TranslationRepositoryInterface;
+use Maniaba\Translatable\Definition\EntityDefinition;
+use Maniaba\Translatable\Definition\EntityReference;
+use Maniaba\Translatable\Entities\Translation;
+use Maniaba\Translatable\Enums\StalePolicyEnum;
+use Maniaba\Translatable\Enums\TranslationStatusEnum;
+use Maniaba\Translatable\Exceptions\IncompleteProjection;
+use Maniaba\Translatable\Exceptions\InvalidTranslation;
+use Maniaba\Translatable\Locale\Locales;
+use Maniaba\Translatable\TranslationService;
+
+/**
+ * A deferred view of the translations for one selected source dataset.
+ */
+final class TranslationDataset
+{
+    /**
+     * @var array<string, array{reference: EntityReference, original: array<string, mixed>, fields: list<string>, sourceLocale: ?string, localeColumn: ?string}>
+     */
+    private array $entries = [];
+
+    /**
+     * @var array<int|string, array{reference: EntityReference, row: array<string, mixed>}>
+     */
+    private array $projections = [];
+
+    /**
+     * @var array<string, array<string, array<string, Translation>>>
+     */
+    private array $loaded = [];
+
+    /**
+     * @internal Construct datasets with TranslationService.
+     */
+    public function __construct(
+        private readonly TranslationRepositoryInterface $repository,
+        private readonly Locales $locales,
+        private readonly int $batchSize,
+        private readonly StalePolicyEnum $stalePolicy,
+    ) {
+    }
+
+    /**
+     * @internal
+     *
+     * @param array<string, mixed> $row
+     */
+    public function add(EntityDefinition $definition, EntityReference $reference, array $row, int|string|null $projectionKey): void
+    {
+        $key      = $this->key($reference);
+        $original = array_intersect_key($row, array_fill_keys($definition->fields, true));
+
+        // Keep only source text and the fact that a projected value was invalid.
+        foreach ($original as &$value) {
+            if ($value !== null && ! is_string($value)) {
+                $value = false;
+            }
+        }
+        unset($value);
+
+        $sourceLocale = null;
+
+        try {
+            $sourceLocale = $definition->localeFor($row);
+        } catch (InvalidTranslation) {
+            // A partial projection remains usable until that record is localized.
+        }
+
+        $previous = $this->entries[$key] ?? null;
+        if ($previous !== null && ($previous['original'] !== $original || $previous['sourceLocale'] !== $sourceLocale)) {
+            throw InvalidTranslation::because('inconsistentProjection');
+        }
+
+        $this->entries[$key] = [
+            'reference'    => $reference,
+            'original'     => $original,
+            'fields'       => $definition->fields,
+            'sourceLocale' => $sourceLocale,
+            'localeColumn' => $definition->sourceLocaleField,
+        ];
+
+        if ($projectionKey !== null) {
+            $this->projections[$projectionKey] = ['reference' => $reference, 'row' => $row];
+        }
+    }
+
+    public function getTranslation(EntityReference $reference, string $field, ?string $locale = null): ?string
+    {
+        return $this->resolve($reference, $field, $locale, false)['translation'];
+    }
+
+    public function coverage(EntityReference $reference, string $field, ?string $locale = null): TranslationCoverage
+    {
+        $resolved = $this->resolve($reference, $field, $locale, true);
+
+        return new TranslationCoverage($resolved['requestedLocale'], $resolved['status'], $resolved['displayLocale']);
+    }
+
+    /**
+     * @internal Return a stored value, including any applicable locale fallback.
+     */
+    public function withFallback(EntityReference $reference, string $field, ?string $locale = null): ?string
+    {
+        return $this->resolve($reference, $field, $locale, true)['translation'];
+    }
+
+    /**
+     * @return array<int|string, array<string, mixed>>
+     */
+    public function localized(?string $locale = null): array
+    {
+        $locale    = $this->locales->resolve($locale);
+        $localized = [];
+
+        foreach ($this->projections as $key => $projection) {
+            $reference = $projection['reference'];
+            $row       = $projection['row'];
+
+            foreach ($this->fieldsFor($reference) as $field) {
+                $value = $this->withFallback($reference, $field, $locale);
+                if ($value !== null) {
+                    $row[$field] = $value;
+                }
+            }
+            $localized[$key] = $row;
+        }
+
+        return $localized;
+    }
+
+    public function preload(?string $locale = null): void
+    {
+        $this->load($this->locales->resolve($locale));
+    }
+
+    public function invalidate(?string $locale = null): void
+    {
+        if ($locale === null) {
+            $this->loaded = [];
+
+            return;
+        }
+
+        unset($this->loaded[$this->locales->target($locale)]);
+    }
+
+    public function refresh(?string $locale = null): void
+    {
+        if ($locale !== null) {
+            $locale = $this->locales->target($locale);
+            $this->invalidate($locale);
+            $this->load($locale);
+
+            return;
+        }
+
+        $locales = array_keys($this->loaded);
+        $this->invalidate();
+
+        foreach ($locales as $loadedLocale) {
+            $this->load($loadedLocale);
+        }
+    }
+
+    /**
+     * @return list<string>
+     */
+    public function fieldsFor(EntityReference $reference): array
+    {
+        $entry = $this->entries[$this->key($reference)] ?? throw InvalidTranslation::because('datasetMember');
+
+        return $entry['fields'];
+    }
+
+    /**
+     * @internal Read the original values for an edit without fetching translations.
+     *
+     * @return array{locale: string, values: array<string, mixed>}
+     */
+    public function sourceSnapshot(EntityReference $reference): array
+    {
+        $entry = $this->entries[$this->key($reference)] ?? throw InvalidTranslation::because('datasetMember');
+        if ($entry['sourceLocale'] === null) {
+            throw IncompleteProjection::because('incompleteProjection', [$entry['localeColumn'] ?? '']);
+        }
+
+        return ['locale' => $entry['sourceLocale'], 'values' => $entry['original']];
+    }
+
+    /**
+     * @return array{requestedLocale: string, status: TranslationStatusEnum, displayLocale: string, translation: ?string}
+     */
+    private function resolve(EntityReference $reference, string $field, ?string $locale, bool $fallback): array
+    {
+        $key   = $this->key($reference);
+        $entry = $this->entries[$key] ?? throw InvalidTranslation::because('datasetMember');
+        if (! in_array($field, $entry['fields'], true)) {
+            throw InvalidTranslation::because('invalidField', [$field]);
+        }
+        if (! array_key_exists($field, $entry['original'])) {
+            throw IncompleteProjection::because('incompleteProjection', [$field]);
+        }
+        if ($entry['sourceLocale'] === null) {
+            throw IncompleteProjection::because('incompleteProjection', [$entry['localeColumn'] ?? '']);
+        }
+
+        $original = $entry['original'][$field];
+        if ($original !== null && (! is_string($original) || ! mb_check_encoding($original, 'UTF-8'))) {
+            throw InvalidTranslation::because('invalidSource', [$field]);
+        }
+
+        $target = $this->locales->resolve($locale);
+        $result = ['requestedLocale' => $target, 'status' => TranslationStatusEnum::Source, 'displayLocale' => $entry['sourceLocale'], 'translation' => null];
+        if ($target === $entry['sourceLocale']) {
+            return $result;
+        }
+        $this->locales->target($target);
+        $hash       = TranslationService::sourceHash($entry['sourceLocale'], $original);
+        $candidates = $fallback ? [$target, ...$this->locales->fallbacks($target)] : [$target];
+
+        $result['status'] = TranslationStatusEnum::Missing;
+
+        foreach ($candidates as $candidate) {
+            if ($candidate === $entry['sourceLocale']) {
+                continue;
+            }
+
+            $this->load($candidate);
+            $translation = $this->loaded[$candidate][$key][$field] ?? null;
+            if ($translation === null) {
+                continue;
+            }
+
+            $current = $translation->source_hash === $hash;
+            if ($candidate === $target) {
+                $result['status'] = $current ? TranslationStatusEnum::Current : TranslationStatusEnum::Stale;
+            }
+            if ($current || $this->stalePolicy === StalePolicyEnum::UseStale) {
+                $result['displayLocale'] = $candidate;
+                $result['translation']   = $translation->translated_value;
+
+                break;
+            }
+        }
+
+        return $result;
+    }
+
+    private function load(string $locale): void
+    {
+        if (isset($this->loaded[$locale])) {
+            return;
+        }
+
+        $groups = [];
+
+        foreach ($this->entries as $entry) {
+            if ($entry['sourceLocale'] === null || $entry['sourceLocale'] === $locale || $entry['original'] === []) {
+                continue;
+            }
+
+            $reference                                                                  = $entry['reference'];
+            $groups[$reference->dbConnection][$reference->entityType]['ids'][]          = $reference->entityId;
+            $groups[$reference->dbConnection][$reference->entityType]['primaryKeyType'] = $reference->primaryKeyType;
+
+            foreach (array_keys($entry['original']) as $field) {
+                $groups[$reference->dbConnection][$reference->entityType]['fields'][$field] = true;
+            }
+        }
+
+        $values = [];
+        if ($groups !== []) {
+            $this->locales->target($locale);
+        }
+
+        foreach ($groups as $connection => $types) {
+            foreach ($types as $type => $group) {
+                foreach (array_chunk($group['ids'], $this->batchSize) as $ids) {
+                    $rows = $this->repository->fetchBatch((string) $connection, (string) $type, $ids, $locale, array_keys($group['fields']), $group['primaryKeyType']);
+
+                    foreach ($rows as $row) {
+                        $reference                                        = new EntityReference($row->db_connection, $row->entity_type, $row->entity_id, primaryKeyType: $group['primaryKeyType']);
+                        $values[$this->key($reference)][$row->field_name] = $row;
+                    }
+                }
+            }
+        }
+
+        $this->loaded[$locale] = $values;
+    }
+
+    private function key(EntityReference $reference): string
+    {
+        return json_encode([$reference->dbConnection, $reference->entityType, $reference->entityId], JSON_THROW_ON_ERROR);
+    }
+}

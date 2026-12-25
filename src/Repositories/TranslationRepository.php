@@ -1,0 +1,337 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Maniaba\Translatable\Repositories;
+
+use Closure;
+use CodeIgniter\Database\BaseConnection;
+use CodeIgniter\Database\Exceptions\DatabaseException;
+use CodeIgniter\Database\Query;
+use CodeIgniter\Database\RawSql;
+use CodeIgniter\I18n\Time;
+use Error;
+use Maniaba\Translatable\Contracts\CommitAwareTranslationRepositoryInterface;
+use Maniaba\Translatable\Contracts\ConnectionAwareTranslationRepositoryInterface;
+use Maniaba\Translatable\Contracts\GuardedTranslationRepositoryInterface;
+use Maniaba\Translatable\Contracts\TranslationFilterRepositoryInterface;
+use Maniaba\Translatable\Database\IdentifierSchema;
+use Maniaba\Translatable\Database\TranslationTransaction;
+use Maniaba\Translatable\Definition\EntityReference;
+use Maniaba\Translatable\Definition\TranslationFilterSource;
+use Maniaba\Translatable\Entities\Translation;
+use Maniaba\Translatable\Enums\FilterDriverEnum;
+use Maniaba\Translatable\Enums\PrimaryKeyTypeEnum;
+use Maniaba\Translatable\Exceptions\InvalidTranslation;
+use Maniaba\Translatable\Exceptions\StorageFailure;
+use Maniaba\Translatable\Exceptions\TranslationVersionConflict;
+use Maniaba\Translatable\Models\TranslationModel;
+
+final readonly class TranslationRepository implements CommitAwareTranslationRepositoryInterface, ConnectionAwareTranslationRepositoryInterface, GuardedTranslationRepositoryInterface, TranslationFilterRepositoryInterface
+{
+    private const array UPDATED_FIELDS = ['translated_value', 'source_locale', 'source_hash', 'version', 'updated_at'];
+
+    public function __construct(private TranslationModel $model)
+    {
+    }
+
+    public function fetchBatch(string $dbConnection, string $entityType, array $entityIds, string $locale, array $fields, PrimaryKeyTypeEnum $primaryKeyType): array
+    {
+        if ($entityIds === [] || $fields === []) {
+            return [];
+        }
+
+        $idColumn = $primaryKeyType->column();
+        if ($primaryKeyType === PrimaryKeyTypeEnum::Integer) {
+            $driver    = $this->model->db->getPlatform();
+            $entityIds = array_map(static fn (string $id): RawSql => EntityReference::integerForQuery($id, $driver), $entityIds);
+        }
+
+        $previousQuery = $this->model->db->getLastQuery();
+
+        try {
+            return $this->model->where(['db_connection' => $dbConnection, 'entity_type' => $entityType, 'locale' => $locale])
+                ->whereIn($idColumn, $entityIds)
+                ->whereIn('field_name', $fields)
+                ->findAll();
+        } catch (DatabaseException|Error $e) {
+            throw $this->storageFailure($e, $previousQuery);
+        }
+    }
+
+    public function find(EntityReference $reference, string $locale, string $field): ?Translation
+    {
+        $previousQuery = $this->model->db->getLastQuery();
+
+        try {
+            return $this->model->whereEntityReference($reference)
+                ->where(['locale' => $locale, 'field_name' => $field])
+                ->first();
+        } catch (DatabaseException|Error $e) {
+            throw $this->storageFailure($e, $previousQuery);
+        }
+    }
+
+    public function listTranslations(EntityReference $reference, ?string $locale = null): array
+    {
+        $previousQuery = $this->model->db->getLastQuery();
+
+        try {
+            $model = $this->model->whereEntityReference($reference);
+            if ($locale !== null) {
+                $model->where('locale', $locale);
+            }
+
+            return $model->orderBy('locale')->orderBy('field_name')->findAll();
+        } catch (DatabaseException|Error $e) {
+            throw $this->storageFailure($e, $previousQuery);
+        }
+    }
+
+    public function upsertMany(array $translations): array
+    {
+        if ($translations === []) {
+            return [];
+        }
+
+        $db        = $this->model->db;
+        $reference = $translations[0]->reference();
+        $idColumn  = $reference->primaryKeyType->column();
+        $identity  = [$idColumn => $reference->idForQuery($db->getPlatform())] + ['entity_id' => null, 'entity_id_string' => null];
+        $now       = Time::now()->format('Y-m-d H:i:s.u');
+        $rows      = [];
+
+        foreach ($translations as $translation) {
+            if ((array) $translation->reference() !== (array) $reference) {
+                throw InvalidTranslation::because('mismatchedReference');
+            }
+
+            $key        = $translation->locale . ':' . $translation->field_name;
+            $rows[$key] = $identity + $this->storageRow($translation, $now);
+        }
+
+        // Acquire duplicate-key locks consistently when two editors submit overlapping translations.
+        $sorted = $rows;
+        ksort($sorted, SORT_STRING);
+
+        $previousQuery = $db->getLastQuery();
+
+        try {
+            return TranslationTransaction::run($db, function () use ($db, $idColumn, $sorted, $rows, $reference, &$previousQuery): array {
+                $builder  = $this->model->builder();
+                $affected = $builder->onConstraint(['db_connection', 'entity_type', $idColumn, 'locale', 'field_name'])
+                    ->updateFields(self::UPDATED_FIELDS)
+                    ->upsertBatch(array_values($sorted));
+                if ($affected === false || ! $db->transStatus()) {
+                    $builder->resetQuery();
+
+                    throw StorageFailure::because('storageFailure');
+                }
+
+                $previousQuery = $db->getLastQuery();
+
+                /** @var list<Translation> $saved */
+                $saved = $this->model->whereEntityReference($reference)
+                    ->whereIn('locale', array_unique(array_column($rows, 'locale')))
+                    ->whereIn('field_name', array_unique(array_column($rows, 'field_name')))
+                    ->findAll();
+                $byKey = [];
+
+                foreach ($saved as $translation) {
+                    $key = $translation->locale . ':' . $translation->field_name;
+                    if (isset($rows[$key])) {
+                        $byKey[$key] = $translation;
+                    }
+                }
+
+                if (count($byKey) !== count($rows)) {
+                    throw StorageFailure::because('storageFailure');
+                }
+
+                return array_values(array_replace($rows, $byKey));
+            });
+        } catch (DatabaseException|Error $e) {
+            throw $this->storageFailure($e, $previousQuery);
+        }
+    }
+
+    public function insertIfMissing(Translation $translation): ?Translation
+    {
+        if (! in_array($this->model->db->getPlatform(), ['MySQLi', 'SQLite3', 'Postgre'], true)) {
+            throw InvalidTranslation::because('insertIfMissingDriver', [$this->model->db->getPlatform()]);
+        }
+
+        return $this->writeGuarded($translation, null);
+    }
+
+    public function updateIfVersion(Translation $translation, string $expectedVersion): Translation
+    {
+        return $this->writeGuarded($translation, $expectedVersion)
+            ?? throw TranslationVersionConflict::because('translationVersionConflict', [$translation->field_name, $translation->locale]);
+    }
+
+    private function writeGuarded(Translation $translation, ?string $expectedVersion): ?Translation
+    {
+        $db        = $this->model->db;
+        $reference = $translation->reference();
+        $idColumn  = $reference->primaryKeyType->column();
+        $row       = [$idColumn => $reference->idForQuery($db->getPlatform())] + $this->storageRow($translation, Time::now()->format('Y-m-d H:i:s.u'));
+        $builder   = $this->model->builder();
+
+        try {
+            $saved = TranslationTransaction::run($db, function () use ($db, $builder, $reference, $translation, $expectedVersion, $row): false|Translation {
+                if ($expectedVersion === null) {
+                    $success = $builder->ignore(true)->insert($row);
+                } else {
+                    $this->model->whereEntityReference($reference)->where([
+                        'locale'     => $translation->locale,
+                        'field_name' => $translation->field_name,
+                        'version'    => $expectedVersion,
+                    ]);
+                    $success = $builder->update(array_intersect_key($row, array_fill_keys(self::UPDATED_FIELDS, true)));
+                }
+                if ($success !== true || ! $db->transStatus()) {
+                    throw StorageFailure::because('storageFailure');
+                }
+
+                if ($db->affectedRows() === 0) {
+                    return false;
+                }
+
+                $saved = $this->find($reference, $translation->locale, $translation->field_name);
+                if ($saved === null || $saved->version !== $row['version']) {
+                    throw StorageFailure::because('storageFailure');
+                }
+
+                return $saved;
+            });
+
+            return $saved === false ? null : $saved;
+        } catch (DatabaseException $e) {
+            throw StorageFailure::because('storageFailure', previous: $e);
+        } finally {
+            $builder->resetQuery();
+        }
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function storageRow(Translation $translation, string $now): array
+    {
+        return [
+            'version'    => bin2hex(random_bytes(16)),
+            'created_at' => $now,
+            'updated_at' => $now,
+        ] + $translation->toRawArray();
+    }
+
+    /**
+     * @param BaseConnection<mixed, mixed> $db
+     */
+    public function usesConnection(BaseConnection $db): bool
+    {
+        return $this->model->db === $db;
+    }
+
+    public function afterCommit(Closure $notify): void
+    {
+        if ($this->model->db->transDepth === 0) {
+            $notify();
+        }
+    }
+
+    public function checkIdSchema(TranslationFilterSource $source): void
+    {
+        if (! $this->usesConnection($source->database)) {
+            throw InvalidTranslation::because('translationFilterConnection');
+        }
+
+        (new IdentifierSchema($this->model->db))->check($source, $this->model->getTableName());
+    }
+
+    public function matchingTranslation(TranslationFilterSource $source, string $locale, string $field, ?string $value, ?string $likeSide, bool $negated = false): RawSql
+    {
+        $db = $source->database;
+        if (! $this->usesConnection($db)) {
+            throw InvalidTranslation::because('translationFilterConnection');
+        }
+        $outerTable = $db->protectIdentifiers($source->table, true, false);
+        $outerId    = $db->escapeIdentifier($outerTable) . '.' . $db->escapeIdentifier($source->primaryKey);
+        $alias      = strcasecmp($outerTable, 'translation_match') === 0 ? 'translation_match_row' : 'translation_match';
+        $innerId    = $db->escapeIdentifier($alias) . '.' . $db->escapeIdentifier($source->primaryKeyType->column());
+        $platform   = $db->getPlatform();
+        $driver     = FilterDriverEnum::tryFrom($platform)
+            ?? throw InvalidTranslation::because('translationFilterDriver', [$platform]);
+        $aliases = $db->aliasedTables;
+
+        try {
+            $subquery = $this->model->builder($this->model->getTableName() . ' ' . $alias)
+                ->select('1', false)
+                ->where([
+                    'db_connection' => $source->dbConnection,
+                    'entity_type'   => $source->entityType,
+                    'locale'        => $locale,
+                    'field_name'    => $field,
+                ], null, true)
+                ->where(new RawSql("{$innerId} = {$outerId}"));
+
+            if ($value !== null && $likeSide === null) {
+                $subquery->where('translated_value', $value, true);
+            } elseif ($value !== null) {
+                // Builder adds the wildcards for the selected side and quotes the bind.
+                $escape   = $db->likeEscapeChar;
+                $literals = [$escape => $escape . $escape, '%' => $escape . '%', '_' => $escape . '_'];
+                if ($driver === FilterDriverEnum::SQLSRV) {
+                    $literals['['] = $escape . '[';
+                }
+
+                $subquery->like('translated_value', strtr($value, $literals), $likeSide, true);
+            }
+
+            return new RawSql(($negated ? 'NOT EXISTS (' : 'EXISTS (') . $subquery->getCompiledSelect(false) . ')');
+        } finally {
+            $db->setAliasedTables($aliases);
+        }
+    }
+
+    public function delete(EntityReference $reference, ?string $locale = null, ?string $field = null): int
+    {
+        if ($field !== null && $locale === null) {
+            throw InvalidTranslation::because('deleteFieldRequiresLocale', [$field]);
+        }
+
+        try {
+            $model = $this->model->whereEntityReference($reference);
+            if ($locale !== null) {
+                $model->where('locale', $locale);
+            }
+            if ($field !== null) {
+                $model->where('field_name', $field);
+            }
+
+            if (! $model->delete()) {
+                throw StorageFailure::because('storageFailure');
+            }
+
+            return $model->affectedRows();
+        } catch (DatabaseException $e) {
+            $this->model->builder()->resetQuery();
+
+            throw StorageFailure::because('storageFailure', previous: $e);
+        }
+    }
+
+    private function storageFailure(DatabaseException|Error $e, ?Query $previousQuery): StorageFailure
+    {
+        $db = $this->model->db;
+        $this->model->builder()->resetQuery();
+
+        // CI4 model reads can raise an Error when a database query returns false.
+        if ($e instanceof Error && ($db->resultID !== false || $db->getLastQuery() === $previousQuery)) {
+            throw $e;
+        }
+
+        return StorageFailure::because('storageFailure', previous: $e);
+    }
+}
