@@ -527,9 +527,11 @@ final class ManualTranslationTest extends CIUnitTestCase
     {
         $this->translations->defaultLocale = 'de';
         [$service, $model]                 = $this->entityIntegration();
-        $article                           = $model->find($this->sourceRecords());
-        $reference                         = $article->translationReference();
-        $original                          = $article->toRawArray();
+
+        /** @var Article $article */
+        $article   = $model->find($this->sourceRecords());
+        $reference = $article->translationReference();
+        $original  = $article->toRawArray();
         $service->putMany($reference, 'en', ['title' => 'Title', 'body' => 'Previous body']);
         $this->assertSame('Previous body', $article->getTranslation('body', 'en'));
 
@@ -554,6 +556,7 @@ final class ManualTranslationTest extends CIUnitTestCase
             $this->assertSame('Izvorni tekst', $model->find($reference->entityId)->body);
             $this->assertSame('Changed body text', $service->find($reference, 'en', 'body')->translated_value);
 
+            /** @var Article $article */
             $article       = $model->find($reference->entityId);
             $article->body = 'Nova izvorna vrijednost';
             $this->assertTrue($model->save($article));
@@ -569,7 +572,9 @@ final class ManualTranslationTest extends CIUnitTestCase
     {
         [, $model] = $this->entityIntegration();
         $id        = $this->sourceRecords();
-        $article   = $model->find($id);
+
+        /** @var Article $article */
+        $article = $model->find($id);
         $model->setValidationRule('body', 'required|min_length[3]');
 
         $article->body = 'X';
@@ -589,8 +594,10 @@ final class ManualTranslationTest extends CIUnitTestCase
         Factories::injectMock('config', App::class, $app);
         [$service, $model] = $this->entityIntegration();
         $id                = $this->sourceRecords();
-        $article           = $model->find($id);
-        $reference         = $article->translationReference();
+
+        /** @var Article $article */
+        $article   = $model->find($id);
+        $reference = $article->translationReference();
         $service->put($reference, 'en', 'body', 'Existing translation');
 
         $article->body = 'Draft';
@@ -604,6 +611,7 @@ final class ManualTranslationTest extends CIUnitTestCase
             $this->assertSame('Existing translation', $service->find($reference, 'en', 'body')->translated_value);
         }
 
+        /** @var Article $article */
         $article       = $model->find($id);
         $article->body = 'Revised translation';
         $this->assertTrue($model->saveLocalized($article));
@@ -614,8 +622,10 @@ final class ManualTranslationTest extends CIUnitTestCase
     {
         [$service, $model] = $this->entityIntegration();
         $id                = $this->sourceRecords();
-        $article           = $model->find($id);
-        $article->body     = 'Draft';
+
+        /** @var Article $article */
+        $article       = $model->find($id);
+        $article->body = 'Draft';
         $this->assertTrue($model->update($id, ['language' => 'en']));
 
         // Test the former source locale and the new source locale as edit targets.
@@ -633,6 +643,8 @@ final class ManualTranslationTest extends CIUnitTestCase
     public function testSaveLocalizedRejectsMixedChangesBeforeWriting(): void
     {
         [$service, $model] = $this->entityIntegration();
+
+        /** @var Article $article */
         $article           = $model->find($this->sourceRecords());
         $article->body     = 'Draft';
         $article->language = 'de';
@@ -651,9 +663,11 @@ final class ManualTranslationTest extends CIUnitTestCase
     public function testSaveLocalizedKeepsTheDraftWhenStorageFails(): void
     {
         [$service, $model] = $this->entityIntegration();
-        $article           = $model->find($this->sourceRecords());
-        $reference         = $article->translationReference();
-        $article->body     = 'Draft';
+
+        /** @var Article $article */
+        $article       = $model->find($this->sourceRecords());
+        $reference     = $article->translationReference();
+        $article->body = 'Draft';
 
         $missing        = clone $this->translations;
         $missing->table = 'unmigrated_translations';
@@ -688,7 +702,9 @@ final class ManualTranslationTest extends CIUnitTestCase
         $id = $this->sourceRecords();
 
         foreach ([true, false] as $useModel) {
-            $model         = new ArticleModel();
+            $model = new ArticleModel();
+
+            /** @var Article $article */
             $article       = $model->find($id);
             $article->body = 'Draft';
             ($useModel ? $model : $model->builder())->set('language', 'en');
