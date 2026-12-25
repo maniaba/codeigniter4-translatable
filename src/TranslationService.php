@@ -297,7 +297,7 @@ final readonly class TranslationService
         }
 
         $snapshot = $binding->dataset->sourceSnapshot($reference);
-        $target   = $this->locales->resolve($locale ?? (is_cli() ? null : service('request')->getLocale()));
+        $target   = $this->locales->resolve($locale);
         if ($target === $snapshot['locale']) {
             $localeColumn = $definition->sourceLocaleField;
             if ($localeColumn !== null && $definition->localeFor($definition->persisted($reference, [])) !== $target) {

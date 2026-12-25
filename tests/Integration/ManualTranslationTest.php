@@ -40,6 +40,7 @@ use Maniaba\Translatable\Tests\Support\StringKeyModel;
 use Maniaba\Translatable\Tests\Support\TestDatabase;
 use Maniaba\Translatable\Tests\Support\ValidatedArticleModel;
 use Maniaba\Translatable\TranslationService;
+use PHPUnit\Framework\Attributes\DataProvider;
 
 /**
  * @internal
@@ -684,17 +685,17 @@ final class ManualTranslationTest extends CIUnitTestCase
         $this->assertNull($this->service->find($second, 'de', 'title'));
     }
 
-    public function testSaveLocalizedUsesTheRequestLocaleAndReloadsTheEditedTranslation(): void
+    #[DataProvider('provideSaveLocalizedUsesTheSameLocaleAsReads')]
+    public function testSaveLocalizedUsesTheSameLocaleAsReads(?string $defaultLocale, string $target, string $other): void
     {
-        $this->translations->defaultLocale = 'de';
+        $this->translations->defaultLocale = $defaultLocale;
         [$service, $model]                 = $this->entityIntegration();
 
         /** @var Article $article */
         $article   = $model->find($this->sourceRecords());
         $reference = $article->translationReference();
         $original  = $article->toRawArray();
-        $service->putMany($reference, 'en', ['title' => 'Title', 'body' => 'Previous body']);
-        $this->assertSame('Previous body', $article->getTranslation('body', 'en'));
+        $service->putMany($reference, $target, ['title' => 'Title', 'body' => 'Previous body']);
 
         $request = AppServices::incomingrequest(config(App::class), false);
         $request->setLocale('en');
@@ -703,30 +704,41 @@ final class ManualTranslationTest extends CIUnitTestCase
         is_cli(false);
 
         try {
+            $this->assertSame('Previous body', $article->getTranslation('body'));
             $article->body = 'Changed body text';
             $this->assertTrue($model->saveLocalized($article));
             $this->assertSame($original, $article->toRawArray());
             $this->assertFalse($article->hasChanged('body'));
-            $this->assertSame('Changed body text', $article->getTranslation('body', 'en'));
-            $this->assertSame('Title', $article->getTranslation('title', 'en'));
-            $this->assertNull($service->find($reference, 'de', 'body'));
+            $this->assertSame('Changed body text', $article->getTranslation('body'));
+            $this->assertSame('Title', $article->getTranslation('title'));
+            $this->assertNull($service->find($reference, $other, 'body'));
 
-            $article->body = 'Deutscher Text';
-            $this->assertTrue($model->saveLocalized($article, 'de'));
-            $this->assertSame('Deutscher Text', $article->getTranslation('body', 'de'));
+            $article->body = 'Explicit translation';
+            $this->assertTrue($model->saveLocalized($article, $other));
+            $this->assertSame('Explicit translation', $article->getTranslation('body', $other));
             $this->assertSame('Izvorni tekst', $model->find($reference->entityId)->body);
-            $this->assertSame('Changed body text', $service->find($reference, 'en', 'body')->translated_value);
+            $this->assertSame('Changed body text', $service->find($reference, $target, 'body')->translated_value);
 
             /** @var Article $article */
             $article       = $model->find($reference->entityId);
             $article->body = 'Nova izvorna vrijednost';
             $this->assertTrue($model->save($article));
             $this->assertSame('Nova izvorna vrijednost', $model->find($reference->entityId)->body);
-            $this->assertSame('Changed body text', $service->find($reference, 'en', 'body')->translated_value);
+            $this->assertSame('Changed body text', $service->find($reference, $target, 'body')->translated_value);
         } finally {
             is_cli($wasCli);
             AppServices::resetSingle('request');
         }
+    }
+
+    /**
+     * @return iterable<string, array{?string, string, string}>
+     */
+    public static function provideSaveLocalizedUsesTheSameLocaleAsReads(): iterable
+    {
+        yield 'package default' => ['de', 'de', 'en'];
+
+        yield 'request locale' => [null, 'en', 'de'];
     }
 
     public function testSaveLocalizedInTheSourceLocaleUsesNativeModelValidationAndSave(): void
