@@ -8,7 +8,7 @@
 - Declare translation sources directly on CI4 models and resolve service references from their model classes.
 - Register the translation callback automatically when the model trait is used.
 - Add one-shot model writes with translations for multiple locales.
-- Save an edited entity in the active request locale through the model's `saveLocalized()` method.
+- Save an edited entity through the model's `saveLocalized()` method, using the same locale resolution as localized reads.
 - Add model methods to delete one translated field or one locale for a source record.
 - Add model equality and LIKE filters for stored translations using correlated EXISTS queries.
 - Inspect exact-locale coverage and filter records by the presence or absence of stored translations.

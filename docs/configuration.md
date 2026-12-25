@@ -33,7 +33,7 @@ Keep array options such as `supportedLocales` and `fallbackLocales` in PHP. If y
 
 ## Choose requested and source locales
 
-The requested locale controls which translation is selected. If a read omits its locale, the service checks `defaultLocale` first. With that setting left at `null`, web requests use CI4's current request locale and CLI commands use the app's `Config\App::$defaultLocale`. For imports or API responses in a known language, pass the locale explicitly. Set `defaultLocale` when translated content should always default to a particular language even if the request or application's UI uses another.
+The requested locale controls which translation is selected. Reads, model filters and `saveLocalized()` use the explicit locale first. If it is omitted, they use `defaultLocale` when configured. With that setting left at `null`, web requests use CI4's current request locale and CLI commands use the app's `Config\App::$defaultLocale`. For imports or API responses in a known language, pass the locale explicitly.
 
 The source locale describes the language already stored in the original table. Set a fixed `sourceLocale` on the model for a uniform source language, or set `sourceLocaleField` to read it from each row. If a model declares neither, the package uses `defaultSourceLocale`. The visitor's locale has no role in identifying the language of an original. See [per-record source languages](database-layouts.md#store-the-source-language-per-record) for a declaration.
 

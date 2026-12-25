@@ -56,7 +56,7 @@ $article->body = 'Changed body text';
 $model->saveLocalized($article);
 ```
 
-If the source is Bosnian and CI4 resolved the web request to English, the new body is saved as the `en` translation. To choose German explicitly, use `$model->saveLocalized($article, 'de')`. In CLI, omitting the locale uses the package default when configured or the app's default locale.
+If the source is Bosnian and CI4 resolved the web request to English, the new body is saved as the `en` translation when `defaultLocale` is unset. With `defaultLocale = 'de'`, the same save writes German and an implicit read returns German. Pass a locale as the second argument to override both defaults. See [locale resolution](configuration.md#choose-requested-and-source-locales) for CLI behavior.
 
 Use a persisted entity loaded with its primary key, the fields being edited and its source language column if one is declared. Supply the changes through the entity and use the model's default Query Builder. On a translation edit, keep changes to other persistable source fields in a separate write. The method uses the original field values from the loaded dataset to guard the translation. If the source changes before saving, the service throws `SourceRevisionConflict`. After success, the entity's original values are restored and its dataset rereads that translation on the next lookup. A failed translation write leaves the draft in the entity.
 
