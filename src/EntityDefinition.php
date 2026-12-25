@@ -120,12 +120,9 @@ final readonly class EntityDefinition
         }
     }
 
-    /**
-     * @return BaseConnection<mixed, mixed>
-     */
-    public function database(): BaseConnection
+    public function filterSource(): TranslationFilterSource
     {
-        return $this->db;
+        return new TranslationFilterSource($this->db, $this->connection, $this->key, $this->table, $this->primaryKey, $this->primaryKeyType);
     }
 
     public function reference(int|string $id): EntityReference

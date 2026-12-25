@@ -11,10 +11,11 @@ use CodeIgniter\Database\RawSql;
 use CodeIgniter\I18n\Time;
 use Error;
 use InvalidArgumentException;
+use Maniaba\Translatable\Contracts\ConnectionAwareTranslationRepositoryInterface;
 use Maniaba\Translatable\Contracts\GuardedTranslationRepositoryInterface;
+use Maniaba\Translatable\Contracts\TranslationFilterRepositoryInterface;
 use Maniaba\Translatable\Database\IdentifierSchema;
 use Maniaba\Translatable\Entities\Translation;
-use Maniaba\Translatable\EntityDefinition;
 use Maniaba\Translatable\EntityReference;
 use Maniaba\Translatable\Enums\FilterDriverEnum;
 use Maniaba\Translatable\Enums\PrimaryKeyTypeEnum;
@@ -22,8 +23,9 @@ use Maniaba\Translatable\Exceptions\InvalidTranslation;
 use Maniaba\Translatable\Exceptions\StorageFailure;
 use Maniaba\Translatable\Exceptions\TranslationVersionConflict;
 use Maniaba\Translatable\Models\TranslationModel;
+use Maniaba\Translatable\TranslationFilterSource;
 
-final readonly class TranslationRepository implements GuardedTranslationRepositoryInterface
+final readonly class TranslationRepository implements ConnectionAwareTranslationRepositoryInterface, GuardedTranslationRepositoryInterface, TranslationFilterRepositoryInterface
 {
     private const array UPDATED_FIELDS = ['translated_value', 'source_locale', 'source_hash', 'version', 'updated_at'];
 
@@ -31,7 +33,7 @@ final readonly class TranslationRepository implements GuardedTranslationReposito
     {
     }
 
-    public function fetchBatch(string $dbConnection, string $entityType, array $entityIds, string $locale, array $fields, PrimaryKeyTypeEnum $primaryKeyType = PrimaryKeyTypeEnum::Integer): array
+    public function fetchBatch(string $dbConnection, string $entityType, array $entityIds, string $locale, array $fields, PrimaryKeyTypeEnum $primaryKeyType): array
     {
         if ($entityIds === [] || $fields === []) {
             return [];
@@ -241,8 +243,6 @@ final readonly class TranslationRepository implements GuardedTranslationReposito
     }
 
     /**
-     * @internal
-     *
      * @param BaseConnection<mixed, mixed> $db
      */
     public function usesConnection(BaseConnection $db): bool
@@ -250,25 +250,18 @@ final readonly class TranslationRepository implements GuardedTranslationReposito
         return $this->model->db === $db;
     }
 
-    /**
-     * @internal
-     */
-    public function checkIdSchema(EntityDefinition $source): void
+    public function checkIdSchema(TranslationFilterSource $source): void
     {
-        if (! $this->usesConnection($source->database())) {
+        if (! $this->usesConnection($source->database)) {
             throw InvalidTranslation::because('translationFilterConnection');
         }
 
         (new IdentifierSchema($this->model->db))->check($source, $this->model->getTableName());
     }
 
-    /**
-     * @internal Compile the predicate for execution on the source connection.
-     *
-     * @param BaseConnection<mixed, mixed> $db
-     */
-    public function matchingTranslation(BaseConnection $db, EntityDefinition $source, string $locale, string $field, ?string $value, ?string $likeSide, bool $negated = false): RawSql
+    public function matchingTranslation(TranslationFilterSource $source, string $locale, string $field, ?string $value, ?string $likeSide, bool $negated = false): RawSql
     {
+        $db = $source->database;
         if (! $this->usesConnection($db)) {
             throw InvalidTranslation::because('translationFilterConnection');
         }
@@ -285,8 +278,8 @@ final readonly class TranslationRepository implements GuardedTranslationReposito
             $subquery = $this->model->builder($this->model->getTableName() . ' ' . $alias)
                 ->select('1', false)
                 ->where([
-                    'db_connection' => $source->connection,
-                    'entity_type'   => $source->key,
+                    'db_connection' => $source->dbConnection,
+                    'entity_type'   => $source->entityType,
                     'locale'        => $locale,
                     'field_name'    => $field,
                 ], null, true)

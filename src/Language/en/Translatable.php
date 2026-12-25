@@ -52,6 +52,6 @@ return [
     'separateSourceTransaction'    => 'Commit the source transaction before writing translations on a separate connection.',
     'translationFilterConnection'  => 'Translation filters across different database groups are unsupported. Use the same shared CI4 connection for the source and translations.',
     'translationFilterDriver'      => 'Translation filters are unsupported for the {0} database driver.',
-    'translationFilterRepository'  => 'Translation filters require the SQL translation repository.',
+    'translationFilterRepository'  => 'The configured translation repository does not support SQL translation filters and ID schema checks.',
     'invalidLikeSide'              => 'Invalid LIKE side {0}. Use before, after, both, or none.',
 ];

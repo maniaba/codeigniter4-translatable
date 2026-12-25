@@ -5,11 +5,11 @@ declare(strict_types=1);
 namespace Maniaba\Translatable\Database;
 
 use CodeIgniter\Database\BaseConnection;
-use Maniaba\Translatable\EntityDefinition;
 use Maniaba\Translatable\Enums\FilterDriverEnum;
 use Maniaba\Translatable\Enums\PrimaryKeyTypeEnum;
 use Maniaba\Translatable\Exceptions\InvalidDefinition;
 use Maniaba\Translatable\Exceptions\InvalidTranslation;
+use Maniaba\Translatable\TranslationFilterSource;
 
 /**
  * @internal Read database metadata only from the development command.
@@ -28,7 +28,7 @@ final readonly class IdentifierSchema
             ?? throw InvalidTranslation::because('translationFilterDriver', [$platform]);
     }
 
-    public function check(EntityDefinition $source, string $storage): void
+    public function check(TranslationFilterSource $source, string $storage): void
     {
         $idColumn  = $source->primaryKeyType->column();
         $sourceId  = $this->column($source->table, $source->primaryKey);
@@ -62,7 +62,7 @@ final readonly class IdentifierSchema
      * @param array{type: string, collation: string, nullable: string} $sourceId
      * @param array{type: string, collation: string, nullable: string} $storedId
      */
-    private function checkInteger(EntityDefinition $source, string $storage, array $sourceId, array $storedId): void
+    private function checkInteger(TranslationFilterSource $source, string $storage, array $sourceId, array $storedId): void
     {
         [$sourcePattern, $storageType] = match ($this->driver) {
             FilterDriverEnum::MySQLi  => ['\A(?:tinyint|smallint|mediumint|int|bigint)(?:\(\d+\))?(?: unsigned)?\z', 'decimal(20,0)'],
@@ -84,7 +84,7 @@ final readonly class IdentifierSchema
      * @param array{type: string, collation: string, nullable: string} $sourceId
      * @param array{type: string, collation: string, nullable: string} $storedId
      */
-    private function checkString(EntityDefinition $source, string $storage, array $sourceId, array $storedId): void
+    private function checkString(TranslationFilterSource $source, string $storage, array $sourceId, array $storedId): void
     {
         [$type, $collation] = match ($this->driver) {
             FilterDriverEnum::MySQLi  => ['varchar', 'utf8mb4_0900_bin'],
