@@ -91,6 +91,15 @@ final class SQLiteTranslationRepositoryTest extends CIUnitTestCase
         $this->assertSame($first->id, $updated->id);
         $this->assertSame('Neuer Titel', $repository->find($reference, 'de', 'title')->translated_value);
         $this->assertCount(1, $repository->fetchBatch('source', 'articles', ['42'], 'de', ['title']));
+
+        try {
+            $repository->delete($reference, field: 'title');
+            $this->fail('A field-specific delete ran without a locale.');
+        } catch (InvalidTranslation $exception) {
+            $this->assertSame(lang('Translatable.deleteFieldRequiresLocale', ['title']), $exception->getMessage());
+            $this->assertSame('Neuer Titel', $repository->find($reference, 'de', 'title')->translated_value);
+        }
+
         $this->assertSame(1, $repository->delete($reference, 'de'));
         $this->assertSame([], $repository->listTranslations($reference));
 

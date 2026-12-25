@@ -14,6 +14,7 @@ return [
     'idSchemaIndex'                => 'Table {0} needs a composite lookup index covering the translation identity for {1}.',
     'idSchemaNoPadding'            => 'SQL Server source column {0}.{1} needs a trusted CHECK using DATALENGTH({1}) = DATALENGTH(RTRIM({1})).',
     'invalidLocale'                => 'Invalid locale: {0}.',
+    'deleteFieldRequiresLocale'    => 'Specify a locale when deleting the translation for {0}.',
     'unsupportedLocale'            => 'The translation locale {0} is not enabled.',
     'invalidFallbacks'             => 'Configure finite, ordered locale fallbacks without cycles or duplicate locale keys.',
     'invalidConfig'                => 'Invalid translation configuration option: {0}.',
