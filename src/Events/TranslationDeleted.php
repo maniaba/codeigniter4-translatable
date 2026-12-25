@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Maniaba\Translatable\Events;
 
-use Maniaba\Translatable\EntityReference;
+use Maniaba\Translatable\Definition\EntityReference;
 use Override;
 
 final readonly class TranslationDeleted implements TranslationEventInterface

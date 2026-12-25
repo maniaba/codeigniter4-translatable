@@ -17,15 +17,15 @@ use Maniaba\Translatable\Contracts\GuardedTranslationRepositoryInterface;
 use Maniaba\Translatable\Contracts\TranslationFilterRepositoryInterface;
 use Maniaba\Translatable\Database\IdentifierSchema;
 use Maniaba\Translatable\Database\TranslationTransaction;
+use Maniaba\Translatable\Definition\EntityReference;
+use Maniaba\Translatable\Definition\TranslationFilterSource;
 use Maniaba\Translatable\Entities\Translation;
-use Maniaba\Translatable\EntityReference;
 use Maniaba\Translatable\Enums\FilterDriverEnum;
 use Maniaba\Translatable\Enums\PrimaryKeyTypeEnum;
 use Maniaba\Translatable\Exceptions\InvalidTranslation;
 use Maniaba\Translatable\Exceptions\StorageFailure;
 use Maniaba\Translatable\Exceptions\TranslationVersionConflict;
 use Maniaba\Translatable\Models\TranslationModel;
-use Maniaba\Translatable\TranslationFilterSource;
 
 final readonly class TranslationRepository implements CommitAwareTranslationRepositoryInterface, ConnectionAwareTranslationRepositoryInterface, GuardedTranslationRepositoryInterface, TranslationFilterRepositoryInterface
 {

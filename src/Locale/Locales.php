@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Maniaba\Translatable;
+namespace Maniaba\Translatable\Locale;
 
 use Config\App;
 use Maniaba\Translatable\Config\Translatable;

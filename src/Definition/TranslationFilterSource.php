@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Maniaba\Translatable;
+namespace Maniaba\Translatable\Definition;
 
 use CodeIgniter\Database\BaseConnection;
 use Maniaba\Translatable\Enums\PrimaryKeyTypeEnum;

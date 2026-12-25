@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Maniaba\Translatable\Contracts;
 
 use CodeIgniter\Database\RawSql;
-use Maniaba\Translatable\TranslationFilterSource;
+use Maniaba\Translatable\Definition\TranslationFilterSource;
 
 interface TranslationFilterRepositoryInterface extends TranslationRepositoryInterface
 {

@@ -10,7 +10,7 @@ use CodeIgniter\Entity\Entity;
 use Maniaba\Translatable\Enums\TranslationWriteStateEnum;
 use Maniaba\Translatable\Exceptions\InvalidTranslation;
 use Maniaba\Translatable\Exceptions\UnboundEntity;
-use Maniaba\Translatable\TranslatedModelWrite;
+use Maniaba\Translatable\Models\TranslatedModelWrite;
 
 trait UseTranslatableModelTrait
 {

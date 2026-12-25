@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace Maniaba\Translatable\Models;
 
+use Maniaba\Translatable\Definition\EntityReference;
 use Maniaba\Translatable\Entities\Translation;
-use Maniaba\Translatable\EntityReference;
 
 /**
  * @method int affectedRows()

@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Maniaba\Translatable;
+namespace Maniaba\Translatable\Reading;
 
 use Maniaba\Translatable\Enums\TranslationStatusEnum;
 

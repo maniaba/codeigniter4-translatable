@@ -13,15 +13,15 @@ use Config\Services;
 use Maniaba\Translatable\Config\Translatable;
 use Maniaba\Translatable\Contracts\TranslationFilterRepositoryInterface;
 use Maniaba\Translatable\Contracts\TranslationRepositoryInterface;
+use Maniaba\Translatable\Definition\EntityReference;
+use Maniaba\Translatable\Definition\TranslationFilterSource;
 use Maniaba\Translatable\Entities\Translation;
-use Maniaba\Translatable\EntityReference;
 use Maniaba\Translatable\Enums\PrimaryKeyTypeEnum;
 use Maniaba\Translatable\Exceptions\InvalidTranslation;
 use Maniaba\Translatable\Exceptions\StorageFailure;
 use Maniaba\Translatable\Models\TranslationModel;
 use Maniaba\Translatable\Repositories\TranslationRepository;
 use Maniaba\Translatable\Tests\Support\SQLiteSearchKeyModel;
-use Maniaba\Translatable\TranslationFilterSource;
 use Maniaba\Translatable\TranslationService;
 use PHPUnit\Framework\Attributes\RequiresPhpExtension;
 

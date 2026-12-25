@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace Maniaba\Translatable\Contracts;
 
+use Maniaba\Translatable\Definition\EntityReference;
 use Maniaba\Translatable\Entities\Translation;
-use Maniaba\Translatable\EntityReference;
 use Maniaba\Translatable\Enums\PrimaryKeyTypeEnum;
 
 interface TranslationRepositoryInterface

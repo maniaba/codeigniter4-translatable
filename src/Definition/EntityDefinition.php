@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Maniaba\Translatable;
+namespace Maniaba\Translatable\Definition;
 
 use CodeIgniter\Database\BaseConnection;
 use CodeIgniter\Model;
@@ -14,6 +14,7 @@ use Maniaba\Translatable\Exceptions\InvalidDefinition;
 use Maniaba\Translatable\Exceptions\InvalidTranslation;
 use Maniaba\Translatable\Exceptions\SourceNotFound;
 use Maniaba\Translatable\Exceptions\TranslationValidationFailed;
+use Maniaba\Translatable\Locale\Locales;
 
 /**
  * @internal

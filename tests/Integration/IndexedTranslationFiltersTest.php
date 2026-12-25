@@ -11,7 +11,7 @@ use Config\Database;
 use Config\Services;
 use InvalidArgumentException;
 use Maniaba\Translatable\Config\Translatable;
-use Maniaba\Translatable\EntityRegistry;
+use Maniaba\Translatable\Definition\EntityRegistry;
 use Maniaba\Translatable\Enums\PrimaryKeyTypeEnum;
 use Maniaba\Translatable\Exceptions\InvalidDefinition;
 use Maniaba\Translatable\Models\TranslationModel;

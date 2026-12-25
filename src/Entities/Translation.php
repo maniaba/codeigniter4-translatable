@@ -6,7 +6,7 @@ namespace Maniaba\Translatable\Entities;
 
 use CodeIgniter\Entity\Entity;
 use CodeIgniter\I18n\Time;
-use Maniaba\Translatable\EntityReference;
+use Maniaba\Translatable\Definition\EntityReference;
 use Maniaba\Translatable\Enums\PrimaryKeyTypeEnum;
 
 /**
