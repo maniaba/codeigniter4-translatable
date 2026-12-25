@@ -11,6 +11,7 @@
 - Save an edited entity in the active request locale through the model's `saveLocalized()` method.
 - Add model methods to delete one translated field or one locale for a source record.
 - Add model equality and LIKE filters for stored translations using correlated EXISTS queries.
+- Inspect exact-locale coverage and filter records by the presence or absence of stored translations.
 - Share storage configuration through abstract model and migration classes.
 - Compare integer or text primary keys directly against the matching indexed translation column on a shared connection. Add a development Spark command to verify column and index compatibility.
 - Expand the installation, editing, localization, and database guides and add a searchable API reference.

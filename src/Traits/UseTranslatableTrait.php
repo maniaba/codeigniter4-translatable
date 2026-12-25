@@ -9,6 +9,7 @@ use Maniaba\Translatable\EntityReference;
 use Maniaba\Translatable\Exceptions\InvalidTranslation;
 use Maniaba\Translatable\Exceptions\UnboundEntity;
 use Maniaba\Translatable\TranslationBinding;
+use Maniaba\Translatable\TranslationCoverage;
 use Maniaba\Translatable\TranslationDataset;
 
 trait UseTranslatableTrait
@@ -63,6 +64,13 @@ trait UseTranslatableTrait
         $binding = $this->boundTranslationContext();
 
         return $binding->dataset->getTranslation($binding->reference, $field, $locale);
+    }
+
+    public function translationCoverage(string $field, ?string $locale = null): TranslationCoverage
+    {
+        $binding = $this->boundTranslationContext();
+
+        return $binding->dataset->coverage($binding->reference, $field, $locale);
     }
 
     public function translated(string $field, ?string $locale = null): ?string

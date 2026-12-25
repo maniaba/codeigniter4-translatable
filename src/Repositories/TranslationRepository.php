@@ -186,7 +186,7 @@ final readonly class TranslationRepository implements TranslationRepositoryInter
      *
      * @param BaseConnection<mixed, mixed> $db
      */
-    public function matchingTranslation(BaseConnection $db, EntityDefinition $source, string $locale, string $field, string $value, ?string $likeSide): RawSql
+    public function matchingTranslation(BaseConnection $db, EntityDefinition $source, string $locale, string $field, ?string $value, ?string $likeSide, bool $negated = false): RawSql
     {
         if (! $this->usesConnection($db)) {
             throw InvalidTranslation::because('translationFilterConnection');
@@ -211,9 +211,9 @@ final readonly class TranslationRepository implements TranslationRepositoryInter
                 ], null, true)
                 ->where(new RawSql("{$innerId} = {$outerId}"));
 
-            if ($likeSide === null) {
+            if ($value !== null && $likeSide === null) {
                 $subquery->where('translated_value', $value, true);
-            } else {
+            } elseif ($value !== null) {
                 // Builder adds the wildcards for the selected side and quotes the bind.
                 $escape   = $db->likeEscapeChar;
                 $literals = [$escape => $escape . $escape, '%' => $escape . '%', '_' => $escape . '_'];
@@ -224,7 +224,7 @@ final readonly class TranslationRepository implements TranslationRepositoryInter
                 $subquery->like('translated_value', strtr($value, $literals), $likeSide, true);
             }
 
-            return new RawSql('EXISTS (' . $subquery->getCompiledSelect(false) . ')');
+            return new RawSql(($negated ? 'NOT EXISTS (' : 'EXISTS (') . $subquery->getCompiledSelect(false) . ')');
         } finally {
             $db->setAliasedTables($aliases);
         }

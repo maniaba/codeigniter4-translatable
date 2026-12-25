@@ -71,6 +71,8 @@ Pass `locale: 'de'` to choose an explicit locale. When the argument is omitted o
 
 Matching follows the translation column's SQL collation. The default LIKE side is `'both'`. Use `'after'` for a prefix, `'before'` for a suffix, or `'none'` to search the entire value. The search text treats `%` and `_` as literal characters.
 
+Use `whereHasTranslation('title', 'de')` to select records with a stored German title and `whereMissingTranslation('title', 'de')` to select records without one. Both filter the specified field and exact locale. Empty and stale rows count as present. A source locale ordinarily has no translation row, so include a source-locale predicate if your list should exclude originals already written in the target language. Inspect [coverage](reading.md#inspect-translation-coverage) on selected records to distinguish stale and current rows.
+
 Filters include stored translations from previous source revisions. Fallback and stale display policies apply when you localize the returned records. Use the model's registered source table as the outer `FROM`.
 
 Both filters require the source model and translation storage to use the same shared `DBGroup`. A filter throws `InvalidTranslation` when the connections differ, even on the same server. The service can still store, retrieve and localize translations across independent database groups. The filter compares the source primary key directly with the indexed ID column selected by the model declaration.

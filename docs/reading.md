@@ -30,6 +30,18 @@ Editing an original title makes earlier translations of that title stale. Other 
 
 A localized read in the source language uses the original immediately. See [locale configuration](configuration.md#choose-requested-and-source-locales) for implicit locale selection.
 
+### Inspect translation coverage
+
+```php
+$coverage = $article->translationCoverage('title', 'de-CH');
+
+$coverage->status->value; // current, stale, missing, or source
+$coverage->requestedLocale; // de-CH
+$coverage->displayLocale; // e.g. de when German supplies the fallback
+```
+
+The status describes the exact requested locale. With `use_stale`, a stale translation can still supply the display locale. An intentionally empty current translation counts as current. When the lookup falls back to the original, `displayLocale` is the source language. Use `$dataset->coverage($reference, 'title', 'de-CH')` for an explicit dataset. Coverage shares the same lazy batches as localized reads.
+
 ## Localize an entity page
 
 A normal CI4 find or paginated query attaches one dataset to the selected entities when the model uses the [model trait](usage.md#model-and-entity-integration).

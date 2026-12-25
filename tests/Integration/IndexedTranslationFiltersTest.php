@@ -95,8 +95,13 @@ final class IndexedTranslationFiltersTest extends CIUnitTestCase
             $this->assertSame([$id], array_map(strval(...), array_column($query->asArray()->findAll(), 'source_id')));
 
             $this->assertTrue($service->delete($reference, 'de', 'title'));
+            $service->put($other, 'de', 'title', '');
+            $present = $model->whereIn($idField, $sourceIds)->whereHasTranslation('title', 'de')->asArray()->findAll();
+            $missing = $model->whereIn($idField, $sourceIds)->whereMissingTranslation('title', 'de')->asArray()->findAll();
+            $this->assertSame([$otherId], array_map(strval(...), array_column($present, 'source_id')));
+            $this->assertSame([$id], array_map(strval(...), array_column($missing, 'source_id')));
             $this->assertNull($service->find($reference, 'de', 'title'));
-            $this->assertSame('Needle 100ab!', $service->find($other, 'de', 'title')?->translated_value);
+            $this->assertSame('', $service->find($other, 'de', 'title')?->translated_value);
         }
     }
 

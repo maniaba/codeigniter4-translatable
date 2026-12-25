@@ -17,6 +17,7 @@ use Config\Services as AppServices;
 use Error;
 use Maniaba\Translatable\Config\Translatable;
 use Maniaba\Translatable\EntityReference;
+use Maniaba\Translatable\Enums\TranslationStatusEnum;
 use Maniaba\Translatable\Exceptions\IncompleteProjection;
 use Maniaba\Translatable\Exceptions\InvalidDefinition;
 use Maniaba\Translatable\Exceptions\InvalidTranslation;
@@ -489,6 +490,41 @@ final class ManualTranslationTest extends CIUnitTestCase
             $this->assertSame(3, $count);
         } finally {
             Events::removeListener('DBQuery', $listener);
+        }
+    }
+
+    public function testCoverageReportsTheExactStatusAndTheLanguageDisplayed(): void
+    {
+        [$service, $model] = $this->entityIntegration();
+        $id                = $this->sourceRecords();
+        $reference         = $service->reference($model, $id);
+        $service->putMany($reference, 'de-CH', ['title' => 'Grüezi', 'body' => '']);
+        $this->assertTrue($model->update($id, ['title' => 'Novi naslov']));
+        $service->put($reference, 'de', 'title', 'Neuer Titel');
+
+        /** @var Article $article */
+        $article = $model->find($id);
+        $count   = 0;
+        $listen  = $this->translationSelectListener($count);
+
+        try {
+            $this->assertSame(TranslationStatusEnum::Source, $article->translationCoverage('title', 'bs')->status);
+            $this->assertSame(0, $count);
+
+            $coverage = $article->translationCoverage('title', 'de_ch');
+            $this->assertSame(TranslationStatusEnum::Stale, $coverage->status);
+            $this->assertSame('de-CH', $coverage->requestedLocale);
+            $this->assertSame('de', $coverage->displayLocale);
+            $this->assertSame('Neuer Titel', $article->translated('title', 'de-CH'));
+            $this->assertSame(TranslationStatusEnum::Current, $article->translationCoverage('body', 'de-CH')->status);
+            $this->assertSame('', $article->translated('body', 'de-CH'));
+            $this->assertSame(2, $count);
+
+            $coverage = $article->translationCoverage('title', 'en');
+            $this->assertSame(TranslationStatusEnum::Missing, $coverage->status);
+            $this->assertSame('bs', $coverage->displayLocale);
+        } finally {
+            Events::removeListener('DBQuery', $listen);
         }
     }
 
