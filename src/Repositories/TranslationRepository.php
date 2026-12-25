@@ -4,12 +4,14 @@ declare(strict_types=1);
 
 namespace Maniaba\Translatable\Repositories;
 
+use Closure;
 use CodeIgniter\Database\BaseConnection;
 use CodeIgniter\Database\Exceptions\DatabaseException;
 use CodeIgniter\Database\Query;
 use CodeIgniter\Database\RawSql;
 use CodeIgniter\I18n\Time;
 use Error;
+use Maniaba\Translatable\Contracts\CommitAwareTranslationRepositoryInterface;
 use Maniaba\Translatable\Contracts\ConnectionAwareTranslationRepositoryInterface;
 use Maniaba\Translatable\Contracts\GuardedTranslationRepositoryInterface;
 use Maniaba\Translatable\Contracts\TranslationFilterRepositoryInterface;
@@ -25,7 +27,7 @@ use Maniaba\Translatable\Exceptions\TranslationVersionConflict;
 use Maniaba\Translatable\Models\TranslationModel;
 use Maniaba\Translatable\TranslationFilterSource;
 
-final readonly class TranslationRepository implements ConnectionAwareTranslationRepositoryInterface, GuardedTranslationRepositoryInterface, TranslationFilterRepositoryInterface
+final readonly class TranslationRepository implements CommitAwareTranslationRepositoryInterface, ConnectionAwareTranslationRepositoryInterface, GuardedTranslationRepositoryInterface, TranslationFilterRepositoryInterface
 {
     private const array UPDATED_FIELDS = ['translated_value', 'source_locale', 'source_hash', 'version', 'updated_at'];
 
@@ -230,6 +232,13 @@ final readonly class TranslationRepository implements ConnectionAwareTranslation
     public function usesConnection(BaseConnection $db): bool
     {
         return $this->model->db === $db;
+    }
+
+    public function afterCommit(Closure $notify): void
+    {
+        if ($this->model->db->transDepth === 0) {
+            $notify();
+        }
     }
 
     public function checkIdSchema(TranslationFilterSource $source): void

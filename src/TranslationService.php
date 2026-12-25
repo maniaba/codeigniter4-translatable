@@ -7,8 +7,10 @@ namespace Maniaba\Translatable;
 use Closure;
 use CodeIgniter\Database\RawSql;
 use CodeIgniter\Entity\Entity;
+use CodeIgniter\Events\Events;
 use CodeIgniter\Model;
 use Maniaba\Translatable\Config\Translatable;
+use Maniaba\Translatable\Contracts\CommitAwareTranslationRepositoryInterface;
 use Maniaba\Translatable\Contracts\ConnectionAwareTranslationRepositoryInterface;
 use Maniaba\Translatable\Contracts\GuardedTranslationRepositoryInterface;
 use Maniaba\Translatable\Contracts\TranslationFilterRepositoryInterface;
@@ -16,6 +18,10 @@ use Maniaba\Translatable\Contracts\TranslationRepositoryInterface;
 use Maniaba\Translatable\Database\TranslationTransaction;
 use Maniaba\Translatable\Entities\Translation;
 use Maniaba\Translatable\Enums\StalePolicyEnum;
+use Maniaba\Translatable\Enums\TranslationWriteKindEnum;
+use Maniaba\Translatable\Events\TranslationDeleted;
+use Maniaba\Translatable\Events\TranslationEventInterface;
+use Maniaba\Translatable\Events\TranslationSaved;
 use Maniaba\Translatable\Exceptions\IncompleteProjection;
 use Maniaba\Translatable\Exceptions\InvalidTranslation;
 use Maniaba\Translatable\Exceptions\SourceRevisionConflict;
@@ -234,20 +240,28 @@ final readonly class TranslationService
             throw InvalidTranslation::because('invalidTranslationVersion');
         }
 
-        return $this->guardedRepository()->updateIfVersion(
+        $saved = $this->guardedRepository()->updateIfVersion(
             $this->prepareWrite($reference, $locale, $values, $hashes)[0],
             $expectedVersion,
         );
+        $this->notifySaved($reference, [$saved], TranslationWriteKindEnum::Updated);
+
+        return $saved;
     }
 
     public function putIfMissing(EntityReference $reference, string $locale, string $field, string $value, ?string $expectedSourceHash = null): ?Translation
     {
-        return $this->guardedRepository()->insertIfMissing($this->prepareWrite(
+        $saved = $this->guardedRepository()->insertIfMissing($this->prepareWrite(
             $reference,
             $locale,
             [$field => $value],
             $expectedSourceHash === null ? [] : [$field => $expectedSourceHash],
         )[0]);
+        if ($saved !== null) {
+            $this->notifySaved($reference, [$saved], TranslationWriteKindEnum::Created);
+        }
+
+        return $saved;
     }
 
     /**
@@ -260,7 +274,47 @@ final readonly class TranslationService
     {
         $prepared = $this->prepareWrite($reference, $locale, $values, $expectedSourceHashes);
 
-        return $prepared === [] ? [] : $this->repository->upsertMany($prepared);
+        return $prepared === [] ? [] : $this->upsertAndNotify($reference, $prepared);
+    }
+
+    /**
+     * @param list<Translation> $prepared
+     *
+     * @return list<Translation>
+     */
+    private function upsertAndNotify(EntityReference $reference, array $prepared): array
+    {
+        $saved = $this->repository->upsertMany($prepared);
+        $this->notifySaved($reference, $saved);
+
+        return $saved;
+    }
+
+    /**
+     * @param list<Translation> $saved
+     */
+    private function notifySaved(EntityReference $reference, array $saved, TranslationWriteKindEnum $kind = TranslationWriteKindEnum::Upserted): void
+    {
+        if ($saved === []) {
+            return;
+        }
+
+        $fieldsByLocale = [];
+
+        foreach ($saved as $translation) {
+            $fieldsByLocale[$translation->locale][] = $translation->field_name;
+        }
+
+        $this->notify(new TranslationSaved($reference, $fieldsByLocale, $kind));
+    }
+
+    private function notify(TranslationEventInterface $event): void
+    {
+        if ($this->repository instanceof CommitAwareTranslationRepositoryInterface) {
+            $this->repository->afterCommit(static function () use ($event): void {
+                Events::trigger($event::name(), $event);
+            });
+        }
     }
 
     /**
@@ -397,20 +451,18 @@ final readonly class TranslationService
             $reference = $definition->reference($id);
             $prepared  = $this->prepareTranslations($definition, $reference, $submissions);
 
-            if ($sharedStorage) {
-                $this->repository->upsertMany($prepared);
-            }
-
-            return [$result, $prepared];
+            return [$result, $reference, $sharedStorage ? $this->repository->upsertMany($prepared) : $prepared];
         });
         if ($outcome === false) {
             return false;
         }
 
-        [$result, $prepared] = $outcome;
+        [$result, $reference, $translations] = $outcome;
         // A separate storage connection can publish only after the source commits.
-        if (! $sharedStorage) {
-            $this->repository->upsertMany($prepared);
+        if ($sharedStorage) {
+            $this->notifySaved($reference, $translations);
+        } else {
+            $this->upsertAndNotify($reference, $translations);
         }
 
         return $result;
@@ -507,21 +559,31 @@ final readonly class TranslationService
     {
         $this->registry->forReference($reference)->assertField($field);
 
-        return $this->repository->delete($reference, $this->locales->target($locale), $field) > 0;
+        return $this->deleteAndNotify($reference, $this->locales->target($locale), $field) > 0;
     }
 
     public function deleteLocale(EntityReference $reference, string $locale): int
     {
         $this->registry->forReference($reference);
 
-        return $this->repository->delete($reference, $this->locales->target($locale));
+        return $this->deleteAndNotify($reference, $this->locales->target($locale));
     }
 
     public function deleteAll(EntityReference $reference): int
     {
         $this->registry->forReference($reference);
 
-        return $this->repository->delete($reference);
+        return $this->deleteAndNotify($reference);
+    }
+
+    private function deleteAndNotify(EntityReference $reference, ?string $locale = null, ?string $field = null): int
+    {
+        $affected = $this->repository->delete($reference, $locale, $field);
+        if ($affected > 0) {
+            $this->notify(new TranslationDeleted($reference, $locale, $field, $affected));
+        }
+
+        return $affected;
     }
 
     /**

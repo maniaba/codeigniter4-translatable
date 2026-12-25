@@ -17,8 +17,12 @@ use Config\Services as AppServices;
 use Error;
 use Maniaba\Translatable\Config\Translatable;
 use Maniaba\Translatable\Contracts\ConnectionAwareTranslationRepositoryInterface;
+use Maniaba\Translatable\Entities\Translation;
 use Maniaba\Translatable\EntityReference;
 use Maniaba\Translatable\Enums\TranslationStatusEnum;
+use Maniaba\Translatable\Enums\TranslationWriteKindEnum;
+use Maniaba\Translatable\Events\TranslationDeleted;
+use Maniaba\Translatable\Events\TranslationSaved;
 use Maniaba\Translatable\Exceptions\IncompleteProjection;
 use Maniaba\Translatable\Exceptions\InvalidDefinition;
 use Maniaba\Translatable\Exceptions\InvalidTranslation;
@@ -116,6 +120,130 @@ final class ManualTranslationTest extends CIUnitTestCase
         $this->assertSame(1, $this->service->deleteLocale($portal, 'de-CH'));
         $this->assertSame([], $this->service->listTranslations($portal));
         $this->assertCount(1, $this->service->listTranslations($erp));
+    }
+
+    public function testTranslationEventsDescribeCommittedChangesAndSkipNoOps(): void
+    {
+        $reference = $this->service->reference(new ArticleModel(), $this->sourceRecords());
+        $observer  = Database::connect('localization', false);
+        $visible   = fn (): int => $observer->table($this->translations->table)
+            ->where('entity_id', $reference->entityId)
+            ->countAllResults();
+        $saved   = [];
+        $deleted = [];
+        $counts  = [];
+        $onSaved = static function (TranslationSaved $event) use (&$saved, &$counts, $visible): void {
+            $saved[]  = $event;
+            $counts[] = $visible();
+        };
+        $onDeleted = static function (TranslationDeleted $event) use (&$deleted, &$counts, $visible): void {
+            $deleted[] = $event;
+            $counts[]  = $visible();
+        };
+        Events::on(TranslationSaved::name(), $onSaved);
+        Events::on(TranslationDeleted::name(), $onDeleted);
+
+        try {
+            $this->service->putMany($reference, 'DE', ['title' => 'Titel', 'body' => 'Text']);
+            $created = $this->service->putIfMissing($reference, 'en', 'title', 'Title');
+            $this->assertInstanceOf(Translation::class, $created);
+            $this->assertNull($this->service->putIfMissing($reference, 'en', 'title', 'Skipped'));
+            $this->service->put($reference, 'en', 'title', 'Updated title', expectedVersion: $created->version);
+            $this->assertSame([], $this->service->putMany($reference, 'ar', []));
+
+            $this->assertCount(3, $saved);
+            $this->assertSame($reference, $saved[0]->reference);
+            $this->assertSame(['de' => ['title', 'body']], $saved[0]->fieldsByLocale);
+            $this->assertSame(TranslationWriteKindEnum::Upserted, $saved[0]->kind);
+            $this->assertSame(TranslationWriteKindEnum::Created, $saved[1]->kind);
+            $this->assertSame(TranslationWriteKindEnum::Updated, $saved[2]->kind);
+
+            $this->assertTrue($this->service->delete($reference, 'DE', 'title'));
+            $this->assertFalse($this->service->delete($reference, 'de', 'title'));
+            $this->assertSame(1, $this->service->deleteLocale($reference, 'de'));
+            $this->assertSame(1, $this->service->deleteAll($reference));
+            $this->assertSame(0, $this->service->deleteAll($reference));
+            $this->assertSame([
+                [$reference, 'de', 'title', 1],
+                [$reference, 'de', null, 1],
+                [$reference, null, null, 1],
+            ], array_map(static fn (TranslationDeleted $event): array => [
+                $event->reference, $event->locale, $event->field, $event->affectedRows,
+            ], $deleted));
+            $this->assertSame([2, 3, 3, 2, 1, 0], $counts);
+        } finally {
+            Events::removeListener(TranslationSaved::name(), $onSaved);
+            Events::removeListener(TranslationDeleted::name(), $onDeleted);
+        }
+    }
+
+    #[DataProvider('provideModelTranslationEventRunsAfterBothWritesCommit')]
+    public function testModelTranslationEventRunsAfterBothWritesCommit(bool $sharedStorage): void
+    {
+        if ($sharedStorage) {
+            $this->useSharedStorage();
+        }
+
+        $model           = new ArticleModel();
+        $id              = $this->sourceRecords();
+        $sourceObserver  = Database::connect('tests', false);
+        $storageObserver = Database::connect($this->translations->DBGroup, false);
+        $events          = [];
+        $listener        = function (TranslationSaved $event) use (&$events, $id, $sourceObserver, $storageObserver): void {
+            $events[] = $event;
+            $this->assertSame('Novi naslov', $sourceObserver->table('articles')->where('article_id', $id)->get()->getRow()->title);
+            $this->assertSame(2, $storageObserver->table($this->translations->table)->where('entity_id', $id)->countAllResults());
+        };
+        Events::on(TranslationSaved::name(), $listener);
+
+        try {
+            $this->assertTrue($model->withTranslations('de', ['title' => 'Titel'])
+                ->withTranslations('en', ['title' => 'Title'])
+                ->update($id, ['title' => 'Novi naslov']));
+            $this->assertCount(1, $events);
+            $this->assertSame(['de' => ['title'], 'en' => ['title']], $events[0]->fieldsByLocale);
+        } finally {
+            Events::removeListener(TranslationSaved::name(), $listener);
+        }
+    }
+
+    /**
+     * @return iterable<string, array{bool}>
+     */
+    public static function provideModelTranslationEventRunsAfterBothWritesCommit(): iterable
+    {
+        yield 'shared storage connection' => [true];
+
+        yield 'separate storage connection' => [false];
+    }
+
+    public function testCallerOwnedTransactionsDoNotDispatchTranslationEvents(): void
+    {
+        $this->useSharedStorage();
+        $model     = new ArticleModel();
+        $id        = $this->sourceRecords();
+        $reference = $this->service->reference($model, $id);
+        $db        = Database::connect('tests');
+        $this->service->put($reference, 'de', 'title', 'Vorher');
+
+        $listener = function (): never {
+            $this->fail('An event was emitted for a caller-owned transaction.');
+        };
+        $this->assertTrue($db->transBegin());
+        Events::on(TranslationSaved::name(), $listener);
+        Events::on(TranslationDeleted::name(), $listener);
+
+        try {
+            $this->assertTrue($model->withTranslations('en', ['title' => 'Draft'])->update($id, ['title' => 'Nacrt']));
+            $this->assertTrue($this->service->delete($reference, 'de', 'title'));
+        } finally {
+            Events::removeListener(TranslationSaved::name(), $listener);
+            Events::removeListener(TranslationDeleted::name(), $listener);
+            $this->assertTrue($db->transRollback());
+        }
+
+        $this->assertSame('Vorher', $this->service->find($reference, 'de', 'title')?->translated_value);
+        $this->assertNull($this->service->find($reference, 'en', 'title'));
     }
 
     public function testWritesJoinTheOwnersTransaction(): void
@@ -1000,6 +1128,10 @@ final class ManualTranslationTest extends CIUnitTestCase
             }
         };
         Events::on('DBQuery', $listener);
+        $onSaved = function (): never {
+            $this->fail('A rolled-back write emitted translation.saved.');
+        };
+        Events::on(TranslationSaved::name(), $onSaved);
 
         try {
             $model->withTranslations('de', ['title' => 'Titel'])
@@ -1013,6 +1145,7 @@ final class ManualTranslationTest extends CIUnitTestCase
             $this->assertSame($expectedTitle, $model->find($id)->title);
         } finally {
             Events::removeListener('DBQuery', $listener);
+            Events::removeListener(TranslationSaved::name(), $onSaved);
         }
     }
 
