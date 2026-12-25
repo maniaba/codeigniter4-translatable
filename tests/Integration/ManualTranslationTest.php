@@ -676,7 +676,7 @@ final class ManualTranslationTest extends CIUnitTestCase
         $this->service->put($this->service->reference(new ErpModel(), $otherId), 'de-CH', 'title', $value);
         $model->update($id, ['title' => 'Izmijenjeni original']);
 
-        $query = $model->where('language', 'bs')->whereTranslation('DE_ch', 'title', $value);
+        $query = $model->where('language', 'bs')->whereTranslation('title', $value, 'DE_ch');
         $this->assertSame($model, $query);
         $this->assertStringContainsString('EXISTS (SELECT 1', (clone $query->builder())->getCompiledSelect(false));
 
@@ -696,7 +696,7 @@ final class ManualTranslationTest extends CIUnitTestCase
 
         $articles = $model->select('articles.*')
             ->join('articles lookup_article', 'lookup_article.article_id = articles.article_id')
-            ->likeTranslation('de', 'title', '100%_!', 'after')
+            ->likeTranslation('title', '100%_!', 'after', 'de')
             ->where('lookup_article.language', 'bs')
             ->paginate(1, 'translated', 1);
 
@@ -724,8 +724,8 @@ final class ManualTranslationTest extends CIUnitTestCase
         $this->service->put($this->service->reference($model, '42'), 'de', 'title', 'Numerisch');
         $this->service->put($this->service->reference($model, 'Ž'), 'de', 'title', 'Buchstabe');
 
-        $this->assertSame(['42'], array_column($model->whereTranslation('de', 'title', 'Numerisch')->findAll(), 'external_id'));
-        $this->assertSame(['Ž'], array_column($model->whereTranslation('de', 'title', 'Buchstabe')->findAll(), 'external_id'));
+        $this->assertSame(['42'], array_column($model->whereTranslation('title', 'Numerisch', 'de')->findAll(), 'external_id'));
+        $this->assertSame(['Ž'], array_column($model->whereTranslation('title', 'Buchstabe', 'de')->findAll(), 'external_id'));
     }
 
     public function testTranslationFiltersKeepAdjacentBigintKeysDistinct(): void
@@ -740,7 +740,7 @@ final class ManualTranslationTest extends CIUnitTestCase
         }
 
         $this->service->put($this->service->reference($model, $key), 'de', 'title', 'Genau');
-        $matches = $model->whereTranslation('de', 'title', 'Genau')->asArray()->findAll();
+        $matches = $model->whereTranslation('title', 'Genau', 'de')->asArray()->findAll();
 
         $this->assertSame([$key], array_map(strval(...), array_column($matches, 'article_id')));
     }
@@ -757,7 +757,7 @@ final class ManualTranslationTest extends CIUnitTestCase
         try {
             foreach (['whereTranslation', 'likeTranslation'] as $filter) {
                 try {
-                    $model->{$filter}('de', 'title', 'Titel');
+                    $model->{$filter}('title', 'Titel', locale: 'de');
                     $this->fail('Translation filters must reject a different database group.');
                 } catch (InvalidTranslation $e) {
                     $this->assertSame(lang('Translatable.translationFilterConnection'), $e->getMessage());

@@ -83,13 +83,13 @@ final class IndexedTranslationFiltersTest extends CIUnitTestCase
             $other     = $service->reference($model, $otherId);
             $sourceIds = [$reference->idForQuery($driver), $other->idForQuery($driver)];
             $idField   = $table . '.source_id';
-            $query     = $model->whereIn($idField, $sourceIds)->whereTranslation('de', 'title', $value);
+            $query     = $model->whereIn($idField, $sourceIds)->whereTranslation('title', $value, 'de');
             $sql       = $query->builder()->getCompiledSelect(false);
             $this->assertDoesNotMatchRegularExpression('/\b(?:CAST|COLLATE|UTL_RAW)\b/i', $sql);
             $this->assertStringContainsString($index, strtolower($this->explain($db, $sql)), $sql);
             $this->assertSame([$id], array_map(strval(...), array_column($query->asArray()->findAll(), 'source_id')));
 
-            $query = $model->whereIn($idField, $sourceIds)->likeTranslation('de', 'title', '100%_!', LikeSide::Both);
+            $query = $model->whereIn($idField, $sourceIds)->likeTranslation('title', '100%_!', LikeSide::Both, 'de');
             $sql   = $query->builder()->getCompiledSelect(false);
             $this->assertDoesNotMatchRegularExpression('/\b(?:CAST|COLLATE|UTL_RAW)\b/i', $sql);
             $this->assertStringContainsString($index, strtolower($this->explain($db, $sql)), $sql);

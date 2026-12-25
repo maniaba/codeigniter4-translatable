@@ -70,16 +70,16 @@ trait UseTranslatableModelTrait
         return $service->deleteLocale($service->reference($this, $id), $locale);
     }
 
-    public function whereTranslation(string $locale, string $field, string $value): static
+    public function whereTranslation(string $field, string $value, ?string $locale = null): static
     {
-        $this->where(service('translatable')->translationExists($this, $locale, $field, $value));
+        $this->where(service('translatable')->translationExists($this, $field, $value, locale: $locale));
 
         return $this;
     }
 
-    public function likeTranslation(string $locale, string $field, string $match, LikeSide|string $side = LikeSide::Both): static
+    public function likeTranslation(string $field, string $match, LikeSide|string $side = LikeSide::Both, ?string $locale = null): static
     {
-        $this->where(service('translatable')->translationExists($this, $locale, $field, $match, $side));
+        $this->where(service('translatable')->translationExists($this, $field, $match, $side, $locale));
 
         return $this;
     }

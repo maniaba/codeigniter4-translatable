@@ -122,11 +122,11 @@ final readonly class TranslationService
     /**
      * @internal Build a predicate for the model trait using the SQL repository.
      */
-    public function translationExists(Model $model, string $locale, string $field, string $value, LikeSide|string|null $likeSide = null): RawSql
+    public function translationExists(Model $model, string $field, string $value, LikeSide|string|null $likeSide = null, ?string $locale = null): RawSql
     {
         $definition = $this->registry->forModel($model);
         $definition->assertField($field);
-        $locale = $this->locales->target($locale);
+        $locale = $this->locales->target($locale ?? $this->locales->resolve(null));
 
         if (is_string($likeSide)) {
             $side     = strtolower($likeSide);

@@ -57,8 +57,8 @@ final class SmokeTranslations extends BaseCommand
 
         $translations = service('translatable');
         $reference    = $translations->reference($source, $id);
-        $exact        = $source->whereTranslation('de', 'title', 'Übersetzt')->find($id);
-        $partial      = $source->likeTranslation('de', 'title', 'Übers', LikeSide::After)->find($id);
+        $exact        = $source->whereTranslation('title', 'Übersetzt')->find($id);
+        $partial      = $source->likeTranslation('title', 'Übers', LikeSide::After, locale: 'de')->find($id);
         if ($exact === null || $partial === null) {
             throw new RuntimeException('Filtering through the model translation trait failed.');
         }

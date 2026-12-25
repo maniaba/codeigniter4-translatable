@@ -6,6 +6,7 @@ namespace Maniaba\Translatable\Tests\Integration;
 
 use CodeIgniter\Config\Factories;
 use CodeIgniter\Test\CIUnitTestCase;
+use Config\App;
 use Config\Database;
 use Config\Services;
 use Maniaba\Translatable\Config\Translatable;
@@ -38,11 +39,12 @@ final class SQLiteTranslationRepositoryTest extends CIUnitTestCase
         };
         Factories::injectMock('config', Database::class, $database);
 
-        $config          = new Translatable();
-        $config->DBGroup = 'translationSqlite';
-        $model           = new TranslationModel($config);
-        $repository      = new TranslationRepository($model);
-        $reference       = new EntityReference('source', 'articles', '42');
+        $config                = new Translatable();
+        $config->DBGroup       = 'translationSqlite';
+        $config->defaultLocale = 'DE';
+        $model                 = new TranslationModel($config);
+        $repository            = new TranslationRepository($model);
+        $reference             = new EntityReference('source', 'articles', '42');
 
         try {
             $repository->find($reference, 'ar', 'title');
@@ -99,8 +101,35 @@ final class SQLiteTranslationRepositoryTest extends CIUnitTestCase
         $source = new SQLiteSearchKeyModel();
         $service->put($service->reference($source, '42'), 'de', 'title', 'Titel');
         $service->put($service->reference($source, 'Ž'), 'de', 'title', '100%_! Titel');
+        $service->put($service->reference($source, '00042'), 'fr', 'title', 'Titel');
+        $service->put($service->reference($source, 'ž'), 'fr', 'title', '100%_! Titel');
 
-        $this->assertSame(['42'], array_column($source->whereTranslation('de', 'title', 'Titel')->findAll(), 'external_id'));
-        $this->assertSame(['Ž'], array_column($source->likeTranslation('de', 'title', '100%_!', 'AFTER')->findAll(), 'external_id'));
+        $this->assertSame(['42'], array_column($source->whereTranslation('title', 'Titel')->findAll(), 'external_id'));
+        $this->assertSame(['Ž'], array_column($source->likeTranslation('title', '100%_!', 'AFTER')->findAll(), 'external_id'));
+        $this->assertSame(['00042'], array_column($source->whereTranslation('title', 'Titel', locale: 'fr')->findAll(), 'external_id'));
+        $this->assertSame(['ž'], array_column($source->likeTranslation('title', '100%_!', locale: 'fr')->findAll(), 'external_id'));
+
+        $app                   = new App();
+        $app->defaultLocale    = 'fr';
+        $app->supportedLocales = ['de', 'fr'];
+        $config->defaultLocale = null;
+        Factories::injectMock('config', App::class, $app);
+
+        $this->assertSame(['00042'], array_column($source->whereTranslation('title', 'Titel')->findAll(), 'external_id'));
+        $this->assertSame(['ž'], array_column($source->likeTranslation('title', '100%_!')->findAll(), 'external_id'));
+
+        $request = Services::incomingrequest($app, false);
+        $request->setLocale('de');
+        Services::injectMock('request', $request);
+        $wasCli = is_cli();
+        is_cli(false);
+
+        try {
+            $this->assertSame(['42'], array_column($source->whereTranslation('title', 'Titel')->findAll(), 'external_id'));
+            $this->assertSame(['Ž'], array_column($source->likeTranslation('title', '100%_!')->findAll(), 'external_id'));
+        } finally {
+            is_cli($wasCli);
+            Services::resetSingle('request');
+        }
     }
 }
