@@ -2,11 +2,12 @@
 
 declare(strict_types=1);
 
-namespace Maniaba\Translatable;
+namespace Maniaba\Translatable\Models;
 
 use Closure;
 use CodeIgniter\Model;
 use Maniaba\Translatable\Exceptions\InvalidTranslation;
+use Maniaba\Translatable\Locale\Locales;
 
 /**
  * A one-use source write with translations supplied by the application.

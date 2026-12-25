@@ -16,6 +16,9 @@ use Maniaba\Translatable\Contracts\GuardedTranslationRepositoryInterface;
 use Maniaba\Translatable\Contracts\TranslationFilterRepositoryInterface;
 use Maniaba\Translatable\Contracts\TranslationRepositoryInterface;
 use Maniaba\Translatable\Database\TranslationTransaction;
+use Maniaba\Translatable\Definition\EntityDefinition;
+use Maniaba\Translatable\Definition\EntityReference;
+use Maniaba\Translatable\Definition\EntityRegistry;
 use Maniaba\Translatable\Entities\Translation;
 use Maniaba\Translatable\Enums\StalePolicyEnum;
 use Maniaba\Translatable\Enums\TranslationWriteKindEnum;
@@ -26,6 +29,9 @@ use Maniaba\Translatable\Exceptions\IncompleteProjection;
 use Maniaba\Translatable\Exceptions\InvalidTranslation;
 use Maniaba\Translatable\Exceptions\SourceRevisionConflict;
 use Maniaba\Translatable\Exceptions\StorageFailure;
+use Maniaba\Translatable\Locale\Locales;
+use Maniaba\Translatable\Reading\TranslationBinding;
+use Maniaba\Translatable\Reading\TranslationDataset;
 use stdClass;
 
 final readonly class TranslationService

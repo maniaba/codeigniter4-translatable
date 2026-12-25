@@ -6,6 +6,18 @@ For a new installation, follow the [installation guide](installation.md) to conf
 
 If you already use a development build, review the changes below before upgrading. CI4 records applied migrations, so an application that already ran the initial translation migration needs its own migration to bring an older table up to date. Preserve registered source connection identifiers and entity keys across application refactors. If they must change, migrate the stored identities explicitly before serving translations through the new keys.
 
+## Update imports from development builds
+
+Update explicit imports and type declarations for classes that moved from the `Maniaba\Translatable` namespace before 1.0.0.
+
+| Class | Namespace |
+| --- | --- |
+| `EntityReference`, `TranslationFilterSource` | `Maniaba\Translatable\Definition` |
+| `TranslatedModelWrite` | `Maniaba\Translatable\Models` |
+| `TranslationDataset`, `TranslationCoverage` | `Maniaba\Translatable\Reading` |
+
+These import changes require no database migration.
+
 ## Migrate older development declarations
 
 Move source declarations from `Config\Translatable::$entities` and entity attributes to `#[Translatable]` on the source model. Keep the original `key` and `sourceConnection` values. Recreate service references from the model with `reference($model, $id)` so they carry the model class. Existing translation rows keep their identities.

@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace Maniaba\Translatable\Contracts;
 
-use Maniaba\Translatable\EntityReference;
-use Maniaba\Translatable\TranslationDataset;
+use Maniaba\Translatable\Definition\EntityReference;
+use Maniaba\Translatable\Reading\TranslationDataset;
 
 interface TranslatableEntityInterface
 {

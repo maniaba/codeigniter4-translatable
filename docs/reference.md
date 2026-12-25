@@ -49,7 +49,7 @@ The service verifies persisted source text through a fresh native Builder with t
 
 ## Translation service
 
-Obtain `Maniaba\Translatable\TranslationService` with `service('translatable')`. In the following table, `$reference` is an `EntityReference` from the source model or a bound entity.
+Obtain `Maniaba\Translatable\TranslationService` with `service('translatable')`. In the following table, `$reference` is a `Maniaba\Translatable\Definition\EntityReference` from the source model or a bound entity.
 
 | Method | Return and behavior |
 | --- | --- |
@@ -70,6 +70,8 @@ Obtain `Maniaba\Translatable\TranslationService` with `service('translatable')`.
 
 ## Model trait
 
+`withTranslations()` returns a `Maniaba\Translatable\Models\TranslatedModelWrite` chain.
+
 | Method | Return and behavior |
 | --- | --- |
 | `saveLocalized($entity, $locale = null)` | Stores dirty translatable fields for the requested locale, or delegates a source-locale edit to the native save. See [localized entity edits](writing.md#save-an-edited-entity-in-the-current-locale). |
@@ -84,6 +86,8 @@ Obtain `Maniaba\Translatable\TranslationService` with `service('translatable')`.
 ## Entities and datasets
 
 Use `UseTranslatableTrait` on a CI4 entity to expose `translationReference()`, `getTranslation($field, $locale = null)`, `translated($field, $locale = null)` and `toLocalizedArray($locale = null)`. See the [read-method comparison](reading.md#pick-the-right-read-method) for return values and fallback. `TranslatableEntityInterface` lets application code type-hint entities that support these localized methods and binding.
+
+Import `TranslationDataset` and `TranslationCoverage` from `Maniaba\Translatable\Reading` when explicitly typing deferred results or coverage.
 
 | Dataset method | Return and behavior |
 | --- | --- |
@@ -117,7 +121,7 @@ The built-in repository implements these optional capabilities. Custom implement
 
 | Interface | Capability |
 | --- | --- |
-| `TranslationFilterRepositoryInterface` | Model SQL filters and `translatable:check-ids`. The service supplies validated `TranslationFilterSource` metadata with the native connection, logical identity, source table and key type. |
+| `TranslationFilterRepositoryInterface` | Model SQL filters and `translatable:check-ids`. The service supplies validated `Maniaba\Translatable\Definition\TranslationFilterSource` metadata with the native connection, logical identity, source table and key type. |
 | `ConnectionAwareTranslationRepositoryInterface` | Join the source transaction in `withTranslations()`. Report a shared connection only when translation writes participate in transactions on the exact supplied CI4 instance. |
 | `GuardedTranslationRepositoryInterface` | `putIfMissing()` and version-checked `put()`. Persist a fresh opaque `version` on every successful write so older edits can detect changes. |
 | `CommitAwareTranslationRepositoryInterface` | Dispatch [translation events](events.md) once the store confirms its write committed. |

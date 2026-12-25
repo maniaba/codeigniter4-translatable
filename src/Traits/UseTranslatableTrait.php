@@ -5,12 +5,12 @@ declare(strict_types=1);
 namespace Maniaba\Translatable\Traits;
 
 use CodeIgniter\Model;
-use Maniaba\Translatable\EntityReference;
+use Maniaba\Translatable\Definition\EntityReference;
 use Maniaba\Translatable\Exceptions\InvalidTranslation;
 use Maniaba\Translatable\Exceptions\UnboundEntity;
-use Maniaba\Translatable\TranslationBinding;
-use Maniaba\Translatable\TranslationCoverage;
-use Maniaba\Translatable\TranslationDataset;
+use Maniaba\Translatable\Reading\TranslationBinding;
+use Maniaba\Translatable\Reading\TranslationCoverage;
+use Maniaba\Translatable\Reading\TranslationDataset;
 
 trait UseTranslatableTrait
 {

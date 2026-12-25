@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Maniaba\Translatable\Tests\Unit;
 
 use CodeIgniter\Test\CIUnitTestCase;
-use Maniaba\Translatable\EntityReference;
+use Maniaba\Translatable\Definition\EntityReference;
 use Maniaba\Translatable\Exceptions\InvalidTranslation;
 use Maniaba\Translatable\TranslationService;
 

@@ -5,11 +5,11 @@ declare(strict_types=1);
 namespace Maniaba\Translatable\Database;
 
 use CodeIgniter\Database\BaseConnection;
+use Maniaba\Translatable\Definition\TranslationFilterSource;
 use Maniaba\Translatable\Enums\FilterDriverEnum;
 use Maniaba\Translatable\Enums\PrimaryKeyTypeEnum;
 use Maniaba\Translatable\Exceptions\InvalidDefinition;
 use Maniaba\Translatable\Exceptions\InvalidTranslation;
-use Maniaba\Translatable\TranslationFilterSource;
 
 /**
  * @internal Read database metadata only from the development command.
