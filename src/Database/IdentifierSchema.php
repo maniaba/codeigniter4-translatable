@@ -151,6 +151,8 @@ final readonly class IdentifierSchema
         $type      = strtolower((string) $row['id_type']);
         $collation = strtolower((string) ($row['id_collation'] ?? ''));
         if ($driver === FilterDriverEnum::SQLite3) {
+            // CI4's SQLite getFieldData() uses PRAGMA table_info, which omits column collation.
+            // Read the column's COLLATE clause from sqlite_master.sql. Indexes use getIndexData().
             $namePattern = preg_quote($name, '/');
             preg_match('/(?:\(|,)\s*["`\[]?' . $namePattern . '["`\]]?\s+([^,)]*)/i', (string) $row['definition'], $definition);
             $collation = preg_match('/\bCOLLATE\s+["`\[]?(\w+)/i', $definition[1] ?? '', $match) === 1 ? strtolower($match[1]) : 'binary';
