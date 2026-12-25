@@ -34,6 +34,7 @@ nav:
       - Models and filters: usage.md
       - Localizing results: reading.md
       - Editing and importing: writing.md
+      - Events: events.md
       - Database layouts: database-layouts.md
       - Troubleshooting: troubleshooting.md
   - Reference:

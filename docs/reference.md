@@ -113,13 +113,14 @@ Implement `Maniaba\Translatable\Contracts\TranslationRepositoryInterface` to cha
 
 Custom repositories receive prepared `Translation` entities populated with the same ID columns as persisted entities. Use `$translation->entity_id` for the canonical ID or `toRawArray()` for the separate numeric and string storage columns.
 
-The built-in repository implements all three optional capabilities. Custom implementations can choose which to provide.
+The built-in repository implements these optional capabilities. Custom implementations can choose which to provide.
 
 | Interface | Capability |
 | --- | --- |
 | `TranslationFilterRepositoryInterface` | Model SQL filters and `translatable:check-ids`. The service supplies validated `TranslationFilterSource` metadata with the native connection, logical identity, source table and key type. |
 | `ConnectionAwareTranslationRepositoryInterface` | Join the source transaction in `withTranslations()`. Report a shared connection only when translation writes participate in transactions on the exact supplied CI4 instance. |
 | `GuardedTranslationRepositoryInterface` | `putIfMissing()` and version-checked `put()`. Persist a fresh opaque `version` on every successful write so older edits can detect changes. |
+| `CommitAwareTranslationRepositoryInterface` | Dispatch [translation events](events.md) once the store confirms its write committed. |
 
 ## Exceptions
 
