@@ -1,78 +1,98 @@
 # CodeIgniter 4 Translatable
 
-Store translated titles, descriptions and other model content in one shared table. The application supplies the translated text through `service('translatable')`. Original records stay in their source databases, and reading original fields issues no translation queries.
+Store translated titles, descriptions and other model content in one shared table. Use your existing CodeIgniter models to load originals and choose a locale when reading or editing translations.
 
 ## Set up
 
-The minimum versions are PHP 8.3 and CodeIgniter 4.7.7. The bundled migration requires MySQL 8.0.17 or newer, InnoDB and `utf8mb4`. Use the [installation guide](docs/installation.md) for Composer installation from a development checkout and migration with a dedicated storage group.
+Requires PHP 8.3 or newer and CodeIgniter 4.7.7 or newer in the 4.x series. The included migration uses MySQL 8.0.17 or newer, InnoDB and `utf8mb4`.
 
-With the package installed and storage in the default database group:
+Run these commands from your CodeIgniter app when using its default database group.
 
 ```sh
+composer require maniaba/codeigniter4-translatable
 php spark migrate -n 'Maniaba\Translatable'
 ```
 
-Before migrating, set the storage group, table and prefix if the application uses anything other than the defaults. See [database layouts](docs/database-layouts.md) for multiple source databases and application-managed storage.
+If translations use a dedicated database group or custom table name, configure it before migrating. [Installation guide](docs/installation.md)
 
-## Translate a record
+## Read and write an article translation
 
-Declare the source fields and language on your CI4 model. Add the model and entity traits for localized results.
+This example uses an existing `articles` table with `id`, `title` and `body` columns. The [quick start](docs/quick-start.md) includes a source migration and a sample record.
+
+**`app/Entities/Article.php`**
 
 ```php
+<?php
+
+namespace App\Entities;
+
+use CodeIgniter\Entity\Entity;
+use Maniaba\Translatable\Traits\UseTranslatableTrait;
+
+class Article extends Entity
+{
+    use UseTranslatableTrait;
+}
+```
+
+**`app/Models/ArticleModel.php`**
+
+```php
+<?php
+
+namespace App\Models;
+
 use App\Entities\Article;
 use CodeIgniter\Model;
 use Maniaba\Translatable\Attributes\Translatable;
 use Maniaba\Translatable\Traits\UseTranslatableModelTrait;
 
-#[Translatable(key: 'articles', fields: ['title', 'body'], sourceLocale: 'bs')]
+#[Translatable(fields: ['title', 'body'], sourceLocale: 'bs')]
 class ArticleModel extends Model
 {
     use UseTranslatableModelTrait;
 
     protected $table = 'articles';
     protected $returnType = Article::class;
+    protected $allowedFields = ['title', 'body'];
 }
 ```
 
-Store the supplied translation for a persisted, authorized record.
+Use the ID of an existing article that the current user can edit.
 
 ```php
-$model = model(ArticleModel::class);
-$translations = service('translatable');
-$reference = $translations->reference($model, 42);
+use App\Entities\Article;
+use App\Models\ArticleModel;
+use CodeIgniter\Exceptions\PageNotFoundException;
 
-$translations->putMany($reference, 'de', [
-    'title' => 'Installationsanleitung',
-    'body' => 'Installieren Sie das Paket mit Composer.',
-]);
+$articles = model(ArticleModel::class);
 
-$article = $model->find(42);
-echo $article->translated('title', 'de');
+/** @var Article|null $article */
+$article = $articles->find($id);
+if ($article === null) {
+    throw PageNotFoundException::forPageNotFound();
+}
+
+$article->body = 'Install the package with Composer.';
+$articles->saveLocalized($article, 'en');
+
+echo $article->translated('body', 'en'); // English translation
+echo $article->body;                     // Bosnian original
 ```
 
-The [complete quick start](docs/quick-start.md) includes the entity, source table, original insert and localized response. Entities returned by a find share a deferred translation dataset. A first lookup loads the selected IDs in batches for that locale, and later reads reuse the results. Use the [explicit dataset API](docs/reading.md#localize-arrays-or-builder-results) for array or Builder results.
+Here `saveLocalized()` saves the assignment in English and restores the Bosnian value on the entity. Omit the locale argument to use the [configured locale resolution](docs/configuration.md#choose-requested-and-source-locales).
 
-### Write translations with the model
-
-Assign a new value to an entity and call `$model->saveLocalized($entity)` to edit the translation for the same default locale that localized reads use. Pass a locale as the second argument to choose a different target. [Localized entity edits](docs/writing.md#save-an-edited-entity-in-the-current-locale)
-
-Use `withTranslations()` with a single source `insert()`, `update()` or `save()` to submit original text and translations through the model. Use the service directly for translation-only edits or batch operations. See [model writes](docs/usage.md#write-translations-with-a-model) for the available methods and transaction behavior.
-
-### Localize and filter a result set
-
-`getTranslation()` reads the exact locale. `translated()` and `toLocalizedArray()` apply configured fallbacks and then use the original. Stale rows are retained for editing and skipped in display by default. Use a source fingerprint when [submitting a guarded edit](docs/writing.md#guard-a-write-with-the-captured-source-revision).
-
-When the source and translation table share a CI4 connection, `whereTranslation()` and `likeTranslation()` filter SQL results by stored text. They compare the source primary key directly with the matching translation index column. [Filtering by stored translations](docs/usage.md#filter-records-by-stored-translations)
+To create an original and its translations together, see [model writes with `withTranslations()`](docs/usage.md#write-translations-with-a-model).
 
 ## Documentation
 
 | Topic | Guide |
 | --- | --- |
 | Installation and your first translation | [Installation](docs/installation.md) · [Quick start](docs/quick-start.md) |
-| Configuration, locales and fallbacks | [Configuration](docs/configuration.md) |
+| Locales and fallbacks | [Configuration](docs/configuration.md) |
 | Model traits, callbacks and filters | [Models and translation filters](docs/usage.md) |
 | Arrays, pagination and dataset refresh | [Localizing results](docs/reading.md) |
 | Manual editing, imports and cleanup | [Editing and importing](docs/writing.md) |
 | Multiple databases, keys and indexes | [Database layouts](docs/database-layouts.md) |
-| Public methods, return types and errors | [Package API](docs/reference.md) · [Troubleshooting](docs/troubleshooting.md) |
-| Compatibility, tests and doc builds | [Verification](docs/verification.md) · [Upgrading](docs/upgrading.md) |
+| Public methods, events and errors | [Package API](docs/reference.md) · [Events](docs/events.md) · [Troubleshooting](docs/troubleshooting.md) |
+| Compatibility and changes | [Verification](docs/verification.md) · [Upgrading](docs/upgrading.md) · [Changelog](CHANGELOG.md) |
