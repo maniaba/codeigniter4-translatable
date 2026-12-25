@@ -30,7 +30,7 @@ The unreleased initial migration now adds a non-null `version` column to the tra
 
 ## Update a custom translation repository
 
-Add `PrimaryKeyTypeEnum $primaryKeyType = PrimaryKeyTypeEnum::Integer` as the sixth parameter of your `fetchBatch()` method. Use the supplied type to interpret the IDs passed by a dataset. Implement the [optional repository interfaces](reference.md#storage-extension) for SQL filters and schema checks, shared transactions or guarded writes as needed.
+Add `PrimaryKeyTypeEnum $primaryKeyType` as the required sixth parameter of your `fetchBatch()` method. Use the supplied type to interpret the IDs passed by a dataset. Implement the [optional repository interfaces](reference.md#storage-extension) for SQL filters and schema checks, shared transactions or guarded writes as needed.
 
 ## Convert timestamps from earlier development builds
 

@@ -34,7 +34,7 @@ final readonly class TranslationRepository implements ConnectionAwareTranslation
     {
     }
 
-    public function fetchBatch(string $dbConnection, string $entityType, array $entityIds, string $locale, array $fields, PrimaryKeyTypeEnum $primaryKeyType = PrimaryKeyTypeEnum::Integer): array
+    public function fetchBatch(string $dbConnection, string $entityType, array $entityIds, string $locale, array $fields, PrimaryKeyTypeEnum $primaryKeyType): array
     {
         if ($entityIds === [] || $fields === []) {
             return [];
