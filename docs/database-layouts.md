@@ -103,4 +103,6 @@ The bundled migration creates a MySQL/InnoDB table with a surrogate row key `id`
 
 Exactly one ID column is populated per row. Each type has its own indexed translation key and dataset lookup key in MySQL. Use the model's actual key type and matching storage definitions when creating the table on a different driver. The [driver-specific requirements](usage.md#identifier-schema) cover column types, collations and uniqueness constraints. The [verification page](verification.md) describes the SQLite, PostgreSQL, SQL Server and Oracle fixture coverage.
 
+Oracle treats an empty string literal as SQL NULL. Supply a nonempty translation when using the Oracle fixture layout.
+
 Before enabling SQL filters, run `translatable:check-ids` in a development app against every model that uses them. It checks the declared key type against the source and storage schema and verifies suitable indexes on the shared connection. Regular application queries use the model's declaration and direct key comparison.
