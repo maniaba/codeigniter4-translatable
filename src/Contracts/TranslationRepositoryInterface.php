@@ -16,7 +16,7 @@ interface TranslationRepositoryInterface
      *
      * @return list<Translation>
      */
-    public function fetchBatch(string $dbConnection, string $entityType, array $entityIds, string $locale, array $fields, PrimaryKeyTypeEnum $primaryKeyType = PrimaryKeyTypeEnum::Integer): array;
+    public function fetchBatch(string $dbConnection, string $entityType, array $entityIds, string $locale, array $fields, PrimaryKeyTypeEnum $primaryKeyType): array;
 
     public function find(EntityReference $reference, string $locale, string $field): ?Translation;
 
