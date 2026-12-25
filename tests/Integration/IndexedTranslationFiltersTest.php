@@ -6,18 +6,17 @@ namespace Maniaba\Translatable\Tests\Integration;
 
 use CodeIgniter\Config\Factories;
 use CodeIgniter\Database\BaseConnection;
-use CodeIgniter\Model;
 use CodeIgniter\Test\CIUnitTestCase;
 use Config\Database;
 use Config\Services;
 use InvalidArgumentException;
-use Maniaba\Translatable\Attributes\Translatable as TranslationAttribute;
 use Maniaba\Translatable\Config\Translatable;
 use Maniaba\Translatable\EntityRegistry;
 use Maniaba\Translatable\Exceptions\InvalidDefinition;
 use Maniaba\Translatable\Models\TranslationModel;
 use Maniaba\Translatable\Repositories\TranslationRepository;
-use Maniaba\Translatable\Traits\UseTranslatableModelTrait;
+use Maniaba\Translatable\Tests\Support\IndexedNumberSource;
+use Maniaba\Translatable\Tests\Support\IndexedTextSource;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\PreserveGlobalState;
 use PHPUnit\Framework\Attributes\RunInSeparateProcess;
@@ -293,26 +292,4 @@ final class IndexedTranslationFiltersTest extends CIUnitTestCase
 
         return (string) json_encode($db->query($prefix . $sql)->getResultArray(), JSON_THROW_ON_ERROR);
     }
-}
-
-#[TranslationAttribute(fields: ['title'], sourceLocale: 'bs')]
-final class IndexedNumberSource extends Model
-{
-    use UseTranslatableModelTrait;
-
-    protected $DBGroup          = 'indexedFilters';
-    protected $table            = 'probe_num';
-    protected $primaryKey       = 'source_id';
-    protected $useAutoIncrement = false;
-}
-
-#[TranslationAttribute(fields: ['title'], sourceLocale: 'bs', primaryKeyType: 'string')]
-final class IndexedTextSource extends Model
-{
-    use UseTranslatableModelTrait;
-
-    protected $DBGroup          = 'indexedFilters';
-    protected $table            = 'probe_text';
-    protected $primaryKey       = 'source_id';
-    protected $useAutoIncrement = false;
 }
