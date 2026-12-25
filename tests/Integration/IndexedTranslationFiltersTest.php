@@ -12,6 +12,8 @@ use Config\Services;
 use InvalidArgumentException;
 use Maniaba\Translatable\Config\Translatable;
 use Maniaba\Translatable\EntityRegistry;
+use Maniaba\Translatable\Enums\LikeSide;
+use Maniaba\Translatable\Enums\PrimaryKeyType;
 use Maniaba\Translatable\Exceptions\InvalidDefinition;
 use Maniaba\Translatable\Models\TranslationModel;
 use Maniaba\Translatable\Repositories\TranslationRepository;
@@ -51,6 +53,7 @@ final class IndexedTranslationFiltersTest extends CIUnitTestCase
             $table     = (string) $model->__get('table');
             $reference = $service->reference($model, $id);
             $other     = $service->reference($model, $otherId);
+            $this->assertSame($column === 'entity_id' ? PrimaryKeyType::Integer : PrimaryKeyType::String, $reference->primaryKeyType);
             $db->table($table)->insertBatch([
                 ['source_id' => $reference->idForQuery($driver), 'title' => 'Original'],
                 ['source_id' => $other->idForQuery($driver), 'title' => 'Other original'],
@@ -86,7 +89,7 @@ final class IndexedTranslationFiltersTest extends CIUnitTestCase
             $this->assertStringContainsString($index, strtolower($this->explain($db, $sql)), $sql);
             $this->assertSame([$id], array_map(strval(...), array_column($query->asArray()->findAll(), 'source_id')));
 
-            $query = $model->whereIn($idField, $sourceIds)->likeTranslation('de', 'title', '100%_!');
+            $query = $model->whereIn($idField, $sourceIds)->likeTranslation('de', 'title', '100%_!', LikeSide::Both);
             $sql   = $query->builder()->getCompiledSelect(false);
             $this->assertDoesNotMatchRegularExpression('/\b(?:CAST|COLLATE|UTL_RAW)\b/i', $sql);
             $this->assertStringContainsString($index, strtolower($this->explain($db, $sql)), $sql);

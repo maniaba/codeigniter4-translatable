@@ -6,6 +6,7 @@ namespace Maniaba\Translatable;
 
 use CodeIgniter\Database\RawSql;
 use CodeIgniter\Model;
+use Maniaba\Translatable\Enums\PrimaryKeyType;
 use Maniaba\Translatable\Exceptions\InvalidTranslation;
 
 final readonly class EntityReference
@@ -18,24 +19,11 @@ final readonly class EntityReference
         public string $entityType,
         public string $entityId,
         public ?string $modelClass = null,
-        public string $primaryKeyType = 'integer',
+        public PrimaryKeyType $primaryKeyType = PrimaryKeyType::Integer,
     ) {
         self::assertIdentifier($dbConnection, 'db_connection', 64);
         self::assertIdentifier($entityType, 'entity_type');
         self::assertIdentifier($entityId, 'entity_id');
-        self::idColumn($primaryKeyType);
-    }
-
-    /**
-     * @internal
-     */
-    public static function idColumn(string $primaryKeyType): string
-    {
-        return match ($primaryKeyType) {
-            'integer' => 'entity_id',
-            'string'  => 'entity_id_string',
-            default   => throw InvalidTranslation::because('invalidIdentifier', ['primaryKeyType']),
-        };
     }
 
     /**
@@ -82,7 +70,7 @@ final readonly class EntityReference
      */
     public function idForQuery(string $driver): RawSql|string
     {
-        return $this->primaryKeyType === 'integer' ? self::integerForQuery($this->entityId, $driver) : $this->entityId;
+        return $this->primaryKeyType === PrimaryKeyType::Integer ? self::integerForQuery($this->entityId, $driver) : $this->entityId;
     }
 
     /**

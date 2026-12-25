@@ -222,9 +222,9 @@ final class TranslationDataset
                 continue;
             }
 
-            $reference                                                               = $entry['reference'];
-            $groups[$reference->dbConnection][$reference->entityType]['ids'][]       = $reference->entityId;
-            $groups[$reference->dbConnection][$reference->entityType]['primaryType'] = $reference->primaryKeyType;
+            $reference                                                                  = $entry['reference'];
+            $groups[$reference->dbConnection][$reference->entityType]['ids'][]          = $reference->entityId;
+            $groups[$reference->dbConnection][$reference->entityType]['primaryKeyType'] = $reference->primaryKeyType;
 
             foreach (array_keys($entry['original']) as $field) {
                 $groups[$reference->dbConnection][$reference->entityType]['fields'][$field] = true;
@@ -241,11 +241,11 @@ final class TranslationDataset
                 foreach (array_chunk($group['ids'], $this->batchSize) as $ids) {
                     $parameters = [(string) $connection, (string) $type, $ids, $locale, array_keys($group['fields'])];
                     $rows       = $this->repository instanceof TranslationRepository
-                        ? $this->repository->fetchBatch(...$parameters, primaryKeyType: $group['primaryType'])
+                        ? $this->repository->fetchBatch(...$parameters, primaryKeyType: $group['primaryKeyType'])
                         : $this->repository->fetchBatch(...$parameters);
 
                     foreach ($rows as $row) {
-                        $reference                                        = new EntityReference($row->db_connection, $row->entity_type, $row->entity_id);
+                        $reference                                        = new EntityReference($row->db_connection, $row->entity_type, $row->entity_id, primaryKeyType: $group['primaryKeyType']);
                         $values[$this->key($reference)][$row->field_name] = $row;
                     }
                 }

@@ -101,6 +101,6 @@ final class SQLiteTranslationRepositoryTest extends CIUnitTestCase
         $service->put($service->reference($source, 'Ž'), 'de', 'title', '100%_! Titel');
 
         $this->assertSame(['42'], array_column($source->whereTranslation('de', 'title', 'Titel')->findAll(), 'external_id'));
-        $this->assertSame(['Ž'], array_column($source->likeTranslation('de', 'title', '100%_!', 'after')->findAll(), 'external_id'));
+        $this->assertSame(['Ž'], array_column($source->likeTranslation('de', 'title', '100%_!', 'AFTER')->findAll(), 'external_id'));
     }
 }

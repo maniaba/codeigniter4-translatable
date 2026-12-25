@@ -7,6 +7,7 @@ namespace Maniaba\Translatable\Entities;
 use CodeIgniter\Entity\Entity;
 use CodeIgniter\I18n\Time;
 use Maniaba\Translatable\EntityReference;
+use Maniaba\Translatable\Enums\PrimaryKeyType;
 
 /**
  * @property Time|null   $created_at
@@ -28,7 +29,7 @@ final class Translation extends Entity
     /**
      * @param array<string, mixed>|null $data
      */
-    public function __construct(?array $data = null, private readonly ?string $primaryKeyType = null)
+    public function __construct(?array $data = null, private readonly ?PrimaryKeyType $primaryKeyType = null)
     {
         parent::__construct($data);
     }
@@ -38,7 +39,7 @@ final class Translation extends Entity
      */
     public function reference(): EntityReference
     {
-        $type = $this->primaryKeyType ?? (isset($this->attributes['entity_id_string']) ? 'string' : 'integer');
+        $type = $this->primaryKeyType ?? (isset($this->attributes[PrimaryKeyType::String->column()]) ? PrimaryKeyType::String : PrimaryKeyType::Integer);
 
         return new EntityReference($this->db_connection, $this->entity_type, $this->entity_id, primaryKeyType: $type);
     }

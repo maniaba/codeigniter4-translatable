@@ -7,15 +7,16 @@ namespace Maniaba\Translatable\Traits;
 use Closure;
 use CodeIgniter\Database\Query;
 use CodeIgniter\Entity\Entity;
+use Maniaba\Translatable\Enums\LikeSide;
+use Maniaba\Translatable\Enums\TranslationWriteState;
 use Maniaba\Translatable\Exceptions\InvalidTranslation;
 use Maniaba\Translatable\TranslatedModelWrite;
 
 trait UseTranslatableModelTrait
 {
-    private bool $translationWriteActive        = false;
-    private bool $translationWriteStarted       = false;
-    private int|string|null $translationWriteId = null;
-    private ?Query $queryBeforeTranslationWrite = null;
+    private TranslationWriteState $translationWriteState = TranslationWriteState::Idle;
+    private int|string|null $translationWriteId          = null;
+    private ?Query $queryBeforeTranslationWrite          = null;
 
     protected function initialize(): void
     {
@@ -76,7 +77,7 @@ trait UseTranslatableModelTrait
         return $this;
     }
 
-    public function likeTranslation(string $locale, string $field, string $match, string $side = 'both'): static
+    public function likeTranslation(string $locale, string $field, string $match, LikeSide|string $side = LikeSide::Both): static
     {
         $this->where(service('translatable')->translationExists($this, $locale, $field, $match, $side));
 
@@ -95,12 +96,12 @@ trait UseTranslatableModelTrait
         ) {
             throw InvalidTranslation::because('modelWriteCallbacks');
         }
-        if ($this->translationWriteActive) {
+        if ($this->translationWriteState !== TranslationWriteState::Idle) {
             throw InvalidTranslation::because('nestedModelWrite');
         }
         $this->assertPlainTranslationBuilder();
 
-        $this->translationWriteActive = true;
+        $this->translationWriteState = TranslationWriteState::Pending;
 
         try {
             return service('translatable')->writeModel($this, $translations, function () use ($write): array {
@@ -109,8 +110,7 @@ trait UseTranslatableModelTrait
                 return [$result, $this->translationWriteId];
             });
         } finally {
-            $this->translationWriteActive      = false;
-            $this->translationWriteStarted     = false;
+            $this->translationWriteState       = TranslationWriteState::Idle;
             $this->translationWriteId          = null;
             $this->queryBeforeTranslationWrite = null;
         }
@@ -123,7 +123,7 @@ trait UseTranslatableModelTrait
      */
     protected function beginTranslatedInsert(array $event): array
     {
-        if ($this->translationWriteActive) {
+        if ($this->translationWriteState !== TranslationWriteState::Idle) {
             $this->markTranslationWriteStarted();
         }
 
@@ -137,7 +137,7 @@ trait UseTranslatableModelTrait
      */
     protected function beginTranslatedUpdate(array $event): array
     {
-        if (! $this->translationWriteActive) {
+        if ($this->translationWriteState === TranslationWriteState::Idle) {
             return $event;
         }
 
@@ -163,7 +163,7 @@ trait UseTranslatableModelTrait
      */
     protected function captureTranslationWriteId(array $event): array
     {
-        if ($this->translationWriteActive && $this->translationWriteStarted && $event['result'] === true
+        if ($this->translationWriteState === TranslationWriteState::Started && $event['result'] === true
             && $this->db->getLastQuery() !== $this->queryBeforeTranslationWrite
         ) {
             $id = is_array($event['id']) ? $event['id'][0] : $event['id'];
@@ -177,13 +177,13 @@ trait UseTranslatableModelTrait
 
     private function markTranslationWriteStarted(): void
     {
-        if ($this->translationWriteStarted) {
+        if ($this->translationWriteState === TranslationWriteState::Started) {
             throw InvalidTranslation::because('nestedModelWrite');
         }
 
         $this->assertPlainTranslationBuilder();
         $this->queryBeforeTranslationWrite = $this->db->getLastQuery();
-        $this->translationWriteStarted     = true;
+        $this->translationWriteState       = TranslationWriteState::Started;
     }
 
     private function assertPlainTranslationBuilder(): void

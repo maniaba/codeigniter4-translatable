@@ -16,6 +16,9 @@ use Maniaba\Translatable\Database\IdentifierSchema;
 use Maniaba\Translatable\Entities\Translation;
 use Maniaba\Translatable\EntityDefinition;
 use Maniaba\Translatable\EntityReference;
+use Maniaba\Translatable\Enums\FilterDriver;
+use Maniaba\Translatable\Enums\LikeSide;
+use Maniaba\Translatable\Enums\PrimaryKeyType;
 use Maniaba\Translatable\Exceptions\InvalidTranslation;
 use Maniaba\Translatable\Exceptions\StorageFailure;
 use Maniaba\Translatable\Models\TranslationModel;
@@ -26,14 +29,14 @@ final readonly class TranslationRepository implements TranslationRepositoryInter
     {
     }
 
-    public function fetchBatch(string $dbConnection, string $entityType, array $entityIds, string $locale, array $fields, string $primaryKeyType = 'integer'): array
+    public function fetchBatch(string $dbConnection, string $entityType, array $entityIds, string $locale, array $fields, PrimaryKeyType $primaryKeyType = PrimaryKeyType::Integer): array
     {
         if ($entityIds === [] || $fields === []) {
             return [];
         }
 
-        $idColumn = EntityReference::idColumn($primaryKeyType);
-        if ($primaryKeyType === 'integer') {
+        $idColumn = $primaryKeyType->column();
+        if ($primaryKeyType === PrimaryKeyType::Integer) {
             $driver    = $this->model->db->getPlatform();
             $entityIds = array_map(static fn (string $id): RawSql => EntityReference::integerForQuery($id, $driver), $entityIds);
         }
@@ -88,7 +91,7 @@ final readonly class TranslationRepository implements TranslationRepositoryInter
         $db        = $this->model->db;
         $owner     = $db->transDepth === 0;
         $reference = $translations[0]->reference();
-        $idColumn  = EntityReference::idColumn($reference->primaryKeyType);
+        $idColumn  = $reference->primaryKeyType->column();
         $identity  = [$idColumn => $reference->idForQuery($db->getPlatform())] + ['entity_id' => null, 'entity_id_string' => null];
         $now       = Time::now('UTC')->format('Y-m-d H:i:s.u');
         $rows      = [];
@@ -184,7 +187,7 @@ final readonly class TranslationRepository implements TranslationRepositoryInter
      *
      * @param BaseConnection<mixed, mixed> $db
      */
-    public function matchingTranslation(BaseConnection $db, EntityDefinition $source, string $locale, string $field, string $value, ?string $likeSide): RawSql
+    public function matchingTranslation(BaseConnection $db, EntityDefinition $source, string $locale, string $field, string $value, ?LikeSide $likeSide): RawSql
     {
         if (! $this->usesConnection($db)) {
             throw InvalidTranslation::because('translationFilterConnection');
@@ -192,11 +195,10 @@ final readonly class TranslationRepository implements TranslationRepositoryInter
         $outerTable = $db->protectIdentifiers($source->table, true, false);
         $outerId    = $db->escapeIdentifier($outerTable) . '.' . $db->escapeIdentifier($source->primaryKey);
         $alias      = strcasecmp($outerTable, 'translation_match') === 0 ? 'translation_match_row' : 'translation_match';
-        $innerId    = $db->escapeIdentifier($alias) . '.' . $db->escapeIdentifier(EntityReference::idColumn($source->primaryKeyType));
-        $driver     = $db->getPlatform();
-        if (! in_array($driver, ['MySQLi', 'SQLite3', 'Postgre', 'SQLSRV', 'OCI8'], true)) {
-            throw InvalidTranslation::because('translationFilterDriver', [$driver]);
-        }
+        $innerId    = $db->escapeIdentifier($alias) . '.' . $db->escapeIdentifier($source->primaryKeyType->column());
+        $platform   = $db->getPlatform();
+        $driver     = FilterDriver::tryFrom($platform)
+            ?? throw InvalidTranslation::because('translationFilterDriver', [$platform]);
         $aliases = $db->aliasedTables;
 
         try {
@@ -216,11 +218,11 @@ final readonly class TranslationRepository implements TranslationRepositoryInter
                 // Builder adds the wildcards for the selected side and quotes the bind.
                 $escape   = $db->likeEscapeChar;
                 $literals = [$escape => $escape . $escape, '%' => $escape . '%', '_' => $escape . '_'];
-                if ($driver === 'SQLSRV') {
+                if ($driver === FilterDriver::SQLSRV) {
                     $literals['['] = $escape . '[';
                 }
 
-                $subquery->like('translated_value', strtr($value, $literals), $likeSide, true);
+                $subquery->like('translated_value', strtr($value, $literals), $likeSide->value, true);
             }
 
             return new RawSql('EXISTS (' . $subquery->getCompiledSelect(false) . ')');

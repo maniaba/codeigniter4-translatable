@@ -11,6 +11,7 @@ use CodeIgniter\Model;
 use Maniaba\Translatable\Config\Translatable;
 use Maniaba\Translatable\Contracts\TranslationRepositoryInterface;
 use Maniaba\Translatable\Entities\Translation;
+use Maniaba\Translatable\Enums\LikeSide;
 use Maniaba\Translatable\Enums\StalePolicy;
 use Maniaba\Translatable\Exceptions\IncompleteProjection;
 use Maniaba\Translatable\Exceptions\InvalidTranslation;
@@ -121,17 +122,15 @@ final readonly class TranslationService
     /**
      * @internal Build a predicate for the model trait using the SQL repository.
      */
-    public function translationExists(Model $model, string $locale, string $field, string $value, ?string $likeSide = null): RawSql
+    public function translationExists(Model $model, string $locale, string $field, string $value, LikeSide|string|null $likeSide = null): RawSql
     {
         $definition = $this->registry->forModel($model);
         $definition->assertField($field);
         $locale = $this->locales->target($locale);
 
-        if ($likeSide !== null) {
-            $likeSide = strtolower($likeSide);
-            if (! in_array($likeSide, ['both', 'before', 'after', 'none'], true)) {
-                throw InvalidTranslation::because('invalidLikeSide', [$likeSide]);
-            }
+        if (is_string($likeSide)) {
+            $side     = strtolower($likeSide);
+            $likeSide = LikeSide::tryFrom($side) ?? throw InvalidTranslation::because('invalidLikeSide', [$side]);
         }
 
         if (! $this->repository instanceof TranslationRepository) {

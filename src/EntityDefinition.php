@@ -9,6 +9,7 @@ use CodeIgniter\Model;
 use Config\Database;
 use Maniaba\Translatable\Attributes\Translatable as TranslationAttribute;
 use Maniaba\Translatable\Config\Translatable;
+use Maniaba\Translatable\Enums\PrimaryKeyType;
 use Maniaba\Translatable\Exceptions\InvalidDefinition;
 use Maniaba\Translatable\Exceptions\InvalidTranslation;
 use Maniaba\Translatable\Exceptions\SourceNotFound;
@@ -27,7 +28,7 @@ final readonly class EntityDefinition
     public string $key;
     public string $table;
     public string $primaryKey;
-    public string $primaryKeyType;
+    public PrimaryKeyType $primaryKeyType;
     public ?string $sourceLocale;
     public ?string $sourceLocaleField;
 
@@ -55,13 +56,9 @@ final readonly class EntityDefinition
             throw InvalidDefinition::because('ambiguousConnection', [$model::class]);
         }
 
-        $this->table      = $this->column($model->__get('table'));
-        $this->primaryKey = $this->column($model->__get('primaryKey'));
-        $type             = $attribute->primaryKeyType ?? 'integer';
-        if (! in_array($type, ['integer', 'string'], true)) {
-            throw InvalidDefinition::because('invalidDefinition', [$model::class]);
-        }
-        $this->primaryKeyType = $type;
+        $this->table          = $this->column($model->__get('table'));
+        $this->primaryKey     = $this->column($model->__get('primaryKey'));
+        $this->primaryKeyType = $attribute->primaryKeyType ?? PrimaryKeyType::Integer;
         $this->deletedField   = $model->__get('useSoftDeletes') ? $this->column($model->__get('deletedField')) : null;
         $this->key            = $attribute->key ?? $this->table;
 
@@ -112,7 +109,7 @@ final readonly class EntityDefinition
 
     public function reference(int|string $id): EntityReference
     {
-        $id = $this->primaryKeyType === 'integer' ? EntityReference::canonicalInteger($id) : (string) $id;
+        $id = $this->primaryKeyType === PrimaryKeyType::Integer ? EntityReference::canonicalInteger($id) : (string) $id;
 
         return new EntityReference($this->connection, $this->key, $id, $this->modelClass, $this->primaryKeyType);
     }

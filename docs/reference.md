@@ -9,12 +9,12 @@
 | `supportedLocales` | `[]` | Optional allowlist of target locales. |
 | `fallbackLocales` | `[]` | Ordered locale lists. Normalize and deduplicate entries, with a maximum of 16 entries per list and no cycles. |
 | `batchSize` | `500` | Maximum number of source identities per translation query. |
-| `stalePolicy` | `fallback` | Use `use_stale` to display stored translations from previous source versions. |
+| `stalePolicy` | `fallback` | Use `StalePolicy::UseStale->value` in PHP or `use_stale` in `.env` to display stored translations from previous source versions. |
 | `maxValueBytes` | `1048576` | Maximum translated UTF-8 bytes per field. |
 
 ## Trusted source identity
 
-Each eligible model declares `#[Translatable(fields: [...])]`. The stored tuple is source connection, entity key and primary key. The entity key defaults to the model's table. Choose a permanent key if the table might be renamed. `primaryKeyType` defaults to `integer`, including for application-assigned keys. Use `primaryKeyType: 'string'` for text keys. `EntityReference::entityId` and `Translation::$entity_id` expose the canonical ID as a string. A string key retains its case and leading zeros. Raw storage arrays expose the two nullable columns, `entity_id` and `entity_id_string`.
+Each eligible model declares `#[Translatable(fields: [...])]`. The stored tuple is source connection, entity key and primary key. The entity key defaults to the model's table. Choose a permanent key if the table might be renamed. `primaryKeyType` defaults to `PrimaryKeyType::Integer`, including for application-assigned keys. Use `primaryKeyType: PrimaryKeyType::String` for text keys. Import the enum from `Maniaba\Translatable\Enums`. `EntityReference::entityId` and `Translation::$entity_id` expose the canonical ID as a string. A string key retains its case and leading zeros. Raw storage arrays expose the two nullable columns, `entity_id` and `entity_id_string`.
 
 References created by `$service->reference($model, $id)` or emitted by `$entity->translationReference()` include the model class. The service opens a fresh CI4 model or calls its declared factory, then checks the source identity against the reference. For a stored tuple or job payload, choose the known model in application code and rebuild the reference using the ID. Keep the source connection and key stable across model renames.
 

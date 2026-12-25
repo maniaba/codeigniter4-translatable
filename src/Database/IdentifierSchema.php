@@ -6,7 +6,8 @@ namespace Maniaba\Translatable\Database;
 
 use CodeIgniter\Database\BaseConnection;
 use Maniaba\Translatable\EntityDefinition;
-use Maniaba\Translatable\EntityReference;
+use Maniaba\Translatable\Enums\FilterDriver;
+use Maniaba\Translatable\Enums\PrimaryKeyType;
 use Maniaba\Translatable\Exceptions\InvalidDefinition;
 use Maniaba\Translatable\Exceptions\InvalidTranslation;
 
@@ -15,27 +16,31 @@ use Maniaba\Translatable\Exceptions\InvalidTranslation;
  */
 final readonly class IdentifierSchema
 {
+    private FilterDriver $driver;
+
     /**
      * @param BaseConnection<mixed, mixed> $db
      */
     public function __construct(private BaseConnection $db)
     {
+        $platform     = $db->getPlatform();
+        $this->driver = FilterDriver::tryFrom($platform)
+            ?? throw InvalidTranslation::because('translationFilterDriver', [$platform]);
     }
 
     public function check(EntityDefinition $source, string $storage): void
     {
-        $driver    = $this->db->getPlatform();
-        $idColumn  = EntityReference::idColumn($source->primaryKeyType);
+        $idColumn  = $source->primaryKeyType->column();
         $sourceId  = $this->column($source->table, $source->primaryKey);
         $storedId  = $this->column($storage, $idColumn);
-        $otherName = $idColumn === 'entity_id' ? 'entity_id_string' : 'entity_id';
+        $otherName = ($source->primaryKeyType === PrimaryKeyType::Integer ? PrimaryKeyType::String : PrimaryKeyType::Integer)->column();
         $otherId   = $this->column($storage, $otherName);
 
         if ($storedId['nullable'] !== 'YES' || $otherId['nullable'] !== 'YES') {
-            throw InvalidDefinition::because('idSchemaColumn', [$storage, $idColumn . ' / ' . $otherName, $driver, 'nullable ID columns', 'a required ID column']);
+            throw InvalidDefinition::because('idSchemaColumn', [$storage, $idColumn . ' / ' . $otherName, $this->driver->value, 'nullable ID columns', 'a required ID column']);
         }
 
-        if ($source->primaryKeyType === 'integer') {
+        if ($source->primaryKeyType === PrimaryKeyType::Integer) {
             $this->checkInteger($source, $storage, $sourceId, $storedId);
         } else {
             $this->checkString($source, $storage, $sourceId, $storedId);
@@ -59,20 +64,19 @@ final readonly class IdentifierSchema
      */
     private function checkInteger(EntityDefinition $source, string $storage, array $sourceId, array $storedId): void
     {
-        [$sourcePattern, $storageType] = match ($this->db->getPlatform()) {
-            'MySQLi'  => ['\A(?:tinyint|smallint|mediumint|int|bigint)(?:\(\d+\))?(?: unsigned)?\z', 'decimal(20,0)'],
-            'SQLite3' => ['\Ainteger\z', 'integer'],
-            'Postgre' => ['\A(?:smallint|integer|bigint)\z', 'bigint'],
-            'SQLSRV'  => ['\A(?:tinyint|smallint|int|bigint)\z', 'bigint'],
-            'OCI8'    => ['\Anumber\((?:[1-9]|1[0-9]|20),0\)\z', 'number(20,0)'],
-            default   => throw InvalidTranslation::because('translationFilterDriver', [$this->db->getPlatform()]),
+        [$sourcePattern, $storageType] = match ($this->driver) {
+            FilterDriver::MySQLi  => ['\A(?:tinyint|smallint|mediumint|int|bigint)(?:\(\d+\))?(?: unsigned)?\z', 'decimal(20,0)'],
+            FilterDriver::SQLite3 => ['\Ainteger\z', 'integer'],
+            FilterDriver::Postgre => ['\A(?:smallint|integer|bigint)\z', 'bigint'],
+            FilterDriver::SQLSRV  => ['\A(?:tinyint|smallint|int|bigint)\z', 'bigint'],
+            FilterDriver::OCI8    => ['\Anumber\((?:[1-9]|1[0-9]|20),0\)\z', 'number(20,0)'],
         };
 
         if (preg_match('/' . $sourcePattern . '/', $sourceId['type']) !== 1) {
             $this->incompatible($source->table, $source->primaryKey, 'an integer primary key', $sourceId);
         }
         if ($storedId['type'] !== $storageType) {
-            $this->incompatible($storage, 'entity_id', $storageType, $storedId);
+            $this->incompatible($storage, PrimaryKeyType::Integer->column(), $storageType, $storedId);
         }
     }
 
@@ -82,24 +86,22 @@ final readonly class IdentifierSchema
      */
     private function checkString(EntityDefinition $source, string $storage, array $sourceId, array $storedId): void
     {
-        $driver             = $this->db->getPlatform();
-        [$type, $collation] = match ($driver) {
-            'MySQLi'  => ['varchar', 'utf8mb4_0900_bin'],
-            'SQLite3' => ['text', 'binary'],
-            'Postgre' => ['text|character varying', 'c'],
-            'SQLSRV'  => ['nvarchar', 'latin1_general_100_bin2'],
-            'OCI8'    => ['varchar2', 'binary'],
-            default   => throw InvalidTranslation::because('translationFilterDriver', [$driver]),
+        [$type, $collation] = match ($this->driver) {
+            FilterDriver::MySQLi  => ['varchar', 'utf8mb4_0900_bin'],
+            FilterDriver::SQLite3 => ['text', 'binary'],
+            FilterDriver::Postgre => ['text|character varying', 'c'],
+            FilterDriver::SQLSRV  => ['nvarchar', 'latin1_general_100_bin2'],
+            FilterDriver::OCI8    => ['varchar2', 'binary'],
         };
         $expected = str_replace('|', ' or ', $type) . ' / ' . $collation;
 
-        foreach ([[$source->table, $source->primaryKey, $sourceId], [$storage, 'entity_id_string', $storedId]] as [$table, $name, $column]) {
+        foreach ([[$source->table, $source->primaryKey, $sourceId], [$storage, PrimaryKeyType::String->column(), $storedId]] as [$table, $name, $column]) {
             if (! in_array($column['type'], explode('|', $type), true) || $column['collation'] !== $collation) {
                 $this->incompatible($table, $name, $expected, $column);
             }
         }
 
-        if ($driver === 'SQLSRV') {
+        if ($this->driver === FilterDriver::SQLSRV) {
             // SQL Server pads strings in comparisons even under a BIN2 collation.
             $this->checkSqlServerPadding($source->table, $source->primaryKey);
         }
@@ -111,7 +113,7 @@ final readonly class IdentifierSchema
     private function incompatible(string $table, string $name, string $expected, array $column): never
     {
         throw InvalidDefinition::because('idSchemaColumn', [
-            $table, $name, $this->db->getPlatform(), $expected, trim($column['type'] . ' ' . $column['collation']),
+            $table, $name, $this->driver->value, $expected, trim($column['type'] . ' ' . $column['collation']),
         ]);
     }
 
@@ -121,46 +123,45 @@ final readonly class IdentifierSchema
     private function column(string $table, string $name): array
     {
         $physical = $this->db->prefixTable($table);
-        $driver   = $this->db->getPlatform();
+        $driver   = $this->driver;
         $sql      = match ($driver) {
-            'MySQLi' => 'SELECT column_type AS id_type, collation_name AS id_collation, is_nullable AS id_nullable
+            FilterDriver::MySQLi => 'SELECT column_type AS id_type, collation_name AS id_collation, is_nullable AS id_nullable
                 FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = ? AND column_name = ?',
-            'SQLite3' => "SELECT pragma_table_info.type AS id_type, sqlite_master.sql AS definition, CASE WHEN \"notnull\" = 0 THEN 'YES' ELSE 'NO' END AS id_nullable
+            FilterDriver::SQLite3 => "SELECT pragma_table_info.type AS id_type, sqlite_master.sql AS definition, CASE WHEN \"notnull\" = 0 THEN 'YES' ELSE 'NO' END AS id_nullable
                 FROM pragma_table_info(?) CROSS JOIN sqlite_master WHERE sqlite_master.name = ? AND pragma_table_info.name = ?",
-            'Postgre' => "SELECT t.typname AS id_type, CASE WHEN a.attcollation = 'pg_catalog.\"C\"'::regcollation THEN 'C' END AS id_collation,
+            FilterDriver::Postgre => "SELECT t.typname AS id_type, CASE WHEN a.attcollation = 'pg_catalog.\"C\"'::regcollation THEN 'C' END AS id_collation,
                 CASE WHEN a.attnotnull THEN 'NO' ELSE 'YES' END AS id_nullable
                 FROM pg_attribute a JOIN pg_type t ON t.oid = a.atttypid
                 WHERE a.attrelid = to_regclass(quote_ident(?)) AND a.attname = ? AND NOT a.attisdropped",
-            'SQLSRV' => "SELECT TYPE_NAME(c.system_type_id) AS id_type, c.collation_name AS id_collation,
+            FilterDriver::SQLSRV => "SELECT TYPE_NAME(c.system_type_id) AS id_type, c.collation_name AS id_collation,
                 CASE WHEN c.is_nullable = 1 THEN 'YES' ELSE 'NO' END AS id_nullable
                 FROM sys.columns c WHERE c.object_id = OBJECT_ID(?, 'U') AND c.name = ?",
-            'OCI8' => "SELECT CASE WHEN data_type = 'NUMBER' THEN data_type || '(' || data_precision || ',' || data_scale || ')'
+            FilterDriver::OCI8 => "SELECT CASE WHEN data_type = 'NUMBER' THEN data_type || '(' || data_precision || ',' || data_scale || ')'
                 ELSE data_type END AS id_type, collation AS id_collation, CASE WHEN nullable = 'Y' THEN 'YES' ELSE 'NO' END AS id_nullable
                 FROM all_tab_columns WHERE owner = SYS_CONTEXT('USERENV', 'CURRENT_SCHEMA') AND table_name = ? AND column_name = ?",
-            default => throw InvalidTranslation::because('translationFilterDriver', [$driver]),
         };
-        $binds = $driver === 'SQLite3' ? [$physical, $physical, $name] : [$physical, $name];
+        $binds = $driver === FilterDriver::SQLite3 ? [$physical, $physical, $name] : [$physical, $name];
         $query = $this->db->query($sql, $binds);
         $row   = $query !== false ? $query->getRowArray() : null;
         if ($row === null) {
-            throw InvalidDefinition::because('idSchemaColumn', [$table, $name, $driver, 'an existing ID column', 'no column']);
+            throw InvalidDefinition::because('idSchemaColumn', [$table, $name, $driver->value, 'an existing ID column', 'no column']);
         }
 
         $row       = array_change_key_case($row, CASE_LOWER);
         $type      = strtolower((string) $row['id_type']);
         $collation = strtolower((string) ($row['id_collation'] ?? ''));
-        if ($driver === 'SQLite3') {
+        if ($driver === FilterDriver::SQLite3) {
             $namePattern = preg_quote($name, '/');
             preg_match('/(?:\(|,)\s*["`\[]?' . $namePattern . '["`\]]?\s+([^,)]*)/i', (string) $row['definition'], $definition);
             $collation = preg_match('/\bCOLLATE\s+["`\[]?(\w+)/i', $definition[1] ?? '', $match) === 1 ? strtolower($match[1]) : 'binary';
         }
-        if ($driver === 'Postgre') {
+        if ($driver === FilterDriver::Postgre) {
             $type = strtr($type, ['int2' => 'smallint', 'int4' => 'integer', 'int8' => 'bigint', 'varchar' => 'character varying']);
         }
-        if ($driver === 'MySQLi' && str_starts_with($type, 'varchar(')) {
+        if ($driver === FilterDriver::MySQLi && str_starts_with($type, 'varchar(')) {
             $type = 'varchar';
         }
-        if ($driver === 'OCI8' && $collation === 'using_nls_comp') {
+        if ($driver === FilterDriver::OCI8 && $collation === 'using_nls_comp') {
             $settings = $this->db->query("SELECT parameter FROM nls_session_parameters
                 WHERE parameter IN ('NLS_COMP', 'NLS_SORT') AND value = 'BINARY'");
             $collation = $settings !== false && count($settings->getResultArray()) === 2 ? 'binary' : $collation;

@@ -6,6 +6,7 @@ namespace Maniaba\Translatable\Attributes;
 
 use Attribute;
 use CodeIgniter\Model;
+use Maniaba\Translatable\Enums\PrimaryKeyType;
 
 #[Attribute(Attribute::TARGET_CLASS)]
 final readonly class Translatable
@@ -21,7 +22,7 @@ final readonly class Translatable
         public array $fields = [],
         public ?string $sourceLocale = null,
         public ?string $sourceLocaleField = null,
-        public ?string $primaryKeyType = null,
+        public ?PrimaryKeyType $primaryKeyType = null,
         public ?string $sourceConnection = null,
         public array|string|null $sourceFactory = null,
         public array|string|null $sourceScope = null,
