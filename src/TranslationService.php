@@ -13,6 +13,7 @@ use Maniaba\Translatable\Contracts\ConnectionAwareTranslationRepositoryInterface
 use Maniaba\Translatable\Contracts\GuardedTranslationRepositoryInterface;
 use Maniaba\Translatable\Contracts\TranslationFilterRepositoryInterface;
 use Maniaba\Translatable\Contracts\TranslationRepositoryInterface;
+use Maniaba\Translatable\Database\TranslationTransaction;
 use Maniaba\Translatable\Entities\Translation;
 use Maniaba\Translatable\Enums\StalePolicyEnum;
 use Maniaba\Translatable\Exceptions\IncompleteProjection;
@@ -361,16 +362,12 @@ final readonly class TranslationService
         }
 
         $db            = $model->db;
-        $owner         = $db->transDepth === 0;
         $sharedStorage = $this->repository instanceof ConnectionAwareTranslationRepositoryInterface && $this->repository->usesConnection($db);
-        if (! $owner && ! $sharedStorage) {
+        if ($db->transDepth > 0 && ! $sharedStorage) {
             throw InvalidTranslation::because('separateSourceTransaction');
         }
-        if (! $db->transStatus() || ($owner && ! $db->transBegin())) {
-            throw StorageFailure::because('storageFailure');
-        }
 
-        try {
+        $outcome = TranslationTransaction::run($db, function () use ($write, $definition, $model, $submissions, $db, $sharedStorage): array|false {
             [$result, $id] = $write();
             if ($result === false) {
                 return false;
@@ -386,26 +383,23 @@ final readonly class TranslationService
             $reference = $definition->reference($id);
             $prepared  = $this->prepareTranslations($definition, $reference, $submissions);
 
-            // With separate connections, only publish translations for a committed source.
-            if (! $sharedStorage && ! $db->transCommit()) {
-                throw StorageFailure::because('storageFailure');
+            if ($sharedStorage) {
+                $this->repository->upsertMany($prepared);
             }
 
-            $this->repository->upsertMany($prepared);
-
-            if ($sharedStorage && (! $db->transStatus() || ($owner && ! $db->transCommit()))) {
-                throw StorageFailure::because('storageFailure');
-            }
-
-            return $result;
-        } finally {
-            if ($owner && $db->transDepth > 0) {
-                $db->transRollback();
-            }
-            if ($owner && ! $db->transStatus()) {
-                $db->resetTransStatus();
-            }
+            return [$result, $prepared];
+        });
+        if ($outcome === false) {
+            return false;
         }
+
+        [$result, $prepared] = $outcome;
+        // A separate storage connection can publish only after the source commits.
+        if (! $sharedStorage) {
+            $this->repository->upsertMany($prepared);
+        }
+
+        return $result;
     }
 
     /**
