@@ -15,6 +15,7 @@ use Maniaba\Translatable\Contracts\ConnectionAwareTranslationRepositoryInterface
 use Maniaba\Translatable\Contracts\GuardedTranslationRepositoryInterface;
 use Maniaba\Translatable\Contracts\TranslationFilterRepositoryInterface;
 use Maniaba\Translatable\Database\IdentifierSchema;
+use Maniaba\Translatable\Database\TranslationTransaction;
 use Maniaba\Translatable\Entities\Translation;
 use Maniaba\Translatable\EntityReference;
 use Maniaba\Translatable\Enums\FilterDriverEnum;
@@ -93,7 +94,6 @@ final readonly class TranslationRepository implements ConnectionAwareTranslation
         }
 
         $db        = $this->model->db;
-        $owner     = $db->transDepth === 0;
         $reference = $translations[0]->reference();
         $idColumn  = $reference->primaryKeyType->column();
         $identity  = [$idColumn => $reference->idForQuery($db->getPlatform())] + ['entity_id' => null, 'entity_id_string' => null];
@@ -116,51 +116,41 @@ final readonly class TranslationRepository implements ConnectionAwareTranslation
         $previousQuery = $db->getLastQuery();
 
         try {
-            if (! $db->transStatus() || ($owner && ! $db->transBegin())) {
-                throw StorageFailure::because('storageFailure');
-            }
+            return TranslationTransaction::run($db, function () use ($db, $idColumn, $sorted, $rows, $reference, &$previousQuery): array {
+                $builder  = $this->model->builder();
+                $affected = $builder->onConstraint(['db_connection', 'entity_type', $idColumn, 'locale', 'field_name'])
+                    ->updateFields(self::UPDATED_FIELDS)
+                    ->upsertBatch(array_values($sorted));
+                if ($affected === false || ! $db->transStatus()) {
+                    $builder->resetQuery();
 
-            $builder  = $this->model->builder();
-            $affected = $builder->onConstraint(['db_connection', 'entity_type', $idColumn, 'locale', 'field_name'])
-                ->updateFields(self::UPDATED_FIELDS)
-                ->upsertBatch(array_values($sorted));
-            if ($affected === false || ! $db->transStatus()) {
-                $builder->resetQuery();
-
-                throw StorageFailure::because('storageFailure');
-            }
-
-            $previousQuery = $db->getLastQuery();
-
-            /** @var list<Translation> $saved */
-            $saved = $this->model->whereEntityReference($reference)
-                ->whereIn('locale', array_unique(array_column($rows, 'locale')))
-                ->whereIn('field_name', array_unique(array_column($rows, 'field_name')))
-                ->findAll();
-            $byKey = [];
-
-            foreach ($saved as $translation) {
-                $key = $translation->locale . ':' . $translation->field_name;
-                if (isset($rows[$key])) {
-                    $byKey[$key] = $translation;
+                    throw StorageFailure::because('storageFailure');
                 }
-            }
 
-            if (count($byKey) !== count($rows) || ($owner && ! $db->transCommit())) {
-                throw StorageFailure::because('storageFailure');
-            }
+                $previousQuery = $db->getLastQuery();
 
-            return array_values(array_replace($rows, $byKey));
+                /** @var list<Translation> $saved */
+                $saved = $this->model->whereEntityReference($reference)
+                    ->whereIn('locale', array_unique(array_column($rows, 'locale')))
+                    ->whereIn('field_name', array_unique(array_column($rows, 'field_name')))
+                    ->findAll();
+                $byKey = [];
+
+                foreach ($saved as $translation) {
+                    $key = $translation->locale . ':' . $translation->field_name;
+                    if (isset($rows[$key])) {
+                        $byKey[$key] = $translation;
+                    }
+                }
+
+                if (count($byKey) !== count($rows)) {
+                    throw StorageFailure::because('storageFailure');
+                }
+
+                return array_values(array_replace($rows, $byKey));
+            });
         } catch (DatabaseException|Error $e) {
             throw $this->storageFailure($e, $previousQuery);
-        } finally {
-            if ($owner && $db->transDepth > 0) {
-                $db->transRollback();
-            }
-
-            if ($owner && ! $db->transStatus()) {
-                $db->resetTransStatus();
-            }
         }
     }
 
@@ -182,51 +172,44 @@ final readonly class TranslationRepository implements ConnectionAwareTranslation
     private function writeGuarded(Translation $translation, ?string $expectedVersion): ?Translation
     {
         $db        = $this->model->db;
-        $owner     = $db->transDepth === 0;
         $reference = $translation->reference();
         $idColumn  = $reference->primaryKeyType->column();
         $row       = [$idColumn => $reference->idForQuery($db->getPlatform())] + $this->storageRow($translation, Time::now()->format('Y-m-d H:i:s.u'));
         $builder   = $this->model->builder();
 
         try {
-            if (! $db->transStatus() || ($owner && ! $db->transBegin())) {
-                throw StorageFailure::because('storageFailure');
-            }
+            $saved = TranslationTransaction::run($db, function () use ($db, $builder, $reference, $translation, $expectedVersion, $row): false|Translation {
+                if ($expectedVersion === null) {
+                    $success = $builder->ignore(true)->insert($row);
+                } else {
+                    $this->model->whereEntityReference($reference)->where([
+                        'locale'     => $translation->locale,
+                        'field_name' => $translation->field_name,
+                        'version'    => $expectedVersion,
+                    ]);
+                    $success = $builder->update(array_intersect_key($row, array_fill_keys(self::UPDATED_FIELDS, true)));
+                }
+                if ($success !== true || ! $db->transStatus()) {
+                    throw StorageFailure::because('storageFailure');
+                }
 
-            if ($expectedVersion === null) {
-                $success = $builder->ignore(true)->insert($row);
-            } else {
-                $this->model->whereEntityReference($reference)->where([
-                    'locale'     => $translation->locale,
-                    'field_name' => $translation->field_name,
-                    'version'    => $expectedVersion,
-                ]);
-                $success = $builder->update(array_intersect_key($row, array_fill_keys(self::UPDATED_FIELDS, true)));
-            }
-            if ($success !== true || ! $db->transStatus()) {
-                throw StorageFailure::because('storageFailure');
-            }
+                if ($db->affectedRows() === 0) {
+                    return false;
+                }
 
-            if ($db->affectedRows() === 0) {
-                return null;
-            }
+                $saved = $this->find($reference, $translation->locale, $translation->field_name);
+                if ($saved === null || $saved->version !== $row['version']) {
+                    throw StorageFailure::because('storageFailure');
+                }
 
-            $saved = $this->find($reference, $translation->locale, $translation->field_name);
-            if ($saved === null || $saved->version !== $row['version'] || ($owner && ! $db->transCommit())) {
-                throw StorageFailure::because('storageFailure');
-            }
+                return $saved;
+            });
 
-            return $saved;
+            return $saved === false ? null : $saved;
         } catch (DatabaseException $e) {
             throw StorageFailure::because('storageFailure', previous: $e);
         } finally {
             $builder->resetQuery();
-            if ($owner && $db->transDepth > 0) {
-                $db->transRollback();
-            }
-            if ($owner && ! $db->transStatus()) {
-                $db->resetTransStatus();
-            }
         }
     }
 

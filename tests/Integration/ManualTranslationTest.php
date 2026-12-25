@@ -982,8 +982,13 @@ final class ManualTranslationTest extends CIUnitTestCase
         }
     }
 
-    public function testSeparateStorageRollsBackAllLocalesIfTheWriteCannotFinish(): void
+    #[DataProvider('provideTranslationWriteFailureRollsBackOwnedTransactions')]
+    public function testTranslationWriteFailureRollsBackOwnedTransactions(bool $shared, string $expectedTitle): void
     {
+        if ($shared) {
+            $this->useSharedStorage();
+        }
+
         $id        = $this->sourceRecords();
         $model     = new ArticleModel();
         $reference = $this->service->reference($model, $id);
@@ -1002,11 +1007,23 @@ final class ManualTranslationTest extends CIUnitTestCase
                 ->update($id, ['title' => 'Novi izvor']);
             $this->fail('The storage failure was hidden.');
         } catch (StorageFailure) {
+            $this->assertSame(0, $model->db->transDepth);
+            $this->assertSame(0, Database::connect($this->translations->DBGroup)->transDepth);
             $this->assertSame([], $this->service->listTranslations($reference));
-            $this->assertSame('NOVI IZVOR', $model->find($id)->title);
+            $this->assertSame($expectedTitle, $model->find($id)->title);
         } finally {
             Events::removeListener('DBQuery', $listener);
         }
+    }
+
+    /**
+     * @return iterable<string, array{bool, string}>
+     */
+    public static function provideTranslationWriteFailureRollsBackOwnedTransactions(): iterable
+    {
+        yield 'separate source already committed' => [false, 'NOVI IZVOR'];
+
+        yield 'shared source rolled back with translations' => [true, 'PORTAL'];
     }
 
     #[DataProvider('provideModelWritesJoinAnExistingTransactionOnSharedStorage')]
