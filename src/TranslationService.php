@@ -355,7 +355,9 @@ final readonly class TranslationService
             $hashes[$field] = self::sourceHash($sourceLocale, $original);
         }
 
-        $prepared = [];
+        $idColumns                                       = ['entity_id' => null, 'entity_id_string' => null];
+        $idColumns[$reference->primaryKeyType->column()] = $reference->entityId;
+        $prepared                                        = [];
 
         foreach ($submissions as $target => $submission) {
             foreach ($submission['values'] as $field => $value) {
@@ -365,15 +367,15 @@ final readonly class TranslationService
                 }
 
                 $prepared[] = new Translation([
-                    'db_connection'    => $reference->dbConnection,
-                    'entity_type'      => $reference->entityType,
-                    'entity_id'        => $reference->entityId,
+                    'db_connection' => $reference->dbConnection,
+                    'entity_type'   => $reference->entityType,
+                    ...$idColumns,
                     'locale'           => $target,
                     'field_name'       => $field,
                     'translated_value' => $value,
                     'source_locale'    => $sourceLocale,
                     'source_hash'      => $hash,
-                ], $reference->primaryKeyType);
+                ]);
             }
         }
 

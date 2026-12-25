@@ -37,6 +37,8 @@ The package joins an existing storage transaction on the same CI4 connection. It
 
 On a persisted `Translation` entity, `created_at` and `updated_at` are CI4 `Time` values in UTC, with microsecond precision. An upsert preserves `created_at` and refreshes `updated_at`. Use `toRawArray()` for the original database timestamp strings.
 
+Custom repositories receive prepared `Translation` entities populated with the same ID columns as persisted entities. Use `$translation->entity_id` for the canonical ID or `toRawArray()` for the separate numeric and string storage columns.
+
 ## Exceptions
 
 `InvalidDefinition` and `InvalidTranslation` cover configuration, references, fields, locales and values. `SourceNotFound` signals a missing or out-of-scope original. `SourceRevisionConflict` signals an expected hash mismatch. `StorageFailure` reports a translation database error. `IncompleteProjection` signals missing source columns and `UnboundEntity` signals missing process-local binding. Exceptions share the `TranslationException` base.

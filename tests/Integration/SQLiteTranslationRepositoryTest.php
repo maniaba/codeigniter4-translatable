@@ -10,6 +10,7 @@ use Config\App;
 use Config\Database;
 use Config\Services;
 use Maniaba\Translatable\Config\Translatable;
+use Maniaba\Translatable\Contracts\TranslationRepositoryInterface;
 use Maniaba\Translatable\Entities\Translation;
 use Maniaba\Translatable\EntityReference;
 use Maniaba\Translatable\Exceptions\StorageFailure;
@@ -103,6 +104,14 @@ final class SQLiteTranslationRepositoryTest extends CIUnitTestCase
         $service->put($service->reference($source, 'Ž'), 'de', 'title', '100%_! Titel');
         $service->put($service->reference($source, '00042'), 'fr', 'title', 'Titel');
         $service->put($service->reference($source, 'ž'), 'fr', 'title', '100%_! Titel');
+
+        $customRepository = $this->createMock(TranslationRepositoryInterface::class);
+        $customRepository->expects($this->once())->method('upsertMany')->willReturnCallback(static fn (array $rows): array => $rows);
+        $customService = new TranslationService($customRepository, $config);
+        $prepared      = $customService->put($customService->reference($source, '00042'), 'fr', 'title', 'Titel');
+        $this->assertSame('00042', $prepared->entity_id);
+        $this->assertNull($prepared->toRawArray()['entity_id']);
+        $this->assertSame('00042', $prepared->toRawArray()['entity_id_string']);
 
         $this->assertSame(['42'], array_column($source->whereTranslation('title', 'Titel')->findAll(), 'external_id'));
         $this->assertSame(['Ž'], array_column($source->likeTranslation('title', '100%_!', 'AFTER')->findAll(), 'external_id'));

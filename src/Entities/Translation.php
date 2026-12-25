@@ -27,21 +27,13 @@ final class Translation extends Entity
     protected $dates = ['created_at', 'updated_at'];
 
     /**
-     * @param array<string, mixed>|null $data
-     */
-    public function __construct(?array $data = null, private readonly ?PrimaryKeyTypeEnum $primaryKeyType = null)
-    {
-        parent::__construct($data);
-    }
-
-    /**
      * @internal
      */
     public function reference(): EntityReference
     {
-        $type = $this->primaryKeyType ?? (isset($this->attributes[PrimaryKeyTypeEnum::String->column()]) ? PrimaryKeyTypeEnum::String : PrimaryKeyTypeEnum::Integer);
+        $type = isset($this->attributes['entity_id_string']) ? PrimaryKeyTypeEnum::String : PrimaryKeyTypeEnum::Integer;
 
-        return new EntityReference($this->db_connection, $this->entity_type, $this->entity_id, primaryKeyType: $type);
+        return new EntityReference($this->db_connection, $this->entity_type, $this->getEntityId(), primaryKeyType: $type);
     }
 
     protected function getEntityId(): string
