@@ -2,14 +2,50 @@
 
 ## 1.0.0
 
-First stable release of CodeIgniter 4 Translatable.
+The first stable release of CodeIgniter 4 Translatable stores application-supplied translations for many models in one shared table. Original content stays in the source records.
 
-- Register translatable fields on CI4 models and keep translations from multiple source databases in one shared storage table.
-- Read localized entities and arrays with deferred batching, explicit fallback chains and detection of translations whose original text has changed.
-- Save translations with the public service, with single-record model writes through `withTranslations()`, or with `saveLocalized()` on an edited entity.
-- Validate translated fields with CI4 rules and optional per-locale overrides. Use source fingerprints, create-only writes and version checks to protect edits.
-- Filter SQL queries by translated text or by the presence of stored translations on a shared connection. Inspect exact-locale coverage and the locale used for display.
-- Support integer and string primary keys with separate storage indexes and a development command that checks schema compatibility. Check registered model definitions for identity conflicts through Spark.
-- Subscribe to typed CI4 save and delete events after storage commits. Custom repositories can provide the optional filter, transaction, guarded write and commit capabilities.
+### Models and source identity
 
-Requires PHP 8.3 or later and CodeIgniter 4.7.7 or later in the 4.x series. The bundled migration targets MySQL with InnoDB. See the [installation guide](docs/installation.md) and the [verified database layouts](docs/verification.md).
+- **Opt-in model declarations** use `#[Translatable]` to choose fields, an optional stable entity key, and a fixed or per-record source language. Applications can also configure a default source language.
+- **Model and entity traits** bind ordinary finds and paginated results automatically through CI4 callbacks. Original attribute access, casts and dirty tracking retain their native behavior.
+- **Stable source references** combine the logical connection, entity key and primary key. Models in different databases can use the same table name and record ID. The model attribute supports aliases, custom connection factories and explicit verification scopes such as tenant predicates.
+
+### Localized reads and coverage
+
+- **Exact and fallback reads** use `getTranslation()`, `translated()` and `toLocalizedArray()`. Localized reads try the requested locale, the configured fallbacks and then the original. An intentionally empty stored value stops fallback.
+- **Locale selection** accepts an explicit locale, a package default or CI4's request locale, with the application default used in CLI. Locale tags are normalized and can be restricted to an application allowlist.
+- **Deferred batch loading** groups translations by the selected records and the locales actually needed. Original-only reads issue zero translation queries. Subsequent reads of the same dataset reuse translated values and cached misses.
+- **Explicit datasets** localize arrays, Builder results and selections from multiple models with `dataset()` or `datasetFrom()`. Use `attach()` for explicit entity binding and `preload()`, `invalidate()` or `refresh()` to control dataset reads.
+- **Freshness and coverage** track source changes per field. Older translations remain available for inspection and can be skipped or shown by policy. `translationCoverage()` reports `current`, `stale`, `missing` or `source` for the exact locale and identifies the language used for display.
+
+### Editing, validation and cleanup
+
+- **Service writes and exports** use `put()` or atomic `putMany()` for manual edits and imports. `find()` and `listTranslations()` expose stored values and metadata, including stale rows.
+- **Entity editing** uses `saveLocalized()` to save changed translatable fields to the selected locale. `withTranslations()` submits fields for multiple locales alongside one native source `insert()`, `update()` or `save()`.
+- **Validation** checks declared fields, allowed locales, UTF-8 and the configured value size. Reuse CI4 model rules or supply translation-specific rules and per-locale overrides. Partial submissions validate the fields supplied.
+- **Guarded writes** use source fingerprints to detect edits to the original, `putIfMissing()` to preserve an existing translation and version-checked `put()` to detect concurrent edits to the translation itself.
+- **Transaction support** keeps multi-field updates atomic. Source and translation writes can commit together or join an application-owned transaction on a shared connection. With separate connections, a model write commits the source before the translation batch.
+- **Targeted cleanup** deletes a field, a locale or all translations for one source record. Soft deletes retain translations for restoration. After permanently deleting a source, applications can explicitly purge its translations with `deleteAll()`.
+
+### Storage and query filters
+
+- **Configurable storage** uses the app's default database group or a dedicated connection, with a configurable table name and CI4 prefix support. Separate indexed columns support integer and text primary keys, including UUIDs and text IDs with leading zeros.
+- **Exact and LIKE filters** use `whereTranslation()` and `likeTranslation()`. Use `whereHasTranslation()` and `whereMissingTranslation()` to filter by the presence of a stored field in an exact locale. Existing query conditions, sorting and pagination still apply to the selected originals.
+- **Indexed comparisons** match source IDs directly against the corresponding translation column on a shared CI4 connection. Presence and text filters cover stored rows, including stale rows. Localized reads apply the display policy separately.
+- **Spark diagnostics** use `translatable:check-definitions` to catch conflicting source identities and `translatable:check-ids` in development to verify compatible column types, collations and lookup indexes.
+
+### CI4 integration and extension
+
+- **Configuration and discovery** use CI4 services, application config overrides, Registrars and the native config cache. Package errors use CI4 language files and typed exceptions.
+- **Post-commit notifications** expose the typed `translation.saved` and `translation.deleted` events to CI4 listeners. A multi-field or multi-locale save sends one event after commit when the package manages the transaction.
+- **Replaceable repositories** provide one storage contract with optional capabilities for SQL filters, shared transactions, guarded writes and commit notifications.
+
+### Installation and compatibility
+
+```sh
+composer require maniaba/codeigniter4-translatable
+```
+
+Requires PHP 8.3+ and CodeIgniter 4.7.7+ within the 4.x series. CI covers PHP 8.3 through 8.5. The bundled migration targets MySQL 8.0.17+ with InnoDB and `utf8mb4`. The indexed filter suite also covers application-managed schemas on SQLite, PostgreSQL, SQL Server and Oracle. The Oracle fixture requires nonempty translations.
+
+[Installation and migration](docs/installation.md) · [Quick start](docs/quick-start.md) · [API reference](docs/reference.md) · [Verification](docs/verification.md) · [Upgrading from development builds](docs/upgrading.md)
