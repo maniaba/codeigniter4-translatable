@@ -524,6 +524,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../events/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Events
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../database-layouts/" class="md-nav__link">
         
   
@@ -1120,12 +1148,24 @@
 <td><code>aliasOf</code></td>
 <td>Canonical model class for a second model of the same source. Use as the sole argument on the alias.</td>
 </tr>
+<tr>
+<td><code>useModelValidationRules</code></td>
+<td>Reuse the canonical model's CI4 rules and messages for submitted translation fields. Defaults to <code>false</code>.</td>
+</tr>
+<tr>
+<td><code>validationRules</code></td>
+<td>CI4 rules keyed by translatable field. Overrides reused model rules.</td>
+</tr>
+<tr>
+<td><code>localeValidationRules</code></td>
+<td>CI4 rules keyed by canonicalizable target locale and field. Overrides general rules for that locale.</td>
+</tr>
 </tbody>
 </table>
 <h2 id="trusted-source-identity">Trusted source identity</h2>
 <p>Each eligible model declares <code>#[Translatable(fields: [...])]</code>. The stored tuple is source connection, entity key and primary key. The entity key defaults to the model's table. Choose a permanent key if the table might be renamed. <code>primaryKeyType</code> defaults to <code>PrimaryKeyTypeEnum::Integer</code>, including for application-assigned keys. Use <code>primaryKeyType: PrimaryKeyTypeEnum::String</code> for text keys. Import the enum from <code>Maniaba\Translatable\Enums</code>. <code>EntityReference::entityId</code> and <code>Translation::$entity_id</code> expose the canonical ID as a string. A string key retains its case and leading zeros. Raw storage arrays expose the two nullable columns, <code>entity_id</code> and <code>entity_id_string</code>.</p>
 <p>References created by <code>$service-&gt;reference($model, $id)</code> or emitted by <code>$entity-&gt;translationReference()</code> include the model class. The service opens a fresh CI4 model or calls its declared factory, then checks the source identity against the reference. For a stored tuple or job payload, choose the known model in application code and rebuild the reference using the ID. Keep the source connection and key stable across model renames.</p>
-<p>Use <code>#[Translatable(aliasOf: ArticleModel::class)]</code> for a second model addressing the same table, connection, primary key and soft-delete metadata. Each other source must have a distinct connection and key pair. Conflicts between attributed models are detected when both are used by the same service instance.</p>
+<p>Use <code>#[Translatable(aliasOf: ArticleModel::class)]</code> for a second model addressing the same table, connection, primary key and soft-delete metadata. Each other source must have a distinct connection and key pair. Run <a href="../database-layouts/#check-registered-definitions"><code>translatable:check-definitions</code></a> with all your model classes to catch conflicts across request paths.</p>
 <p>A source model normally uses its declared CI4 database group, or the group CI4 actually selected by default. For a custom connection, set the model attribute's <code>sourceFactory</code> to a trusted static callable returning the source model with the same connection as the caller. Pair it with an explicit <code>sourceConnection</code> identifier. A switched shared connection cannot be detected from object identity alone. Source and translation storage groups may refer to different databases.</p>
 <p>The service verifies persisted source text through a fresh native Builder with the model's table and CI4 soft-delete column. Set <code>sourceScope</code> in the attribute to a trusted static callable to add application predicates such as tenant scope. Apply source authorization in the host application, including for administrative reads and cleanup.</p>
 <h2 id="translation-service">Translation service</h2>
@@ -1159,8 +1199,12 @@
 <td>List of rows for one locale or all locales. Includes stale rows.</td>
 </tr>
 <tr>
-<td><code>put($reference, $locale, $field, $value, $expectedSourceHash = null)</code></td>
-<td>Saved <code>Translation</code>. Optional hash guards the write against a changed original.</td>
+<td><code>put($reference, $locale, $field, $value, $expectedSourceHash = null, $expectedVersion = null)</code></td>
+<td>Saved <code>Translation</code>. The optional source hash and translation version guard their respective revisions.</td>
+</tr>
+<tr>
+<td><code>putIfMissing($reference, $locale, $field, $value, $expectedSourceHash = null)</code></td>
+<td>Inserted translation or <code>null</code> if that exact row already exists.</td>
 </tr>
 <tr>
 <td><code>putMany($reference, $locale, $values, $expectedSourceHashes = [])</code></td>
@@ -1225,6 +1269,14 @@
 <td><code>likeTranslation($field, $match, $side = 'both', $locale = null)</code></td>
 <td>Current model with a stored-text LIKE filter.</td>
 </tr>
+<tr>
+<td><code>whereHasTranslation($field, $locale = null)</code></td>
+<td>Current model with a filter for the presence of an exact stored row.</td>
+</tr>
+<tr>
+<td><code>whereMissingTranslation($field, $locale = null)</code></td>
+<td>Current model with a filter for the absence of an exact stored row.</td>
+</tr>
 </tbody>
 </table>
 <h2 id="entities-and-datasets">Entities and datasets</h2>
@@ -1240,6 +1292,10 @@
 <tr>
 <td><code>getTranslation($reference, $field, $locale = null)</code></td>
 <td>Exact usable translation or <code>null</code> for a member of the dataset.</td>
+</tr>
+<tr>
+<td><code>coverage($reference, $field, $locale = null)</code></td>
+<td>Exact translation status and display locale. Available on trait entities as <code>translationCoverage($field, $locale = null)</code>.</td>
 </tr>
 <tr>
 <td><code>localized($locale = null)</code></td>
@@ -1266,8 +1322,35 @@
 <p>The package joins an existing storage transaction on the same CI4 connection. Its owner commits or rolls back. A package-owned transaction covers the entire <code>putMany()</code> operation. Source updates across different connections have their own transaction boundary.</p>
 <p>On a persisted <code>Translation</code> entity, <code>created_at</code> and <code>updated_at</code> use CI4's standard <code>$dates</code> handling. The repository writes timestamps in the application's timezone with microsecond precision. An upsert preserves <code>created_at</code> and refreshes <code>updated_at</code>. Use <code>toRawArray()</code> for the original database timestamp strings.</p>
 <h2 id="storage-extension">Storage extension</h2>
-<p>Implement <code>Maniaba\Translatable\Contracts\TranslationRepositoryInterface</code> to change persistence or inject a test repository. The service performs locale, identity, field and source validation. The repository implements <code>fetchBatch()</code>, <code>find()</code>, <code>listTranslations()</code>, <code>upsertMany()</code> and <code>delete()</code>. A batch fetch uses one source connection, entity key and locale for the supplied IDs and fields. <code>upsertMany()</code> must persist the prepared batch atomically, including batches with multiple locales. A field-specific delete must also specify the locale.</p>
-<p>Custom repositories receive prepared <code>Translation</code> entities populated with the same ID columns as persisted entities. Use <code>$translation-&gt;entity_id</code> for the canonical ID or <code>toRawArray()</code> for the separate numeric and string storage columns. The model trait's SQL filters and schema check use the default SQL repository.</p>
+<p>Implement <code>Maniaba\Translatable\Contracts\TranslationRepositoryInterface</code> to change persistence or inject a test repository. The service performs locale, identity, field and source validation. The repository implements <code>fetchBatch()</code>, <code>find()</code>, <code>listTranslations()</code>, <code>upsertMany()</code> and <code>delete()</code>. A batch fetch receives one source connection, entity key and locale, the IDs and fields, and the required <code>PrimaryKeyTypeEnum</code>. IDs arrive as canonical strings for both types. For example, a string ID of <code>'00042'</code> retains its leading zeros. <code>upsertMany()</code> must persist the prepared batch atomically, including batches with multiple locales. A field-specific delete must also specify the locale.</p>
+<p>Custom repositories receive prepared <code>Translation</code> entities populated with the same ID columns as persisted entities. Use <code>$translation-&gt;entity_id</code> for the canonical ID or <code>toRawArray()</code> for the separate numeric and string storage columns.</p>
+<p>The built-in repository implements these optional capabilities. Custom implementations can choose which to provide.</p>
+<table>
+<thead>
+<tr>
+<th>Interface</th>
+<th>Capability</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>TranslationFilterRepositoryInterface</code></td>
+<td>Model SQL filters and <code>translatable:check-ids</code>. The service supplies validated <code>TranslationFilterSource</code> metadata with the native connection, logical identity, source table and key type.</td>
+</tr>
+<tr>
+<td><code>ConnectionAwareTranslationRepositoryInterface</code></td>
+<td>Join the source transaction in <code>withTranslations()</code>. Report a shared connection only when translation writes participate in transactions on the exact supplied CI4 instance.</td>
+</tr>
+<tr>
+<td><code>GuardedTranslationRepositoryInterface</code></td>
+<td><code>putIfMissing()</code> and version-checked <code>put()</code>. Persist a fresh opaque <code>version</code> on every successful write so older edits can detect changes.</td>
+</tr>
+<tr>
+<td><code>CommitAwareTranslationRepositoryInterface</code></td>
+<td>Dispatch <a href="../events/">translation events</a> once the store confirms its write committed.</td>
+</tr>
+</tbody>
+</table>
 <h2 id="exceptions">Exceptions</h2>
 <p>Package exceptions extend <code>TranslationException</code> and use CI4 language files for their message text. Handle exceptions by type so the behavior remains the same in different application languages.</p>
 <table>
@@ -1287,12 +1370,20 @@
 <td>Invalid configuration, reference, locale, field or value, or an unsupported filter connection.</td>
 </tr>
 <tr>
+<td><code>TranslationValidationFailed</code></td>
+<td>A configured CI4 rule rejected submitted translation values. Includes the target locale and field errors.</td>
+</tr>
+<tr>
 <td><code>SourceNotFound</code></td>
 <td>Source verification found no eligible original.</td>
 </tr>
 <tr>
 <td><code>SourceRevisionConflict</code></td>
 <td>A supplied source fingerprint differs from the current original.</td>
+</tr>
+<tr>
+<td><code>TranslationVersionConflict</code></td>
+<td>The version supplied on a guarded edit differs from the saved version, or the translation was removed.</td>
 </tr>
 <tr>
 <td><code>StorageFailure</code></td>

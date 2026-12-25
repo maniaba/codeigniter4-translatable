@@ -13,7 +13,7 @@
         <link rel="canonical" href="https://maniaba.github.io/codeigniter4-translatable/dev/database-layouts/">
       
       
-        <link rel="prev" href="../writing/">
+        <link rel="prev" href="../events/">
       
       
         <link rel="next" href="../troubleshooting/">
@@ -523,6 +523,34 @@
                 
   
   
+  
+  
+    <li class="md-nav__item">
+      <a href="../events/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Events
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
     
   
   
@@ -601,6 +629,17 @@
     <span class="md-ellipsis">
       
         Use dedicated translation storage
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#check-registered-definitions" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Check registered definitions
       
     </span>
   </a>
@@ -887,6 +926,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#check-registered-definitions" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Check registered definitions
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#bind-a-custom-source" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -994,6 +1044,11 @@
 </table>
 <p>Set <code>protected $DBGroup = 'portal';</code> on the first model, <code>protected $DBGroup = 'erp';</code> on the second and <code>public ?string $DBGroup = 'localization';</code> in the package config override. Migrate the translation table via <code>php spark migrate -g localization -n 'Maniaba\Translatable'</code>. Each model still owns its original data. The service reads, writes and localizes results from either source. SQL translation filters require the same shared CI4 connection for the original and storage, even when the groups are on the same server.</p>
 <p>The default entity key is the model's table name. Choose an explicit key when a table might be renamed. Keep the source identity stable across PHP class renames. If a logical source is moved or renamed, plan a data migration for its stored identity before deploying the changed declaration.</p>
+<h2 id="check-registered-definitions">Check registered definitions</h2>
+<p>Run the Spark command with every translatable model used by the application to check them together before deployment.</p>
+<div class="highlight"><pre><span></span><code>php<span class="w"> </span>spark<span class="w"> </span>translatable:check-definitions<span class="w"> </span><span class="s1">'App\Models\ArticleModel'</span><span class="w"> </span><span class="s1">'App\Models\ProductModel'</span>
+</code></pre></div>
+<p>The command validates the supplied declarations and exits with an error when two canonical models claim the same source connection and entity key. An explicit alias of the same model is valid. Include all of your translatable model classes in the invocation to catch conflicts between models used by different requests. The command can run before migrating translation storage. Use <code>translatable:check-ids</code> separately to diagnose SQL filter compatibility after creating the tables.</p>
 <h2 id="bind-a-custom-source">Bind a custom source</h2>
 <p>For an injected or dynamically selected connection, declare a stable <code>sourceConnection</code> and a trusted <code>sourceFactory</code> on the model. The factory must return the model with the same source connection instance used by the caller. Give different logical databases distinct source identifiers whenever their entity keys and IDs can overlap. If the application switches the target of a shared connection at runtime, declare the intended logical source explicitly.</p>
 <p>Here is a binding for a model that uses a non-shared connection. All callers obtain the model from the same factory so that it can reuse the resolved connection. Replace <code>portal</code> with the source group defined in your app.</p>
@@ -1076,12 +1131,17 @@
 <td>Original language and fingerprint used for freshness checks.</td>
 </tr>
 <tr>
+<td><code>version</code></td>
+<td>Opaque 32-character token that changes on each write. Used for conditional edits.</td>
+</tr>
+<tr>
 <td><code>created_at</code>, <code>updated_at</code></td>
 <td>Storage timestamps available through normal CI4 entity date handling.</td>
 </tr>
 </tbody>
 </table>
 <p>Exactly one ID column is populated per row. Each type has its own indexed translation key and dataset lookup key in MySQL. Use the model's actual key type and matching storage definitions when creating the table on a different driver. The <a href="../usage/#identifier-schema">driver-specific requirements</a> cover column types, collations and uniqueness constraints. The <a href="../verification/">verification page</a> describes the SQLite, PostgreSQL, SQL Server and Oracle fixture coverage.</p>
+<p>Oracle treats an empty string literal as SQL NULL. Supply a nonempty translation when using the Oracle fixture layout.</p>
 <p>Before enabling SQL filters, run <code>translatable:check-ids</code> in a development app against every model that uses them. It checks the declared key type against the source and storage schema and verifies suitable indexes on the shared connection. Regular application queries use the model's declaration and direct key comparison.</p>
 
 
@@ -1118,7 +1178,7 @@
       <nav class="md-footer__inner md-grid" aria-label="Footer" >
         
           
-          <a href="../writing/" class="md-footer__link md-footer__link--prev" aria-label="Previous: Editing and importing">
+          <a href="../events/" class="md-footer__link md-footer__link--prev" aria-label="Previous: Events">
             <div class="md-footer__button md-icon">
               
               <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
@@ -1128,7 +1188,7 @@
                 Previous
               </span>
               <div class="md-ellipsis">
-                Editing and importing
+                Events
               </div>
             </div>
           </a>

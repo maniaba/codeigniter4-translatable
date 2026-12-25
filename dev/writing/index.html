@@ -16,7 +16,7 @@
         <link rel="prev" href="../reading/">
       
       
-        <link rel="next" href="../database-layouts/">
+        <link rel="next" href="../events/">
       
       
         
@@ -569,6 +569,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#validate-translated-fields" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Validate translated fields
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#save-an-edited-entity-in-the-current-locale" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -584,6 +595,17 @@
     <span class="md-ellipsis">
       
         Guard a write with the captured source revision
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#protect-an-existing-translation" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Protect an existing translation
       
     </span>
   </a>
@@ -627,6 +649,34 @@
   
 </nav>
       
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../events/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Events
+  
+
+    
+  </span>
+  
+  
+
+      </a>
     </li>
   
 
@@ -870,6 +920,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#validate-translated-fields" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Validate translated fields
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#save-an-edited-entity-in-the-current-locale" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -885,6 +946,17 @@
     <span class="md-ellipsis">
       
         Guard a write with the captured source revision
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#protect-an-existing-translation" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Protect an existing translation
       
     </span>
   </a>
@@ -965,6 +1037,22 @@
 </code></pre></div>
 <p>Each field must be declared on the model and backed by a persisted, non-null text value. The locale must be accepted by the package and differ from the source locale. The translated value must be UTF-8 and fit within <code>maxValueBytes</code>. Use an empty string when a translation should intentionally display as blank. To make the field fall back, delete its stored translation.</p>
 <p>Submitting the same identity, locale and field updates the existing row. Unmentioned fields and locales keep their values. The returned <code>Translation</code> or list of translations includes the source language and fingerprint recorded for each submitted field.</p>
+<h2 id="validate-translated-fields">Validate translated fields</h2>
+<p>Configure translation rules on the source model's attribute. You can reuse its CI4 model rules, supply general rules for translated fields and override individual fields per target locale.</p>
+<div class="highlight"><pre><span></span><code><span class="x">#[Translatable(</span>
+<span class="x">    fields: ['title', 'body'],</span>
+<span class="x">    sourceLocale: 'bs',</span>
+<span class="x">    useModelValidationRules: true,</span>
+<span class="x">    validationRules: ['title' =&gt; 'required|max_length[120]'],</span>
+<span class="x">    localeValidationRules: ['de-CH' =&gt; ['title' =&gt; 'required|max_length[100]']],</span>
+<span class="x">)]</span>
+<span class="x">class ArticleModel extends \CodeIgniter\Model</span>
+<span class="x">{</span>
+<span class="x">    // Existing model configuration and rules.</span>
+<span class="x">}</span>
+</code></pre></div>
+<p>The locale rule replaces the general rule for that field, and a general rule replaces the reused model rule. Reusing model rules is opt-in. CI4 validates only submitted fields against the values submitted for their locale. For example, an update to <code>body</code> can omit a required <code>title</code>. Rules comparing multiple values see that locale's submitted values. A uniqueness rule for an original-table column still queries its declared table.</p>
+<p><code>put()</code>, <code>putMany()</code>, <code>withTranslations()</code> and <code>saveLocalized()</code> apply these rules to translation writes. If a submission fails, catch <code>TranslationValidationFailed</code> and read its <code>locale</code> and field-keyed <code>errors</code>. A chained original write starts after all submitted translations pass validation. A save in the source locale still uses the source model's native validation.</p>
 <h2 id="save-an-edited-entity-in-the-current-locale">Save an edited entity in the current locale</h2>
 <p>Use <code>saveLocalized()</code> on a model with <code>UseTranslatableModelTrait</code> when an editor assigns text directly to an entity that uses <code>UseTranslatableTrait</code>.</p>
 <div class="highlight"><pre><span></span><code><span class="x">$model = model(ArticleModel::class);</span>
@@ -973,7 +1061,7 @@
 
 <span class="x">$model-&gt;saveLocalized($article);</span>
 </code></pre></div>
-<p>If the source is Bosnian and CI4 resolved the web request to English, the new body is saved as the <code>en</code> translation. To choose German explicitly, use <code>$model-&gt;saveLocalized($article, 'de')</code>. In CLI, omitting the locale uses the package default when configured or the app's default locale.</p>
+<p>If the source is Bosnian and CI4 resolved the web request to English, the new body is saved as the <code>en</code> translation when <code>defaultLocale</code> is unset. With <code>defaultLocale = 'de'</code>, the same save writes German and an implicit read returns German. Pass a locale as the second argument to override both defaults. See <a href="../configuration/#choose-requested-and-source-locales">locale resolution</a> for CLI behavior.</p>
 <p>Use a persisted entity loaded with its primary key, the fields being edited and its source language column if one is declared. Supply the changes through the entity and use the model's default Query Builder. On a translation edit, keep changes to other persistable source fields in a separate write. The method uses the original field values from the loaded dataset to guard the translation. If the source changes before saving, the service throws <code>SourceRevisionConflict</code>. After success, the entity's original values are restored and its dataset rereads that translation on the next lookup. A failed translation write leaves the draft in the entity.</p>
 <p>When the requested locale matches the original language, <code>saveLocalized()</code> runs the model's native save with its ordinary validation and callbacks. Call <code>save()</code> directly to edit the original regardless of the request locale. Assignments that equal the loaded original do not count as modified fields. To store that exact text as a translation, use <code>put()</code>.</p>
 <h2 id="guard-a-write-with-the-captured-source-revision">Guard a write with the captured source revision</h2>
@@ -1006,7 +1094,23 @@
 <span class="x">}</span>
 </code></pre></div>
 <p>For <code>putMany()</code>, pass <code>expectedSourceHashes: ['title' =&gt; $titleHash, 'body' =&gt; $bodyHash]</code> to guard multiple fields. If any supplied hash mismatches, the whole submission is rejected. A field without an expected hash is written against the source found at submission. <code>sourceHashes($reference, ['title', 'body'])</code> reads the current stored originals. Use it when capturing the current revision, or use <code>sourceHash()</code> on the exact raw text already captured. Computing a fresh hash for an earlier snapshot loses the stale-write check.</p>
-<p>The fingerprint identifies the source text and language. Two translators can still submit against the same source revision. The last successful write wins. When the source changes after the service verifies it, the recorded fingerprint makes the translation stale for readers of the newer source.</p>
+<p>The fingerprint identifies the source text and language. Two translators can still submit against the same source revision. Without a translation version check, the last successful write wins. When the source changes after the service verifies it, the recorded fingerprint makes the translation stale for readers of the newer source.</p>
+<h2 id="protect-an-existing-translation">Protect an existing translation</h2>
+<p>For an import that should fill gaps, call <code>putIfMissing()</code>. It returns the newly saved row or <code>null</code> if the exact field and locale are already stored. Retrying the import preserves the existing value, including intentionally empty translations.</p>
+<div class="highlight"><pre><span></span><code><span class="x">$translations-&gt;putIfMissing($reference, 'de', 'title', $importedTitle);</span>
+</code></pre></div>
+<p>For an editor, capture the row's <code>version</code> when loading the form, then send it back on submission. Include the captured source hash when the edit also depends on a particular revision of the original.</p>
+<div class="highlight"><pre><span></span><code><span class="x">$updated = $translations-&gt;put(</span>
+<span class="x">    $reference,</span>
+<span class="x">    'de',</span>
+<span class="x">    'title',</span>
+<span class="x">    $translatedTitle,</span>
+<span class="x">    expectedSourceHash: $capturedSourceHash,</span>
+<span class="x">    expectedVersion: $capturedVersion,</span>
+<span class="x">);</span>
+</code></pre></div>
+<p>A mismatched or removed translation raises <code>TranslationVersionConflict</code>. Reload the stored row and keep the editor's draft available for review. Every successful write replaces the version token, including unguarded writes and writes through the model. Source fingerprint conflicts still raise <code>SourceRevisionConflict</code>.</p>
+<p>Both guards run in the storage statement for one translation and join an existing transaction on the storage connection. The default repository supports create-only writes on MySQLi, SQLite3 and Postgre. With a custom repository, implement <code>GuardedTranslationRepositoryInterface</code> to expose these write paths.</p>
 <h2 id="choose-a-write-path">Choose a write path</h2>
 <table>
 <thead>
@@ -1105,13 +1209,13 @@
         
         
           
-          <a href="../database-layouts/" class="md-footer__link md-footer__link--next" aria-label="Next: Database layouts">
+          <a href="../events/" class="md-footer__link md-footer__link--next" aria-label="Next: Events">
             <div class="md-footer__title">
               <span class="md-footer__direction">
                 Next
               </span>
               <div class="md-ellipsis">
-                Database layouts
+                Events
               </div>
             </div>
             <div class="md-footer__button md-icon">

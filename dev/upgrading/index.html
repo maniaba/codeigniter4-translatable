@@ -522,6 +522,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../events/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Events
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../database-layouts/" class="md-nav__link">
         
   
@@ -799,6 +827,28 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#add-translation-versions-to-an-existing-development-table" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Add translation versions to an existing development table
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#update-a-custom-translation-repository" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Update a custom translation repository
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#convert-timestamps-from-earlier-development-builds" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -888,6 +938,28 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#add-translation-versions-to-an-existing-development-table" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Add translation versions to an existing development table
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#update-a-custom-translation-repository" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Update a custom translation repository
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#convert-timestamps-from-earlier-development-builds" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -936,6 +1008,10 @@
 <h2 id="update-translation-filter-calls">Update translation filter calls</h2>
 <p>Move the locale from the first to the last argument in positional calls to <code>whereTranslation()</code> and <code>likeTranslation()</code>. For example, use <code>whereTranslation('title', 'Anleitung', locale: 'de')</code> or <code>likeTranslation('title', 'Anleitung', 'after', locale: 'de')</code>. Omit the locale to use the locale resolved by the package.</p>
 <p>Run the development schema check after updating models that filter by translated text. The source and storage must share a CI4 connection for SQL filters. If the app uses dedicated translation storage, the service can still localize previously selected results.</p>
+<h2 id="add-translation-versions-to-an-existing-development-table">Add translation versions to an existing development table</h2>
+<p>The unreleased initial migration now adds a non-null <code>version</code> column to the translation table for guarded edits. For an existing development database, preserve your rows, add a 32-character ASCII column with exact comparison on the translation table and populate it with opaque version tokens before upgrading the application. New writes replace those tokens. Clean installations get the column from the package migration.</p>
+<h2 id="update-a-custom-translation-repository">Update a custom translation repository</h2>
+<p>Add <code>PrimaryKeyTypeEnum $primaryKeyType</code> as the required sixth parameter of your <code>fetchBatch()</code> method. Use the supplied type to interpret the IDs passed by a dataset. Implement the <a href="../reference/#storage-extension">optional repository interfaces</a> for SQL filters and schema checks, shared transactions or guarded writes as needed.</p>
 <h2 id="convert-timestamps-from-earlier-development-builds">Convert timestamps from earlier development builds</h2>
 <p>Earlier development builds wrote translation timestamps in UTC. If you keep those rows in an application that uses another timezone, convert their <code>created_at</code> and <code>updated_at</code> values to the application's timezone before mixing them with new writes.</p>
 

@@ -617,6 +617,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../events/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Events
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../database-layouts/" class="md-nav__link">
         
   
@@ -928,7 +956,7 @@
 </code></pre></div>
 <p>Keep array options such as <code>supportedLocales</code> and <code>fallbackLocales</code> in PHP. If your deployment enables CI4 configuration caching, refresh the application's config cache when deploying config or Registrar changes so web requests and Spark resolve the same settings.</p>
 <h2 id="choose-requested-and-source-locales">Choose requested and source locales</h2>
-<p>The requested locale controls which translation is selected. If a read omits its locale, the service checks <code>defaultLocale</code> first. With that setting left at <code>null</code>, web requests use CI4's current request locale and CLI commands use the app's <code>Config\App::$defaultLocale</code>. For imports or API responses in a known language, pass the locale explicitly. Set <code>defaultLocale</code> when translated content should always default to a particular language even if the request or application's UI uses another.</p>
+<p>The requested locale controls which translation is selected. Reads, model filters and <code>saveLocalized()</code> use the explicit locale first. If it is omitted, they use <code>defaultLocale</code> when configured. With that setting left at <code>null</code>, web requests use CI4's current request locale and CLI commands use the app's <code>Config\App::$defaultLocale</code>. For imports or API responses in a known language, pass the locale explicitly.</p>
 <p>The source locale describes the language already stored in the original table. Set a fixed <code>sourceLocale</code> on the model for a uniform source language, or set <code>sourceLocaleField</code> to read it from each row. If a model declares neither, the package uses <code>defaultSourceLocale</code>. The visitor's locale has no role in identifying the language of an original. See <a href="../database-layouts/#store-the-source-language-per-record">per-record source languages</a> for a declaration.</p>
 <p>Locale tags accept language, script, region and variant subtags. For example, <code>de_ch</code> becomes <code>de-CH</code> and <code>sr_latn</code> becomes <code>sr-Latn</code>. Tags are validated by syntax and limited to 64 characters. Extended language subtags, extensions and private-use tags such as <code>x-team</code> are outside the supported syntax.</p>
 <p>An empty <code>supportedLocales</code> accepts any supported tag syntax. With an allowlist, include every target locale used by your application, including targets used in fallback rules. A localized read in a record's own source locale can display the original even when that locale is outside the target allowlist.</p>
@@ -969,7 +997,7 @@
 <span class="x">    );</span>
 <span class="x">}</span>
 </code></pre></div>
-<p>A custom repository implements <a href="../reference/#storage-extension"><code>TranslationRepositoryInterface</code></a>. The model's SQL filters use the package SQL repository.</p>
+<p>A custom repository implements <a href="../reference/#storage-extension"><code>TranslationRepositoryInterface</code></a> for persistence. Implement the optional filter capability to support model SQL filters and the development schema check.</p>
 
 
 

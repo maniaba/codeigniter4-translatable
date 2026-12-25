@@ -552,6 +552,17 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#inspect-translation-coverage" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Inspect translation coverage
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -614,6 +625,34 @@
     
   
     Editing and importing
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../events/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Events
   
 
     
@@ -876,6 +915,17 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#inspect-translation-coverage" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Inspect translation coverage
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -1013,6 +1063,14 @@
 </table>
 <p>Editing an original title makes earlier translations of that title stale. Other fields keep their translations as long as their source text and source locale still match. A changed source locale affects every translated field on that record. The default <code>fallback</code> policy skips stale rows. <code>use_stale</code> makes them eligible in both exact and fallback reads. Editors can always inspect the stored rows using the service's raw reads.</p>
 <p>A localized read in the source language uses the original immediately. See <a href="../configuration/#choose-requested-and-source-locales">locale configuration</a> for implicit locale selection.</p>
+<h3 id="inspect-translation-coverage">Inspect translation coverage</h3>
+<div class="highlight"><pre><span></span><code><span class="x">$coverage = $article-&gt;translationCoverage('title', 'de-CH');</span>
+
+<span class="x">$coverage-&gt;status-&gt;value; // current, stale, missing, or source</span>
+<span class="x">$coverage-&gt;requestedLocale; // de-CH</span>
+<span class="x">$coverage-&gt;displayLocale; // e.g. de when German supplies the fallback</span>
+</code></pre></div>
+<p>The status describes the exact requested locale. With <code>use_stale</code>, a stale translation can still supply the display locale. An intentionally empty current translation counts as current. When the lookup falls back to the original, <code>displayLocale</code> is the source language. Use <code>$dataset-&gt;coverage($reference, 'title', 'de-CH')</code> for an explicit dataset. Coverage shares the same lazy batches as localized reads.</p>
 <h2 id="localize-an-entity-page">Localize an entity page</h2>
 <p>A normal CI4 find or paginated query attaches one dataset to the selected entities when the model uses the <a href="../usage/#model-and-entity-integration">model trait</a>.</p>
 <div class="highlight"><pre><span></span><code><span class="x">$articles = model(ArticleModel::class)-&gt;orderBy('id', 'DESC')-&gt;paginate(20);</span>
