@@ -95,13 +95,15 @@ final class IndexedTranslationFiltersTest extends CIUnitTestCase
             $this->assertSame([$id], array_map(strval(...), array_column($query->asArray()->findAll(), 'source_id')));
 
             $this->assertTrue($service->delete($reference, 'de', 'title'));
-            $service->put($other, 'de', 'title', '');
+            // Oracle treats an empty string literal as NULL.
+            $storedValue = $driver === 'OCI8' ? 'Stored title' : '';
+            $service->put($other, 'de', 'title', $storedValue);
             $present = $model->whereIn($idField, $sourceIds)->whereHasTranslation('title', 'de')->asArray()->findAll();
             $missing = $model->whereIn($idField, $sourceIds)->whereMissingTranslation('title', 'de')->asArray()->findAll();
             $this->assertSame([$otherId], array_map(strval(...), array_column($present, 'source_id')));
             $this->assertSame([$id], array_map(strval(...), array_column($missing, 'source_id')));
             $this->assertNull($service->find($reference, 'de', 'title'));
-            $this->assertSame('', $service->find($other, 'de', 'title')?->translated_value);
+            $this->assertSame($storedValue, $service->find($other, 'de', 'title')?->translated_value);
         }
     }
 
