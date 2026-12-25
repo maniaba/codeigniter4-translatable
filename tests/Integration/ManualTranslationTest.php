@@ -186,8 +186,10 @@ final class ManualTranslationTest extends CIUnitTestCase
             $entity = new Translation(['created_at' => $created, 'updated_at' => null]);
             $this->assertSame($created . ' UTC', $entity->created_at?->format('Y-m-d H:i:s.u T'));
             $this->assertNull($entity->updated_at);
+            $this->assertFalse(isset($entity->updated_at));
             $entity->updated_at = Time::parse('2026-12-18 11:20:32.654321', 'Europe/Sarajevo');
             $this->assertSame($updated . ' UTC', $entity->updated_at?->format('Y-m-d H:i:s.u T'));
+            $this->assertTrue(isset($entity->updated_at));
 
             Time::setTestNow($created, 'UTC');
             $this->service->put($reference, 'de', 'title', 'Titel');

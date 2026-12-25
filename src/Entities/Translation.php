@@ -6,7 +6,7 @@ namespace Maniaba\Translatable\Entities;
 
 use CodeIgniter\Entity\Entity;
 use CodeIgniter\I18n\Time;
-use Maniaba\Translatable\Entities\Cast\UtcDatetimeCast;
+use DateTimeInterface;
 use Maniaba\Translatable\EntityReference;
 use Maniaba\Translatable\Enums\PrimaryKeyTypeEnum;
 
@@ -26,13 +26,6 @@ use Maniaba\Translatable\Enums\PrimaryKeyTypeEnum;
 final class Translation extends Entity
 {
     protected $dates = [];
-    protected $casts = [
-        'created_at' => '?utc-datetime',
-        'updated_at' => '?utc-datetime',
-    ];
-    protected $castHandlers = [
-        'utc-datetime' => UtcDatetimeCast::class,
-    ];
 
     /**
      * @internal
@@ -47,5 +40,39 @@ final class Translation extends Entity
     protected function getEntityId(): string
     {
         return (string) ($this->attributes['entity_id_string'] ?? $this->attributes['entity_id'] ?? '');
+    }
+
+    protected function _getCreatedAt(): ?Time
+    {
+        return $this->utcDate($this->attributes['created_at'] ?? null);
+    }
+
+    protected function setCreatedAt(DateTimeInterface|float|int|string|null $value): void
+    {
+        $this->attributes['created_at'] = $this->utcDate($value);
+    }
+
+    protected function _getUpdatedAt(): ?Time
+    {
+        return $this->utcDate($this->attributes['updated_at'] ?? null);
+    }
+
+    protected function setUpdatedAt(DateTimeInterface|float|int|string|null $value): void
+    {
+        $this->attributes['updated_at'] = $this->utcDate($value);
+    }
+
+    private function utcDate(DateTimeInterface|float|int|string|null $value): ?Time
+    {
+        if ($value === null) {
+            return null;
+        }
+
+        // Database datetime strings already represent UTC.
+        $date = is_string($value) && ! is_numeric($value)
+            ? Time::parse($value, 'UTC')
+            : $this->mutateDate($value);
+
+        return $date->setTimezone('UTC');
     }
 }
