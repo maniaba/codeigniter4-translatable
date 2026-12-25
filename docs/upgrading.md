@@ -1,10 +1,10 @@
 # Upgrading
 
-## Storage settings and supported versions
+## Version 1.0.0
 
-The initial schema is intended for the package's first release. Choose the translation connection group, table name and prefix before running the migration. Preserve registered source connection identifiers and entity keys across application refactors. If they must change, migrate the stored identities explicitly before serving translations through the new keys.
+For a new installation, follow the [installation guide](installation.md) to configure storage and run the bundled migration.
 
-The minimum installable CI4 baseline is 4.7.7. Composer excluded the blueprint's proposed 4.6.0 baseline because of published advisories.
+If you already use a development build, review the changes below before upgrading. CI4 records applied migrations, so an application that already ran the initial translation migration needs its own migration to bring an older table up to date. Preserve registered source connection identifiers and entity keys across application refactors. If they must change, migrate the stored identities explicitly before serving translations through the new keys.
 
 ## Migrate older development declarations
 
@@ -12,7 +12,7 @@ Move source declarations from `Config\Translatable::$entities` and entity attrib
 
 ## Convert stored primary keys
 
-The unreleased initial migration now creates a numeric `entity_id` and a text `entity_id_string`. Use the current migration for a clean installation. For an existing development table, preserve the translations before changing the schema and use each source model's declared key type when transferring its rows. A text key like `00042` belongs in `entity_id_string` and retains its leading zeros. Keep the inactive column `NULL`. Review the [identifier schema](usage.md#identifier-schema) before using translation filters.
+The initial migration creates a numeric `entity_id` and a text `entity_id_string`. For an older table with a single ID column, preserve the translations before changing the schema and use each source model's declared key type when transferring its rows. A text key like `00042` belongs in `entity_id_string` and retains its leading zeros. Keep the inactive column `NULL`. Review the [identifier schema](usage.md#identifier-schema) before using translation filters.
 
 In model attributes and explicit `EntityReference` construction, replace `primaryKeyType: 'string'` with `primaryKeyType: PrimaryKeyTypeEnum::String` and `primaryKeyType: 'integer'` with `primaryKeyType: PrimaryKeyTypeEnum::Integer`. Applications reading `EntityReference::$primaryKeyType` now receive the enum and can use `->value` for its string representation.
 
@@ -26,7 +26,7 @@ Run the development schema check after updating models that filter by translated
 
 ## Add translation versions to an existing development table
 
-The unreleased initial migration now adds a non-null `version` column to the translation table for guarded edits. For an existing development database, preserve your rows, add a 32-character ASCII column with exact comparison on the translation table and populate it with opaque version tokens before upgrading the application. New writes replace those tokens. Clean installations get the column from the package migration.
+If your table predates guarded edits, add the `version` column from the initial migration. Preserve your rows, add a 32-character ASCII column with exact comparison and populate it with opaque version tokens before enforcing the non-null constraint and upgrading the application. New writes replace those tokens.
 
 ## Update a custom translation repository
 

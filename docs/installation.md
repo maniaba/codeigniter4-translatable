@@ -10,20 +10,11 @@ The source models can use other database groups. For an application-managed tran
 
 ## Install with Composer
 
-After the package is published:
+Run this command from your CodeIgniter application.
 
 ```sh
 composer require maniaba/codeigniter4-translatable
 ```
-
-For development, put a checkout next to the application and register it as a Composer path repository. Run these commands from the application directory.
-
-```sh
-composer config repositories.translatable '{"type":"path","url":"../codeigniter4-translatable","options":{"versions":{"maniaba/codeigniter4-translatable":"dev-local"}}}'
-composer require maniaba/codeigniter4-translatable:dev-local
-```
-
-Replace the directory in `url` with the checkout you want to test.
 
 ## Choose translation storage
 
@@ -47,13 +38,13 @@ CI4 discovers the package service, config, language files and migration from its
 
 ## Run the migration
 
-For the default group, run:
+Run this command for the default database group.
 
 ```sh
 php spark migrate -n 'Maniaba\Translatable'
 ```
 
-For the dedicated group configured above, run:
+Use the group name explicitly for dedicated storage.
 
 ```sh
 php spark migrate -g localization -n 'Maniaba\Translatable'
