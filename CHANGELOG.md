@@ -12,6 +12,7 @@
 - Add model methods to delete one translated field or one locale for a source record.
 - Add model equality and LIKE filters for stored translations using correlated EXISTS queries.
 - Inspect exact-locale coverage and filter records by the presence or absence of stored translations.
+- Validate translation submissions with CI4 field rules, optional model-rule reuse and locale overrides.
 - Share storage configuration through abstract model and migration classes.
 - Compare integer or text primary keys directly against the matching indexed translation column on a shared connection. Add a development Spark command to verify column and index compatibility.
 - Expand the installation, editing, localization, and database guides and add a searchable API reference.

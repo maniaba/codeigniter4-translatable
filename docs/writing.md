@@ -22,6 +22,28 @@ Each field must be declared on the model and backed by a persisted, non-null tex
 
 Submitting the same identity, locale and field updates the existing row. Unmentioned fields and locales keep their values. The returned `Translation` or list of translations includes the source language and fingerprint recorded for each submitted field.
 
+## Validate translated fields
+
+Configure translation rules on the source model's attribute. You can reuse its CI4 model rules, supply general rules for translated fields and override individual fields per target locale.
+
+```php
+#[Translatable(
+    fields: ['title', 'body'],
+    sourceLocale: 'bs',
+    useModelValidationRules: true,
+    validationRules: ['title' => 'required|max_length[120]'],
+    localeValidationRules: ['de-CH' => ['title' => 'required|max_length[100]']],
+)]
+class ArticleModel extends \CodeIgniter\Model
+{
+    // Existing model configuration and rules.
+}
+```
+
+The locale rule replaces the general rule for that field, and a general rule replaces the reused model rule. Reusing model rules is opt-in. CI4 validates only submitted fields against the values submitted for their locale. For example, an update to `body` can omit a required `title`. Rules comparing multiple values see that locale's submitted values. A uniqueness rule for an original-table column still queries its declared table.
+
+`put()`, `putMany()`, `withTranslations()` and `saveLocalized()` apply these rules to translation writes. If a submission fails, catch `TranslationValidationFailed` and read its `locale` and field-keyed `errors`. A chained original write starts after all submitted translations pass validation. A save in the source locale still uses the source model's native validation.
+
 ## Save an edited entity in the current locale
 
 Use `saveLocalized()` on a model with `UseTranslatableModelTrait` when an editor assigns text directly to an entity that uses `UseTranslatableTrait`.

@@ -31,6 +31,9 @@ Import `Maniaba\Translatable\Attributes\Translatable` on the CI4 source model an
 | `sourceFactory` | Trusted static callable that reconstructs the model on its declared source connection. Requires `sourceConnection`. |
 | `sourceScope` | Trusted static callable adding predicates to source verification queries. |
 | `aliasOf` | Canonical model class for a second model of the same source. Use as the sole argument on the alias. |
+| `useModelValidationRules` | Reuse the canonical model's CI4 rules and messages for submitted translation fields. Defaults to `false`. |
+| `validationRules` | CI4 rules keyed by translatable field. Overrides reused model rules. |
+| `localeValidationRules` | CI4 rules keyed by canonicalizable target locale and field. Overrides general rules for that locale. |
 
 ## Trusted source identity
 
@@ -117,6 +120,7 @@ Package exceptions extend `TranslationException` and use CI4 language files for 
 | --- | --- |
 | `InvalidDefinition` | Source model is unregistered, ambiguous or declared with incompatible metadata. |
 | `InvalidTranslation` | Invalid configuration, reference, locale, field or value, or an unsupported filter connection. |
+| `TranslationValidationFailed` | A configured CI4 rule rejected submitted translation values. Includes the target locale and field errors. |
 | `SourceNotFound` | Source verification found no eligible original. |
 | `SourceRevisionConflict` | A supplied source fingerprint differs from the current original. |
 | `StorageFailure` | Failure reported by translation persistence. |

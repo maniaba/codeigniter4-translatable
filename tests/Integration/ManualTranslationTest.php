@@ -24,6 +24,7 @@ use Maniaba\Translatable\Exceptions\InvalidTranslation;
 use Maniaba\Translatable\Exceptions\SourceNotFound;
 use Maniaba\Translatable\Exceptions\SourceRevisionConflict;
 use Maniaba\Translatable\Exceptions\StorageFailure;
+use Maniaba\Translatable\Exceptions\TranslationValidationFailed;
 use Maniaba\Translatable\Exceptions\UnboundEntity;
 use Maniaba\Translatable\Models\TranslationModel;
 use Maniaba\Translatable\Repositories\TranslationRepository;
@@ -36,6 +37,7 @@ use Maniaba\Translatable\Tests\Support\ScopedPortalModel;
 use Maniaba\Translatable\Tests\Support\SearchKeyModel;
 use Maniaba\Translatable\Tests\Support\StringKeyModel;
 use Maniaba\Translatable\Tests\Support\TestDatabase;
+use Maniaba\Translatable\Tests\Support\ValidatedArticleModel;
 use Maniaba\Translatable\TranslationService;
 
 /**
@@ -445,6 +447,67 @@ final class ManualTranslationTest extends CIUnitTestCase
         } catch (InvalidTranslation) {
             $this->assertSame([], $this->service->listTranslations($reference));
         }
+    }
+
+    public function testTranslationValidationUsesModelRulesAndLocaleOverridesOnSubmittedFields(): void
+    {
+        $model     = new ValidatedArticleModel();
+        $reference = $this->service->reference($model, $this->sourceRecords());
+
+        // The field override permits empty body text. Model rules for omitted title do not run.
+        $this->assertSame('', $this->service->putMany($reference, 'de', ['body' => ''])[0]->translated_value);
+
+        try {
+            $this->service->putMany($reference, 'de', ['title' => 'X', 'body' => 'Updated']);
+            $this->fail('The existing model rule was not applied to a translated title.');
+        } catch (TranslationValidationFailed $failure) {
+            $this->assertSame('de', $failure->locale);
+            $this->assertSame(['title' => 'Supply a longer title.'], $failure->errors);
+            $this->assertSame('', $this->service->find($reference, 'de', 'body')?->translated_value);
+        }
+
+        $this->assertSame('Longer than eight', $this->service->put($reference, 'de', 'body', 'Longer than eight')->translated_value);
+
+        try {
+            $this->service->put($reference, 'de-CH', 'body', 'Longer than eight');
+            $this->fail('The locale override was not applied.');
+        } catch (TranslationValidationFailed $failure) {
+            $this->assertSame('de-CH', $failure->locale);
+            $this->assertArrayHasKey('body', $failure->errors);
+            $this->assertNull($this->service->find($reference, 'de-CH', 'body'));
+        }
+    }
+
+    public function testTranslationValidationRunsBeforeTheModelWriteAndKeepsALocalizedDraft(): void
+    {
+        $model = new ValidatedArticleModel();
+        $id    = $this->sourceRecords();
+
+        try {
+            $model->withTranslations('de', ['title' => 'Guter Titel'])
+                ->withTranslations('de-CH', ['body' => 'Longer than eight'])
+                ->update($id, ['title' => 'Original edit']);
+            $this->fail('A model write ran before validating all translation locales.');
+        } catch (TranslationValidationFailed $failure) {
+            $this->assertSame('de-CH', $failure->locale);
+            $this->assertSame('PORTAL', $model->find($id)->title);
+            $this->assertSame([], $this->service->listTranslations($this->service->reference($model, $id)));
+        }
+
+        /** @var Article $article */
+        $article       = $model->find($id);
+        $article->body = 'Longer than eight';
+
+        try {
+            $model->saveLocalized($article, 'de-CH');
+            $this->fail('The localized draft skipped translation validation.');
+        } catch (TranslationValidationFailed $failure) {
+            $this->assertArrayHasKey('body', $failure->errors);
+            $this->assertSame('Longer than eight', $article->body);
+        }
+        $article->body = 'Kurz';
+        $this->assertTrue($model->saveLocalized($article, 'de-CH'));
+        $this->assertSame('Kurz', $article->translated('body', 'de-CH'));
     }
 
     public function testEntityReadsBatchLazilyAndKeepOriginalsAndCallbacks(): void
