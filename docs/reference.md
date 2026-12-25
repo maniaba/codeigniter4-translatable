@@ -58,7 +58,8 @@ Obtain `Maniaba\Translatable\TranslationService` with `service('translatable')`.
 | `sourceHash($sourceLocale, $sourceValue)` | Static method to compute the hash for a known raw source snapshot. |
 | `find($reference, $locale, $field)` | Stored `Translation` or `null`. Includes stale rows. |
 | `listTranslations($reference, $locale = null)` | List of rows for one locale or all locales. Includes stale rows. |
-| `put($reference, $locale, $field, $value, $expectedSourceHash = null)` | Saved `Translation`. Optional hash guards the write against a changed original. |
+| `put($reference, $locale, $field, $value, $expectedSourceHash = null, $expectedVersion = null)` | Saved `Translation`. The optional source hash and translation version guard their respective revisions. |
+| `putIfMissing($reference, $locale, $field, $value, $expectedSourceHash = null)` | Inserted translation or `null` if that exact row already exists. |
 | `putMany($reference, $locale, $values, $expectedSourceHashes = [])` | List of saved rows for a field map in one locale. All rows are saved atomically. |
 | `delete($reference, $locale, $field)` | Boolean indicating whether the stored field was removed. |
 | `deleteLocale($reference, $locale)` | Number of rows removed for the specified locale. |
@@ -112,6 +113,8 @@ Implement `Maniaba\Translatable\Contracts\TranslationRepositoryInterface` to cha
 
 Custom repositories receive prepared `Translation` entities populated with the same ID columns as persisted entities. Use `$translation->entity_id` for the canonical ID or `toRawArray()` for the separate numeric and string storage columns. The model trait's SQL filters and schema check use the default SQL repository.
 
+Implement `GuardedTranslationRepositoryInterface` to support `putIfMissing()` and version-checked `put()` with a custom store. Persist a fresh opaque `version` on every successful write so older edits can detect changes.
+
 ## Exceptions
 
 Package exceptions extend `TranslationException` and use CI4 language files for their message text. Handle exceptions by type so the behavior remains the same in different application languages.
@@ -123,6 +126,7 @@ Package exceptions extend `TranslationException` and use CI4 language files for 
 | `TranslationValidationFailed` | A configured CI4 rule rejected submitted translation values. Includes the target locale and field errors. |
 | `SourceNotFound` | Source verification found no eligible original. |
 | `SourceRevisionConflict` | A supplied source fingerprint differs from the current original. |
+| `TranslationVersionConflict` | The version supplied on a guarded edit differs from the saved version, or the translation was removed. |
 | `StorageFailure` | Failure reported by translation persistence. |
 | `IncompleteProjection` | A source key, field or language column needed for localization is absent. |
 | `UnboundEntity` | An entity was accessed without a bound translation dataset. |
