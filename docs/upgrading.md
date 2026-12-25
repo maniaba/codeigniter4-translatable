@@ -13,3 +13,5 @@ In model attributes and explicit `EntityReference` construction, replace `primar
 Update imports and type hints for the public enums to `PrimaryKeyTypeEnum` and `StalePolicyEnum` in `Maniaba\Translatable\Enums`.
 
 Move the locale from the first to the last argument in positional calls to `whereTranslation()` and `likeTranslation()`. For example, use `whereTranslation('title', 'Anleitung', locale: 'de')` or `likeTranslation('title', 'Anleitung', 'after', locale: 'de')`. Omit the locale to use the locale resolved by the package.
+
+Earlier development builds wrote translation timestamps in UTC. If you keep those rows in an application that uses another timezone, convert their `created_at` and `updated_at` values to the application's timezone before mixing them with new writes.

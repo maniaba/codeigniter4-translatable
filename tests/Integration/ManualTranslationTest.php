@@ -15,7 +15,6 @@ use Config\Database;
 use Config\Services as AppServices;
 use Error;
 use Maniaba\Translatable\Config\Translatable;
-use Maniaba\Translatable\Entities\Translation;
 use Maniaba\Translatable\EntityReference;
 use Maniaba\Translatable\Exceptions\IncompleteProjection;
 use Maniaba\Translatable\Exceptions\InvalidDefinition;
@@ -173,7 +172,7 @@ final class ManualTranslationTest extends CIUnitTestCase
         }
     }
 
-    public function testTranslationDatesAreReadAsUtcAndPreserveMicrosecondsOnUpsert(): void
+    public function testTranslationDatesUseTheApplicationTimezoneAndPreserveMicrosecondsOnUpsert(): void
     {
         $reference = $this->service->reference(new PortalModel(), $this->sourceRecords());
         $timezone  = date_default_timezone_get();
@@ -183,23 +182,15 @@ final class ManualTranslationTest extends CIUnitTestCase
             $created = '2026-12-18 10:20:30.123456';
             $updated = '2026-12-18 10:20:32.654321';
 
-            $entity = new Translation(['created_at' => $created, 'updated_at' => null]);
-            $this->assertSame($created . ' UTC', $entity->created_at?->format('Y-m-d H:i:s.u T'));
-            $this->assertNull($entity->updated_at);
-            $this->assertFalse(isset($entity->updated_at));
-            $entity->updated_at = Time::parse('2026-12-18 11:20:32.654321', 'Europe/Sarajevo');
-            $this->assertSame($updated . ' UTC', $entity->updated_at?->format('Y-m-d H:i:s.u T'));
-            $this->assertTrue(isset($entity->updated_at));
-
-            Time::setTestNow($created, 'UTC');
+            Time::setTestNow($created);
             $this->service->put($reference, 'de', 'title', 'Titel');
-            Time::setTestNow($updated, 'UTC');
+            Time::setTestNow($updated);
             $translation = $this->service->put($reference, 'de', 'title', 'Neuer Titel');
 
             $this->assertInstanceOf(Time::class, $translation->created_at);
             $this->assertInstanceOf(Time::class, $translation->updated_at);
-            $this->assertSame('UTC', $translation->created_at->getTimezone()->getName());
-            $this->assertSame('UTC', $translation->updated_at->getTimezone()->getName());
+            $this->assertSame('Europe/Sarajevo', $translation->created_at->getTimezone()->getName());
+            $this->assertSame('Europe/Sarajevo', $translation->updated_at->getTimezone()->getName());
             $this->assertSame($created, $translation->created_at->format('Y-m-d H:i:s.u'));
             $this->assertSame($updated, $translation->updated_at->format('Y-m-d H:i:s.u'));
             $this->assertSame($created, $translation->toRawArray()['created_at']);

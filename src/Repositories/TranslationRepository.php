@@ -92,7 +92,7 @@ final readonly class TranslationRepository implements TranslationRepositoryInter
         $reference = $translations[0]->reference();
         $idColumn  = $reference->primaryKeyType->column();
         $identity  = [$idColumn => $reference->idForQuery($db->getPlatform())] + ['entity_id' => null, 'entity_id_string' => null];
-        $now       = Time::now('UTC')->format('Y-m-d H:i:s.u');
+        $now       = Time::now()->format('Y-m-d H:i:s.u');
         $rows      = [];
 
         foreach ($translations as $translation) {

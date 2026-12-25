@@ -35,7 +35,7 @@ Locale tags support language, script, region and variant subtags. Underscores ar
 
 The package joins an existing storage transaction on the same CI4 connection. Its owner commits or rolls back. A package-owned transaction covers the entire `putMany()` operation. Source updates across different connections have their own transaction boundary.
 
-On a persisted `Translation` entity, `created_at` and `updated_at` are CI4 `Time` values in UTC, with microsecond precision. An upsert preserves `created_at` and refreshes `updated_at`. Use `toRawArray()` for the original database timestamp strings.
+On a persisted `Translation` entity, `created_at` and `updated_at` use CI4's standard `$dates` handling. The repository writes timestamps in the application's timezone with microsecond precision. An upsert preserves `created_at` and refreshes `updated_at`. Use `toRawArray()` for the original database timestamp strings.
 
 Custom repositories receive prepared `Translation` entities populated with the same ID columns as persisted entities. Use `$translation->entity_id` for the canonical ID or `toRawArray()` for the separate numeric and string storage columns.
 
