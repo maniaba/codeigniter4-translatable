@@ -17,6 +17,7 @@ final class TranslationModel extends BaseModel
         'db_connection',
         'entity_type',
         'entity_id',
+        'entity_id_string',
         'locale',
         'field_name',
         'translated_value',
@@ -27,9 +28,9 @@ final class TranslationModel extends BaseModel
     public function whereEntityReference(EntityReference $reference): static
     {
         return $this->where([
-            'db_connection' => $reference->dbConnection,
-            'entity_type'   => $reference->entityType,
-            'entity_id'     => $reference->entityId,
+            'db_connection'                      => $reference->dbConnection,
+            'entity_type'                        => $reference->entityType,
+            $reference->primaryKeyType->column() => $reference->idForQuery($this->db->getPlatform()),
         ]);
     }
 }

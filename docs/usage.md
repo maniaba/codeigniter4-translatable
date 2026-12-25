@@ -1,4 +1,4 @@
-# Working with translations
+# Models and translation filters
 
 ## Manual edits and imports
 
@@ -13,9 +13,7 @@ $service->putMany($reference, 'de', [
 ]);
 ```
 
-Call `find()` and `listTranslations()` to inspect stored rows, including stale ones. Use `delete()` to remove one field and `deleteLocale()` to remove one locale. Use `deleteAll()` for explicit cleanup after a committed source deletion. Soft-deleted source rows retain their translations for possible restoration. Authorize administrative reads, writes and cleanup in the application.
-
-For an importer or editor that has a persisted source snapshot, capture `TranslationService::sourceHash($locale, $original)` with that field. Pass the hash as `expectedSourceHash` to `put()` or as an entry of `expectedSourceHashes` to `putMany()`. The service verifies the current source and rejects a mismatch before writing. `sourceHashes()` fetches the latest original fields. An import retry uses the originally captured hashes.
+See [Editing and importing](writing.md) for guarded writes, import retries, transactions and cleanup.
 
 ## Model and entity integration
 
@@ -25,10 +23,11 @@ Declare the metadata on the model and add the entity trait to enable localized r
 use CodeIgniter\Entity\Entity;
 use CodeIgniter\Model;
 use Maniaba\Translatable\Attributes\Translatable;
+use Maniaba\Translatable\Contracts\TranslatableEntityInterface;
 use Maniaba\Translatable\Traits\UseTranslatableModelTrait;
 use Maniaba\Translatable\Traits\UseTranslatableTrait;
 
-class Article extends Entity
+class Article extends Entity implements TranslatableEntityInterface
 {
     use UseTranslatableTrait;
 }
@@ -53,41 +52,66 @@ echo $articles[0]->translated('title', 'de');
 $data = array_map(static fn ($article) => $article->toLocalizedArray('de'), $articles);
 ```
 
-Each find owns a separate snapshot. Translation queries start on the first lookup that needs them. Lookups for the same locale share results and misses across the dataset. Different locales, fallback locales, source groups and chunks can require additional queries.
-
-For array rows, raw Builder results, or finds with callbacks disabled, attach your result explicitly:
-
-```php
-$rows = $model->asArray()->findAll(100);
-$dataset = $service->dataset($model, $rows);
-$dataset->preload('de');
-$data = $dataset->localized('de');
-```
-
-Pass raw rows with the canonical primary-key column, each requested text field and any per-record language column. If your entity supplies default attributes or casts those columns during model hydration, use raw arrays for partial projections. Use `datasetFrom()` for results grouped by registered model. Localization preserves the SQL query's ordering and pagination. Escape the resulting text for its output context.
-
-A separate write leaves previously loaded datasets as snapshots. Use `invalidate()` to clear cached translations, `refresh()` to reread stored rows, or refetch the source to refresh both the originals and their fingerprints. Application batch and Builder operations use the explicit service for translation writes and cleanup.
+For array rows, raw Builder results or finds with callbacks disabled, use the [explicit result APIs](reading.md#localize-arrays-or-builder-results).
 
 ### Filter records by stored translations
 
-Use the model trait's `whereTranslation($locale, $field, $value)` for equality and `likeTranslation($locale, $field, $text, $side)` for a text match. Both add a correlated `EXISTS` condition to the native Query Builder, so other conditions, ordering, and pagination apply to the filtered originals.
+Use the model trait's `whereTranslation($field, $value, $locale = null)` for equality and `likeTranslation($field, $match, $side = 'both', $locale = null)` for a text match. Both add a correlated `EXISTS` condition to the native Query Builder, so other conditions, ordering and pagination apply to the filtered originals.
 
 ```php
 $articles = model(ArticleModel::class)
     ->where('published', 1)
-    ->whereTranslation('de', 'title', 'Anleitung')
-    ->likeTranslation('de', 'body', 'Installation')
+    ->whereTranslation('title', 'Anleitung')
+    ->likeTranslation('body', 'Installation')
     ->orderBy('id', 'DESC')
     ->paginate(20);
 ```
 
-Each filter uses the exact requested locale, a field declared on the model, and the full source identity. Matching follows the translation column's SQL collation. The default LIKE side is `both`. Use `after` for a prefix, `before` for a suffix, or `none` to search the entire value. The search text treats `%` and `_` as literal characters.
+Pass `locale: 'de'` to choose an explicit locale. When the argument is omitted or `null`, both filters use the package's configured default if set, CI4's current request locale on the web, or the application's default locale in CLI. Each filter matches only that locale, a field declared on the model, and the full source identity.
+
+Matching follows the translation column's SQL collation. The default LIKE side is `'both'`. Use `'after'` for a prefix, `'before'` for a suffix, or `'none'` to search the entire value. The search text treats `%` and `_` as literal characters.
 
 Filters include stored translations from previous source revisions. Fallback and stale display policies apply when you localize the returned records. Use the model's registered source table as the outer `FROM`.
 
-Both filters require the source model and translation storage to use the same shared `DBGroup`. A filter throws `InvalidTranslation` when the connections differ, even on the same server. The service can still store, retrieve and localize translations across independent database groups. The SQL comparison uses the driver's type conversion and exact comparison rules to preserve large integer IDs and distinguish textual IDs by case and trailing spaces.
+Both filters require the source model and translation storage to use the same shared `DBGroup`. A filter throws `InvalidTranslation` when the connections differ, even on the same server. The service can still store, retrieve and localize translations across independent database groups. The filter compares the source primary key directly with the indexed ID column selected by the model declaration.
 
-The MySQLi filters use `utf8mb4_0900_bin`, available in MySQL 8.0.17 and later.
+### Identifier schema
+
+Models use integer keys by default, including when `$useAutoIncrement` is false. Pass a PHP integer or a decimal integer string. The service canonicalizes leading zeros and accepts signed 64-bit integers. MySQLi and OCI8 storage also accept nonnegative integers through `18446744073709551615`. The source column must be able to store the ID.
+
+```php
+use Maniaba\Translatable\Enums\PrimaryKeyTypeEnum;
+
+#[Translatable(fields: ['title'], sourceLocale: 'bs', primaryKeyType: PrimaryKeyTypeEnum::String)]
+class ArticleModel extends Model
+{
+    use UseTranslatableModelTrait;
+}
+```
+
+Use the string declaration for UUIDs, ULIDs and any IDs whose case or leading zeros are significant. Pass valid UTF-8 text of up to 128 characters, without control characters or surrounding whitespace. Use the same key type on the canonical model and its table. Alias models inherit the declaration.
+
+For direct comparisons, configure source and storage as follows. Text types in each row use the listed collation on both columns.
+
+| CI4 driver | Source integer primary key | Storage `entity_id` | Source text primary key and `entity_id_string` |
+| --- | --- | --- | --- |
+| MySQLi | Integer types through `BIGINT`, signed or unsigned | `DECIMAL(20,0)` | `VARCHAR` with `utf8mb4_0900_bin` |
+| SQLite3 | `INTEGER` | `INTEGER` | `TEXT COLLATE BINARY` |
+| Postgre | `SMALLINT`, `INTEGER` or `BIGINT` | `BIGINT` | `TEXT` or `VARCHAR` with `COLLATE "C"` in the `public` schema |
+| SQLSRV | Integer types through `BIGINT` | `BIGINT` | `NVARCHAR` with `Latin1_General_100_BIN2` and the source check below |
+| OCI8 | `NUMBER(p,0)` with precision from 1 to 20 | `NUMBER(20,0)` | `VARCHAR2` with `BINARY`, or inherited collation with `NLS_COMP` and `NLS_SORT` both set to `BINARY` |
+
+SQL Server pads text during equality comparisons, including with a binary collation. On each text source key, add an enabled, trusted `CHECK (DATALENGTH(source_id) = DATALENGTH(RTRIM(source_id)))`, substituting your primary-key column for `source_id`. Use `NVARCHAR(256)` for the storage column if keys may contain 128 supplementary Unicode characters.
+
+Both storage ID columns are nullable, with a check that exactly one is populated. Index `(db_connection, entity_type, entity_id, locale, field_name)` and the corresponding tuple with `entity_id_string`. On MySQL and SQLite these can be ordinary unique indexes. On PostgreSQL use ordinary unique indexes with the default null-distinct behavior. On SQL Server use a unique filtered index for each tuple with its ID column `IS NOT NULL`. On Oracle use both lookup indexes and one unique constraint over `(db_connection, entity_type, entity_id, entity_id_string, locale, field_name)`. Keep dataset indexes on `(db_connection, entity_type, locale, entity_id)` and its text counterpart where needed.
+
+From a development app, run the schema check for the models that use translation filters.
+
+```sh
+CI_ENVIRONMENT=development php spark translatable:check-ids 'App\Models\ArticleModel' 'App\Models\ProductModel'
+```
+
+The command checks column metadata and lookup indexes on the shared connection. It returns a nonzero exit status for an incompatible schema or an environment other than development. Regular filter queries use the declared type without running schema checks.
 
 ### Models with a custom initialize
 

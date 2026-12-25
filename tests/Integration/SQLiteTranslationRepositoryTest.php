@@ -6,11 +6,14 @@ namespace Maniaba\Translatable\Tests\Integration;
 
 use CodeIgniter\Config\Factories;
 use CodeIgniter\Test\CIUnitTestCase;
+use Config\App;
 use Config\Database;
 use Config\Services;
 use Maniaba\Translatable\Config\Translatable;
+use Maniaba\Translatable\Contracts\TranslationRepositoryInterface;
 use Maniaba\Translatable\Entities\Translation;
 use Maniaba\Translatable\EntityReference;
+use Maniaba\Translatable\Exceptions\InvalidTranslation;
 use Maniaba\Translatable\Exceptions\StorageFailure;
 use Maniaba\Translatable\Models\TranslationModel;
 use Maniaba\Translatable\Repositories\TranslationRepository;
@@ -38,11 +41,12 @@ final class SQLiteTranslationRepositoryTest extends CIUnitTestCase
         };
         Factories::injectMock('config', Database::class, $database);
 
-        $config          = new Translatable();
-        $config->DBGroup = 'translationSqlite';
-        $model           = new TranslationModel($config);
-        $repository      = new TranslationRepository($model);
-        $reference       = new EntityReference('source', 'articles', '42');
+        $config                = new Translatable();
+        $config->DBGroup       = 'translationSqlite';
+        $config->defaultLocale = 'DE';
+        $model                 = new TranslationModel($config);
+        $repository            = new TranslationRepository($model);
+        $reference             = new EntityReference('source', 'articles', '42');
 
         try {
             $repository->find($reference, 'ar', 'title');
@@ -52,11 +56,17 @@ final class SQLiteTranslationRepositoryTest extends CIUnitTestCase
         }
 
         $identity = ['db_connection', 'entity_type', 'entity_id', 'locale', 'field_name'];
-        $text     = [...$identity, 'translated_value', 'source_locale', 'source_hash', 'created_at', 'updated_at'];
+        $text     = ['db_connection', 'entity_type', 'locale', 'field_name', 'translated_value', 'source_locale', 'source_hash', 'created_at', 'updated_at'];
         $forge    = Database::forge('translationSqlite');
-        $forge->addField(['id' => ['type' => 'INTEGER', 'auto_increment' => true]] + array_fill_keys($text, ['type' => 'TEXT']));
+        $forge->addField([
+            'id'               => ['type' => 'INTEGER', 'auto_increment' => true],
+            'entity_id'        => ['type' => 'INTEGER', 'null' => true],
+            'entity_id_string' => ['type' => 'TEXT', 'null' => true],
+        ] + array_fill_keys($text, ['type' => 'TEXT']));
+        $forge->addField('CHECK ((entity_id IS NULL) <> (entity_id_string IS NULL))');
         $forge->addPrimaryKey('id');
         $forge->addUniqueKey($identity);
+        $forge->addUniqueKey(['db_connection', 'entity_type', 'entity_id_string', 'locale', 'field_name']);
         $this->assertTrue($forge->createTable($config->table));
 
         $translation = new Translation([
@@ -93,8 +103,47 @@ final class SQLiteTranslationRepositoryTest extends CIUnitTestCase
         $source = new SQLiteSearchKeyModel();
         $service->put($service->reference($source, '42'), 'de', 'title', 'Titel');
         $service->put($service->reference($source, 'Ž'), 'de', 'title', '100%_! Titel');
+        $service->put($service->reference($source, '00042'), 'fr', 'title', 'Titel');
+        $service->put($service->reference($source, 'ž'), 'fr', 'title', '100%_! Titel');
 
-        $this->assertSame(['42'], array_column($source->whereTranslation('de', 'title', 'Titel')->findAll(), 'external_id'));
-        $this->assertSame(['Ž'], array_column($source->likeTranslation('de', 'title', '100%_!', 'after')->findAll(), 'external_id'));
+        $customRepository = $this->createMock(TranslationRepositoryInterface::class);
+        $customRepository->expects($this->once())->method('upsertMany')->willReturnCallback(static fn (array $rows): array => $rows);
+        $customService = new TranslationService($customRepository, $config);
+        $prepared      = $customService->put($customService->reference($source, '00042'), 'fr', 'title', 'Titel');
+        $this->assertSame('00042', $prepared->entity_id);
+        $this->assertNull($prepared->toRawArray()['entity_id']);
+        $this->assertSame('00042', $prepared->toRawArray()['entity_id_string']);
+
+        $this->assertSame(['42'], array_column($source->whereTranslation('title', 'Titel')->findAll(), 'external_id'));
+        $this->assertSame(['Ž'], array_column($source->likeTranslation('title', '100%_!', 'AFTER')->findAll(), 'external_id'));
+        $this->assertSame(['00042'], array_column($source->whereTranslation('title', 'Titel', locale: 'fr')->findAll(), 'external_id'));
+        $this->assertSame(['ž'], array_column($source->likeTranslation('title', '100%_!', locale: 'fr')->findAll(), 'external_id'));
+
+        $app                   = new App();
+        $app->defaultLocale    = 'fr';
+        $app->supportedLocales = ['de', 'fr'];
+        $config->defaultLocale = null;
+        Factories::injectMock('config', App::class, $app);
+
+        $this->assertSame(['00042'], array_column($source->whereTranslation('title', 'Titel')->findAll(), 'external_id'));
+        $this->assertSame(['ž'], array_column($source->likeTranslation('title', '100%_!')->findAll(), 'external_id'));
+
+        $request = Services::incomingrequest($app, false);
+        $request->setLocale('de');
+        Services::injectMock('request', $request);
+        $wasCli = is_cli();
+        is_cli(false);
+
+        try {
+            $this->assertSame(['42'], array_column($source->whereTranslation('title', 'Titel')->findAll(), 'external_id'));
+            $this->assertSame(['Ž'], array_column($source->likeTranslation('title', '100%_!')->findAll(), 'external_id'));
+        } finally {
+            is_cli($wasCli);
+            Services::resetSingle('request');
+        }
+
+        $this->expectException(InvalidTranslation::class);
+        $this->expectExceptionMessage(lang('Translatable.invalidLikeSide', ['invalid']));
+        $source->likeTranslation('title', 'Titel', 'invalid');
     }
 }

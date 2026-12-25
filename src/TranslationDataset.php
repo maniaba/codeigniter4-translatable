@@ -6,9 +6,10 @@ namespace Maniaba\Translatable;
 
 use Maniaba\Translatable\Contracts\TranslationRepositoryInterface;
 use Maniaba\Translatable\Entities\Translation;
-use Maniaba\Translatable\Enums\StalePolicy;
+use Maniaba\Translatable\Enums\StalePolicyEnum;
 use Maniaba\Translatable\Exceptions\IncompleteProjection;
 use Maniaba\Translatable\Exceptions\InvalidTranslation;
+use Maniaba\Translatable\Repositories\TranslationRepository;
 
 /**
  * A deferred view of the translations for one selected source dataset.
@@ -37,7 +38,7 @@ final class TranslationDataset
         private readonly TranslationRepositoryInterface $repository,
         private readonly Locales $locales,
         private readonly int $batchSize,
-        private readonly StalePolicy $stalePolicy,
+        private readonly StalePolicyEnum $stalePolicy,
     ) {
     }
 
@@ -166,6 +167,21 @@ final class TranslationDataset
         return $entry['fields'];
     }
 
+    /**
+     * @internal Read the original values for an edit without fetching translations.
+     *
+     * @return array{locale: string, values: array<string, mixed>}
+     */
+    public function sourceSnapshot(EntityReference $reference): array
+    {
+        $entry = $this->entries[$this->key($reference)] ?? throw InvalidTranslation::because('datasetMember');
+        if ($entry['sourceLocale'] === null) {
+            throw IncompleteProjection::because('incompleteProjection', [$entry['localeColumn'] ?? '']);
+        }
+
+        return ['locale' => $entry['sourceLocale'], 'values' => $entry['original']];
+    }
+
     private function resolve(EntityReference $reference, string $field, ?string $locale, bool $fallback): ?string
     {
         $key   = $this->key($reference);
@@ -200,7 +216,7 @@ final class TranslationDataset
 
             $this->load($candidate);
             $translation = $this->loaded[$candidate][$key][$field] ?? null;
-            if ($translation !== null && ($translation->source_hash === $hash || $this->stalePolicy === StalePolicy::UseStale)) {
+            if ($translation !== null && ($translation->source_hash === $hash || $this->stalePolicy === StalePolicyEnum::UseStale)) {
                 return $translation->translated_value;
             }
         }
@@ -221,8 +237,9 @@ final class TranslationDataset
                 continue;
             }
 
-            $reference                                                         = $entry['reference'];
-            $groups[$reference->dbConnection][$reference->entityType]['ids'][] = $reference->entityId;
+            $reference                                                                  = $entry['reference'];
+            $groups[$reference->dbConnection][$reference->entityType]['ids'][]          = $reference->entityId;
+            $groups[$reference->dbConnection][$reference->entityType]['primaryKeyType'] = $reference->primaryKeyType;
 
             foreach (array_keys($entry['original']) as $field) {
                 $groups[$reference->dbConnection][$reference->entityType]['fields'][$field] = true;
@@ -237,10 +254,13 @@ final class TranslationDataset
         foreach ($groups as $connection => $types) {
             foreach ($types as $type => $group) {
                 foreach (array_chunk($group['ids'], $this->batchSize) as $ids) {
-                    $rows = $this->repository->fetchBatch((string) $connection, (string) $type, $ids, $locale, array_keys($group['fields']));
+                    $parameters = [(string) $connection, (string) $type, $ids, $locale, array_keys($group['fields'])];
+                    $rows       = $this->repository instanceof TranslationRepository
+                        ? $this->repository->fetchBatch(...$parameters, primaryKeyType: $group['primaryKeyType'])
+                        : $this->repository->fetchBatch(...$parameters);
 
                     foreach ($rows as $row) {
-                        $reference                                        = new EntityReference($row->db_connection, $row->entity_type, $row->entity_id);
+                        $reference                                        = new EntityReference($row->db_connection, $row->entity_type, $row->entity_id, primaryKeyType: $group['primaryKeyType']);
                         $values[$this->key($reference)][$row->field_name] = $row;
                     }
                 }

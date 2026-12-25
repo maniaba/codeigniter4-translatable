@@ -9,11 +9,12 @@ use Maniaba\Translatable\Attributes\Translatable;
 use Maniaba\Translatable\Traits\UseTranslatableModelTrait;
 
 #[Translatable(fields: ['title'], sourceLocale: 'bs')]
-final class SearchKeyModel extends Model
+final class IndexedNumberSource extends Model
 {
     use UseTranslatableModelTrait;
 
-    protected $table            = 'search_articles';
-    protected $primaryKey       = 'external_id';
+    protected $DBGroup          = 'indexedFilters';
+    protected $table            = 'probe_num';
+    protected $primaryKey       = 'source_id';
     protected $useAutoIncrement = false;
 }

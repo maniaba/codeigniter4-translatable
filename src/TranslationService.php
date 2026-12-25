@@ -11,7 +11,7 @@ use CodeIgniter\Model;
 use Maniaba\Translatable\Config\Translatable;
 use Maniaba\Translatable\Contracts\TranslationRepositoryInterface;
 use Maniaba\Translatable\Entities\Translation;
-use Maniaba\Translatable\Enums\StalePolicy;
+use Maniaba\Translatable\Enums\StalePolicyEnum;
 use Maniaba\Translatable\Exceptions\IncompleteProjection;
 use Maniaba\Translatable\Exceptions\InvalidTranslation;
 use Maniaba\Translatable\Exceptions\SourceRevisionConflict;
@@ -23,7 +23,7 @@ final readonly class TranslationService
 {
     private EntityRegistry $registry;
     private Locales $locales;
-    private StalePolicy $stalePolicy;
+    private StalePolicyEnum $stalePolicy;
 
     public function __construct(
         private TranslationRepositoryInterface $repository,
@@ -37,7 +37,7 @@ final readonly class TranslationService
         if ($config->batchSize < 1) {
             throw InvalidTranslation::because('invalidConfig', ['batchSize']);
         }
-        $this->stalePolicy = StalePolicy::tryFrom($config->stalePolicy)
+        $this->stalePolicy = StalePolicyEnum::tryFrom($config->stalePolicy)
             ?? throw InvalidTranslation::because('invalidConfig', ['stalePolicy']);
     }
 
@@ -121,11 +121,11 @@ final readonly class TranslationService
     /**
      * @internal Build a predicate for the model trait using the SQL repository.
      */
-    public function translationExists(Model $model, string $locale, string $field, string $value, ?string $likeSide = null): RawSql
+    public function translationExists(Model $model, string $field, string $value, ?string $likeSide = null, ?string $locale = null): RawSql
     {
         $definition = $this->registry->forModel($model);
         $definition->assertField($field);
-        $locale = $this->locales->target($locale);
+        $locale = $this->locales->target($locale ?? $this->locales->resolve(null));
 
         if ($likeSide !== null) {
             $likeSide = strtolower($likeSide);
@@ -139,6 +139,21 @@ final readonly class TranslationService
         }
 
         return $this->repository->matchingTranslation($model->db, $definition, $locale, $field, $value, $likeSide);
+    }
+
+    /**
+     * @internal Diagnose one model from the development Spark command.
+     */
+    public function checkIdSchema(string $modelClass): void
+    {
+        if (ENVIRONMENT !== 'development') {
+            throw InvalidTranslation::because('idSchemaDevelopment');
+        }
+        if (! $this->repository instanceof TranslationRepository) {
+            throw InvalidTranslation::because('translationFilterRepository');
+        }
+
+        $this->repository->checkIdSchema($this->registry->forModelClass($modelClass));
     }
 
     public static function sourceHash(string $sourceLocale, ?string $sourceValue): string
@@ -216,6 +231,77 @@ final readonly class TranslationService
         return $submissions === []
             ? []
             : $this->repository->upsertMany($this->prepareTranslations($definition, $reference, $submissions));
+    }
+
+    /**
+     * @internal Write translated changes from a bound entity and return the original values to restore.
+     *
+     * @param array<string, mixed> $row
+     * @param array<string, mixed> $changes
+     *
+     * @return array<string, string>|null Null delegates a source-locale edit to the native model.
+     */
+    public function writeLocalizedEntity(Model $model, TranslationBinding $binding, array $row, array $changes, ?string $locale): ?array
+    {
+        $definition = $this->registry->forModel($model);
+        $reference  = $binding->reference;
+        if (array_key_exists($definition->primaryKey, $changes)) {
+            throw InvalidTranslation::because('changedModelWriteId');
+        }
+        $current = $this->rowReference($definition, $row);
+        if ($current->entityId !== $reference->entityId || $current->modelClass !== $reference->modelClass
+                                                        || $current->dbConnection !== $reference->dbConnection || $current->entityType !== $reference->entityType
+                                                        || $current->primaryKeyType !== $reference->primaryKeyType
+        ) {
+            throw InvalidTranslation::because('mismatchedReference');
+        }
+
+        $snapshot = $binding->dataset->sourceSnapshot($reference);
+        $target   = $this->locales->resolve($locale ?? (is_cli() ? null : service('request')->getLocale()));
+        if ($target === $snapshot['locale']) {
+            $localeColumn = $definition->sourceLocaleField;
+            if ($localeColumn !== null && $definition->localeFor($definition->persisted($reference, [])) !== $target) {
+                throw SourceRevisionConflict::because('sourceConflict', [$localeColumn]);
+            }
+
+            return null;
+        }
+        $this->locales->target($target);
+
+        $fields       = array_fill_keys($definition->fields, true);
+        $otherChanges = array_diff_key($changes, $fields);
+        if ($model->__get('protectFields')) {
+            // Ignore transient attributes that the CI4 model would strip from a write.
+            $otherChanges = array_intersect_key($otherChanges, array_fill_keys($model->__get('allowedFields'), true));
+        }
+        if ($otherChanges !== []) {
+            throw InvalidTranslation::because('mixedLocalizedWrite', [implode(', ', array_keys($otherChanges))]);
+        }
+
+        $values    = [];
+        $originals = [];
+        $hashes    = [];
+
+        foreach (array_intersect_key($changes, $fields) as $field => $value) {
+            if (! array_key_exists($field, $snapshot['values'])) {
+                throw IncompleteProjection::because('incompleteProjection', [$field]);
+            }
+            $original = $this->sourceText($snapshot['values'], $field) ?? throw InvalidTranslation::because('invalidSource', [$field]);
+            if (! is_string($value)) {
+                throw InvalidTranslation::because('invalidValue', [$field]);
+            }
+
+            $values[$field]    = $value;
+            $originals[$field] = $original;
+            $hashes[$field]    = self::sourceHash($snapshot['locale'], $original);
+        }
+
+        if ($values !== []) {
+            $this->putMany($reference, $target, $values, $hashes);
+            $binding->dataset->invalidate($target);
+        }
+
+        return $originals;
     }
 
     /**
@@ -327,21 +413,15 @@ final readonly class TranslationService
         }
         $source       = $definition->persisted($reference, array_keys($fields));
         $sourceLocale = $definition->localeFor($source);
-        if (isset($submissions[$sourceLocale])) {
-            throw InvalidTranslation::because('sourceLocale');
-        }
-
-        $hashes = [];
+        $hashes       = [];
 
         foreach (array_keys($fields) as $field) {
-            $original = $this->sourceText($source, $field);
-            if ($original === null) {
-                throw InvalidTranslation::because('invalidSource', [$field]);
-            }
-            $hashes[$field] = self::sourceHash($sourceLocale, $original);
+            $hashes[$field] = self::sourceHash($sourceLocale, $this->sourceText($source, $field));
         }
 
-        $prepared = [];
+        $idColumns                                       = ['entity_id' => null, 'entity_id_string' => null];
+        $idColumns[$reference->primaryKeyType->column()] = $reference->entityId;
+        $prepared                                        = [];
 
         foreach ($submissions as $target => $submission) {
             foreach ($submission['values'] as $field => $value) {
@@ -349,11 +429,17 @@ final readonly class TranslationService
                 if (isset($submission['hashes'][$field]) && $submission['hashes'][$field] !== $hash) {
                     throw SourceRevisionConflict::because('sourceConflict', [$field]);
                 }
+                if ($target === $sourceLocale) {
+                    throw InvalidTranslation::because('sourceLocale');
+                }
+                if ($source[$field] === null) {
+                    throw InvalidTranslation::because('invalidSource', [$field]);
+                }
 
                 $prepared[] = new Translation([
-                    'db_connection'    => $reference->dbConnection,
-                    'entity_type'      => $reference->entityType,
-                    'entity_id'        => $reference->entityId,
+                    'db_connection' => $reference->dbConnection,
+                    'entity_type'   => $reference->entityType,
+                    ...$idColumns,
                     'locale'           => $target,
                     'field_name'       => $field,
                     'translated_value' => $value,

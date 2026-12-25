@@ -6,34 +6,38 @@ namespace Maniaba\Translatable\Entities;
 
 use CodeIgniter\Entity\Entity;
 use CodeIgniter\I18n\Time;
+use Maniaba\Translatable\EntityReference;
+use Maniaba\Translatable\Enums\PrimaryKeyTypeEnum;
 
 /**
- * @property Time|null $created_at
- * @property string    $db_connection
- * @property string    $entity_id
- * @property string    $entity_type
- * @property string    $field_name
- * @property string    $locale
- * @property string    $source_hash
- * @property string    $source_locale
- * @property string    $translated_value
- * @property Time|null $updated_at
+ * @property Time|null   $created_at
+ * @property string      $db_connection
+ * @property string      $entity_id
+ * @property string|null $entity_id_string
+ * @property string      $entity_type
+ * @property string      $field_name
+ * @property string      $locale
+ * @property string      $source_hash
+ * @property string      $source_locale
+ * @property string      $translated_value
+ * @property Time|null   $updated_at
  */
 final class Translation extends Entity
 {
     protected $dates = ['created_at', 'updated_at'];
 
-    protected function mutateDate($value): ?Time
+    /**
+     * @internal
+     */
+    public function reference(): EntityReference
     {
-        if ($value === null) {
-            return null;
-        }
+        $type = isset($this->attributes['entity_id_string']) ? PrimaryKeyTypeEnum::String : PrimaryKeyTypeEnum::Integer;
 
-        // Persisted DATETIME strings are in UTC, independent of the app timezone.
-        $date = is_string($value) && ! is_numeric($value)
-            ? Time::parse($value, 'UTC')
-            : parent::mutateDate($value);
+        return new EntityReference($this->db_connection, $this->entity_type, $this->getEntityId(), primaryKeyType: $type);
+    }
 
-        return $date->setTimezone('UTC');
+    protected function getEntityId(): string
+    {
+        return (string) ($this->attributes['entity_id_string'] ?? $this->attributes['entity_id'] ?? '');
     }
 }

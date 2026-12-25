@@ -1,0 +1,43 @@
+# Troubleshooting
+
+## The migration or service is missing
+
+Run Spark from the CI4 application where the library is installed. Use `composer show maniaba/codeigniter4-translatable` to check that Composer loaded the package. Look for `CreateTranslationsTable` in `php spark migrate:status`, adding `-g localization` if you use a dedicated group. Check the application's CI4 module discovery settings if the command, migration or service cannot be resolved.
+
+Use `config('Translatable')` and `service('translatable')` to let CI4 select application overrides. Check the file and namespace of `app/Config/Translatable.php` and refresh any deployed config cache. See [Configuration](configuration.md).
+
+## The translation table cannot be found
+
+Check the resolved storage `DBGroup`, `table` and the database group's `DBPrefix`. Run the [migration](installation.md#run-the-migration) for that group. A model's source `$DBGroup` can differ from the storage group. If the storage connection uses a driver other than MySQLi, prepare a compatible [application-managed table](database-layouts.md#application-managed-storage).
+
+## The entity reports that it has no translation context
+
+`UnboundEntity` means the entity has no bound dataset. Check that the model has `#[Translatable]`, uses `UseTranslatableModelTrait` and returns an entity that uses `UseTranslatableTrait`. Confirm that the find selected the primary-key column under its actual name. If the model has its own `initialize()`, follow the [trait registration example](usage.md#models-with-a-custom-initialize).
+
+If the entity came from a Builder query, a find with callbacks disabled, a clone or a serialized payload, [bind or refetch it](reading.md#refresh-a-dataset-or-rebind-an-entity).
+
+## A partial selection throws IncompleteProjection
+
+Include the real primary key, all original fields being localized and the row's source language column if the attribute declares one. For example, a model with `sourceLocaleField: 'language'` needs `select('id, title, body, language')` for a full projection of `title` and `body`. Use a raw array result for partial selections when the model casts values or the entity supplies defaults.
+
+## A manual save fails before storing translations
+
+Check the reference's original through its registered model and confirmed source scope. A missing or soft-deleted record, or one outside `sourceScope`, causes `SourceNotFound` during source verification. A write requires a present, non-null original, an allowed target locale different from the original language and a declared field. See [Editing and importing](writing.md#add-or-update-a-translation) for the validation rules.
+
+For `SourceRevisionConflict`, reload the original and review the revised text before resubmitting. Preserve the old fingerprint when reporting why an import item failed. A new fingerprint belongs with the newly reviewed source text.
+
+## The displayed translation is missing, stale or blank
+
+Use the service's `find()` to confirm the exact locale has a stored row. Check the requested locale and [configured fallback list](configuration.md#choose-requested-and-source-locales). For example, `de-CH` tries `de` only if that fallback is configured. Compare the stored `source_hash` with `sourceHashes()` for the current source when investigating a stale row. Saving an empty string produces a blank result, and deleting that row makes the value eligible for fallback.
+
+If the translation changed after the page's dataset had already loaded it, invalidate or refresh the target locale. Refetch the original if its text or source language changed in the database. See [refreshing a dataset](reading.md#refresh-a-dataset-or-rebind-an-entity).
+
+## An SQL filter returns unexpected records or fails
+
+Check that the query uses the registered source table as its outer table and the same shared connection as translation storage. Confirm which exact locale the filter uses and that the requested field is declared. Filters match stored rows, including stale rows, while display methods apply fallback and stale policies. A record can therefore match the filter and show original text in the response.
+
+Run the [development schema check](usage.md#identifier-schema) to inspect ID column types, collations and indexes. When keys look numeric but differ by leading zeros, choose the string declaration and the matching schema. For example, `'00042'` and `'42'` are distinct string keys and have the same canonical numeric ID. Text keys preserve their case, so use the database's required binary collation for direct comparison.
+
+## An existing development database has a different schema
+
+See [Upgrading](upgrading.md) for the two identifier columns, updated model declarations and timestamp handling. Preserve stored values and migrate each ID using its declared type before running filters against the new schema.

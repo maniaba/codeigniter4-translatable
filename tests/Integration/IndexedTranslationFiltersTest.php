@@ -1,0 +1,297 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Maniaba\Translatable\Tests\Integration;
+
+use CodeIgniter\Config\Factories;
+use CodeIgniter\Database\BaseConnection;
+use CodeIgniter\Test\CIUnitTestCase;
+use Config\Database;
+use Config\Services;
+use InvalidArgumentException;
+use Maniaba\Translatable\Config\Translatable;
+use Maniaba\Translatable\EntityRegistry;
+use Maniaba\Translatable\Enums\PrimaryKeyTypeEnum;
+use Maniaba\Translatable\Exceptions\InvalidDefinition;
+use Maniaba\Translatable\Models\TranslationModel;
+use Maniaba\Translatable\Repositories\TranslationRepository;
+use Maniaba\Translatable\Tests\Support\IndexedNumberSource;
+use Maniaba\Translatable\Tests\Support\IndexedTextSource;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\PreserveGlobalState;
+use PHPUnit\Framework\Attributes\RunInSeparateProcess;
+
+/**
+ * @internal
+ */
+final class IndexedTranslationFiltersTest extends CIUnitTestCase
+{
+    #[DataProvider('provideFiltersUseTheTypedIdentityIndexes')]
+    public function testFiltersUseTheTypedIdentityIndexes(string $driver): void
+    {
+        $config = $this->installDatabaseConfig($driver);
+        $db     = Database::connect('indexedFilters');
+        $this->createSchema($db);
+        Factories::injectMock('config', Translatable::class, $config);
+        Services::resetSingle('translatable');
+
+        $large = $driver === 'MySQLi' ? '18446744073709551615' : '9007199254740993';
+        $near  = $driver === 'MySQLi' ? '18446744073709551614' : '9007199254740992';
+        $value = 'Needle 100%_!';
+        $cases = [
+            [new IndexedNumberSource(), $large, $near, 'entity_id', 'ix_probe_num'],
+            [new IndexedTextSource(), '00042', '42', 'entity_id_string', 'ix_probe_text'],
+        ];
+
+        $service    = service('translatable');
+        $repository = new TranslationRepository(new TranslationModel($config));
+        $registry   = new EntityRegistry($config);
+
+        foreach ($cases as [$model, $id, $otherId, $column]) {
+            $table     = (string) $model->__get('table');
+            $reference = $service->reference($model, $id);
+            $other     = $service->reference($model, $otherId);
+            $this->assertSame($column === 'entity_id' ? PrimaryKeyTypeEnum::Integer : PrimaryKeyTypeEnum::String, $reference->primaryKeyType);
+            $db->table($table)->insertBatch([
+                ['source_id' => $reference->idForQuery($driver), 'title' => 'Original'],
+                ['source_id' => $other->idForQuery($driver), 'title' => 'Other original'],
+            ]);
+            $translation = $service->put($reference, 'de', 'title', $value);
+            $this->assertSame($id, $translation->entity_id);
+            $this->assertSame($translation->id, $service->put($reference, 'de', 'title', $value)->id);
+            $this->assertSame($id, (string) $translation->toRawArray()[$column]);
+            $this->assertNull($translation->toRawArray()[$column === 'entity_id' ? 'entity_id_string' : 'entity_id']);
+            $service->put($other, 'de', 'title', 'Needle 100ab!');
+            $this->assertSame($id, $service->find($reference, 'de', 'title')?->entity_id);
+            $this->assertSame(
+                $value,
+                $service->dataset($model, [['source_id' => $id, 'title' => 'Original']])->localized('de')[0]['title'],
+            );
+
+            $this->seedOtherTranslations($db, $table, $column);
+            $repository->checkIdSchema($registry->forModel($model));
+        }
+
+        // Collect statistics with both key types present in the shared table.
+        $this->refreshStatistics($db);
+
+        foreach ($cases as [$model, $id, $otherId, , $index]) {
+            $table     = (string) $model->__get('table');
+            $reference = $service->reference($model, $id);
+            $other     = $service->reference($model, $otherId);
+            $sourceIds = [$reference->idForQuery($driver), $other->idForQuery($driver)];
+            $idField   = $table . '.source_id';
+            $query     = $model->whereIn($idField, $sourceIds)->whereTranslation('title', $value, 'de');
+            $sql       = $query->builder()->getCompiledSelect(false);
+            $this->assertDoesNotMatchRegularExpression('/\b(?:CAST|COLLATE|UTL_RAW)\b/i', $sql);
+            $this->assertStringContainsString($index, strtolower($this->explain($db, $sql)), $sql);
+            $this->assertSame([$id], array_map(strval(...), array_column($query->asArray()->findAll(), 'source_id')));
+
+            $query = $model->whereIn($idField, $sourceIds)->likeTranslation('title', '100%_!', locale: 'de');
+            $sql   = $query->builder()->getCompiledSelect(false);
+            $this->assertDoesNotMatchRegularExpression('/\b(?:CAST|COLLATE|UTL_RAW)\b/i', $sql);
+            $this->assertStringContainsString($index, strtolower($this->explain($db, $sql)), $sql);
+            $this->assertSame([$id], array_map(strval(...), array_column($query->asArray()->findAll(), 'source_id')));
+
+            $this->assertTrue($service->delete($reference, 'de', 'title'));
+            $this->assertNull($service->find($reference, 'de', 'title'));
+            $this->assertSame('Needle 100ab!', $service->find($other, 'de', 'title')?->translated_value);
+        }
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function provideFiltersUseTheTypedIdentityIndexes(): iterable
+    {
+        $driver = getenv('TRANSLATABLE_FILTER_DRIVER') ?: 'SQLite3';
+
+        yield $driver => [$driver];
+    }
+
+    #[PreserveGlobalState(false)]
+    #[RunInSeparateProcess]
+    public function testSchemaCheckRejectsAnIncompatibleSourceCollation(): void
+    {
+        $config = $this->installDatabaseConfig('SQLite3');
+        $db     = Database::connect('indexedFilters');
+        $db->query('CREATE TABLE ' . $db->prefixTable('probe_text') . ' (source_id TEXT COLLATE NOCASE PRIMARY KEY)');
+        $db->query('CREATE TABLE ' . $db->prefixTable('translations') . ' (entity_id INTEGER, entity_id_string TEXT COLLATE BINARY)');
+        $model      = new IndexedTextSource();
+        $repository = new TranslationRepository(new TranslationModel($config));
+
+        $this->expectException(InvalidDefinition::class);
+        $this->expectExceptionMessage('text nocase');
+        $repository->checkIdSchema((new EntityRegistry($config))->forModel($model));
+    }
+
+    private function installDatabaseConfig(string $driver): Translatable
+    {
+        $database = new class () extends Database {
+            public array $indexedFilters;
+        };
+        $prefix   = 'it' . bin2hex(random_bytes(3)) . '_';
+        $settings = [
+            'DBDriver' => $driver,
+            'DBPrefix' => $prefix,
+            'DBDebug'  => true,
+            'charset'  => match ($driver) {
+                'OCI8'   => 'AL32UTF8',
+                'MySQLi' => 'utf8mb4',
+                default  => 'UTF8',
+            },
+        ];
+        if ($driver !== 'SQLite3') {
+            $settings += [
+                'DSN'      => getenv('TRANSLATABLE_FILTER_DSN') ?: '',
+                'hostname' => getenv('TRANSLATABLE_FILTER_HOST') ?: '127.0.0.1',
+                'port'     => (int) getenv('TRANSLATABLE_FILTER_PORT'),
+                'database' => getenv('TRANSLATABLE_FILTER_DATABASE') ?: 'translations',
+                'username' => getenv('TRANSLATABLE_FILTER_USER') ?: 'root',
+                'password' => getenv('TRANSLATABLE_FILTER_PASSWORD') ?: '',
+                'schema'   => $driver === 'Postgre' ? 'public' : 'dbo',
+            ];
+        }
+        $database->indexedFilters = array_replace($database->tests, $settings);
+        Factories::injectMock('config', Database::class, $database);
+
+        $config          = new Translatable();
+        $config->DBGroup = 'indexedFilters';
+        $config->table   = 'translations';
+
+        return $config;
+    }
+
+    /**
+     * @param BaseConnection<mixed, mixed> $db
+     */
+    private function createSchema(BaseConnection $db): void
+    {
+        $driver = $db->getPlatform();
+        if ($driver === 'MySQLi') {
+            $db->query("SET SESSION sql_mode = CONCAT(@@sql_mode, ',ANSI_QUOTES')");
+        }
+        [$serial, $number, $sourceNumber, $text, $value, $date] = match ($driver) {
+            'MySQLi'  => ['BIGINT AUTO_INCREMENT PRIMARY KEY', 'DECIMAL(20,0)', 'BIGINT UNSIGNED', 'VARCHAR(128) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_bin', 'LONGTEXT', 'DATETIME(6)'],
+            'SQLite3' => ['INTEGER PRIMARY KEY', 'INTEGER', 'INTEGER', 'TEXT COLLATE BINARY', 'TEXT', 'TEXT'],
+            'Postgre' => ['BIGSERIAL PRIMARY KEY', 'BIGINT', 'BIGINT', 'VARCHAR(128) COLLATE "C"', 'TEXT', 'TIMESTAMP(6)'],
+            'SQLSRV'  => ['BIGINT IDENTITY PRIMARY KEY', 'BIGINT', 'BIGINT', 'NVARCHAR(256) COLLATE Latin1_General_100_BIN2', 'NVARCHAR(MAX)', 'DATETIME2(6)'],
+            'OCI8'    => ['NUMBER GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY', 'NUMBER(20,0)', 'NUMBER(20,0)', 'VARCHAR2(128 CHAR)', 'VARCHAR2(1000 CHAR)', 'VARCHAR2(32)'],
+            default   => throw new InvalidArgumentException($driver),
+        };
+        $isOracle = $driver === 'OCI8';
+        $isSqlSrv = $driver === 'SQLSRV';
+        $strType  = $isOracle ? 'VARCHAR2' : 'VARCHAR';
+        $padding  = $isSqlSrv ? ', CHECK (DATALENGTH(source_id) = DATALENGTH(RTRIM(source_id)))' : '';
+        if ($isOracle) {
+            $db->query("ALTER SESSION SET NLS_COMP = 'BINARY'");
+            $db->query("ALTER SESSION SET NLS_SORT = 'BINARY'");
+        }
+
+        foreach (['probe_num' => $sourceNumber, 'probe_text' => $text] as $table => $keyType) {
+            $name  = $db->escapeIdentifiers($db->prefixTable($table));
+            $check = $table === 'probe_text' ? $padding : '';
+            $db->query("CREATE TABLE {$name} (\"source_id\" {$keyType} PRIMARY KEY, \"title\" {$value} NOT NULL{$check})");
+        }
+
+        $table        = $db->escapeIdentifiers($db->prefixTable('translations'));
+        $oracleUnique = $isOracle ? ', UNIQUE ("db_connection", "entity_type", "entity_id", "entity_id_string", "locale", "field_name")' : '';
+        $db->query("CREATE TABLE {$table} (
+            \"id\" {$serial},
+            \"db_connection\" {$strType}(64) NOT NULL,
+            \"entity_type\" {$strType}(128) NOT NULL,
+            \"entity_id\" {$number} NULL,
+            \"entity_id_string\" {$text} NULL,
+            \"locale\" {$strType}(64) NOT NULL,
+            \"field_name\" {$strType}(128) NOT NULL,
+            \"translated_value\" {$value} NOT NULL,
+            \"source_locale\" {$strType}(64) NOT NULL,
+            \"source_hash\" {$strType}(64) NOT NULL,
+            \"created_at\" {$date} NOT NULL,
+            \"updated_at\" {$date} NOT NULL,
+            CHECK ((\"entity_id\" IS NULL AND \"entity_id_string\" IS NOT NULL)
+                OR (\"entity_id\" IS NOT NULL AND \"entity_id_string\" IS NULL)){$oracleUnique}
+        )");
+
+        $unique = $isOracle ? '' : 'UNIQUE ';
+
+        foreach (['ix_probe_num' => 'entity_id', 'ix_probe_text' => 'entity_id_string'] as $name => $column) {
+            $index  = $db->escapeIdentifiers($db->prefixTable($name));
+            $filter = $isSqlSrv ? " WHERE {$column} IS NOT NULL" : '';
+            $db->query("CREATE {$unique}INDEX {$index} ON {$table} (\"db_connection\", \"entity_type\", \"{$column}\", \"locale\", \"field_name\"){$filter}");
+        }
+    }
+
+    /**
+     * @param BaseConnection<mixed, mixed> $db
+     */
+    private function seedOtherTranslations(BaseConnection $db, string $entityType, string $column): void
+    {
+        $rows = [];
+
+        foreach (range(1, 1500) as $id) {
+            $rows[] = [$column => $column === 'entity_id' ? $id : 'extra_' . $id] + [
+                'db_connection'    => 'indexedFilters',
+                'entity_type'      => $entityType,
+                'entity_id'        => null,
+                'entity_id_string' => null,
+                'locale'           => 'de',
+                'field_name'       => 'title',
+                'translated_value' => 'Needle 100%_!',
+                'source_locale'    => 'bs',
+                'source_hash'      => str_repeat('0', 64),
+                'created_at'       => '2026-12-18 00:00:00',
+                'updated_at'       => '2026-12-18 00:00:00',
+            ];
+        }
+        $db->table('translations')->insertBatch($rows);
+    }
+
+    /**
+     * @param BaseConnection<mixed, mixed> $db
+     */
+    private function refreshStatistics(BaseConnection $db): void
+    {
+        foreach (['probe_num', 'probe_text', 'translations'] as $name) {
+            $table = $db->escapeIdentifiers($db->prefixTable($name));
+            // DDL here only touches the isolated, randomly prefixed test tables.
+            match ($db->getPlatform()) {
+                'MySQLi' => $db->query("ANALYZE TABLE {$table}"),
+                'SQLSRV' => $db->query("UPDATE STATISTICS {$table}"),
+                'OCI8'   => $db->query('BEGIN DBMS_STATS.GATHER_TABLE_STATS(USER, ?); END;', [$table]),
+                default  => $db->query("ANALYZE {$table}"),
+            };
+        }
+    }
+
+    /**
+     * @param BaseConnection<mixed, mixed> $db
+     */
+    private function explain(BaseConnection $db, string $sql): string
+    {
+        if ($db->getPlatform() === 'SQLSRV') {
+            $db->query('SET SHOWPLAN_XML ON');
+
+            try {
+                return (string) json_encode($db->query($sql)->getResultArray(), JSON_THROW_ON_ERROR);
+            } finally {
+                $db->query('SET SHOWPLAN_XML OFF');
+            }
+        }
+
+        if ($db->getPlatform() === 'OCI8') {
+            $db->query('EXPLAIN PLAN FOR ' . $sql);
+
+            return (string) json_encode($db->query("SELECT plan_table_output FROM TABLE(DBMS_XPLAN.DISPLAY(NULL, NULL, 'BASIC +PREDICATE'))")->getResultArray(), JSON_THROW_ON_ERROR);
+        }
+
+        $prefix = match ($db->getPlatform()) {
+            'MySQLi'  => 'EXPLAIN FORMAT=JSON ',
+            'Postgre' => 'EXPLAIN (FORMAT JSON) ',
+            default   => 'EXPLAIN QUERY PLAN ',
+        };
+
+        return (string) json_encode($db->query($prefix . $sql)->getResultArray(), JSON_THROW_ON_ERROR);
+    }
+}

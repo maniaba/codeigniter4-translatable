@@ -47,13 +47,27 @@ final class EntityRegistry
         }
 
         $definition = $this->definition($class);
-        if ($reference->dbConnection !== $definition->connection || $reference->entityType !== $definition->key) {
+        if ($reference->dbConnection !== $definition->connection || $reference->entityType !== $definition->key
+                                                                 || $reference->primaryKeyType !== $definition->primaryKeyType
+        ) {
             throw InvalidTranslation::because('mismatchedReference');
         }
         if ($definition->reference($reference->entityId)->entityId !== $reference->entityId) {
             throw InvalidTranslation::because('invalidIdentifier', ['entity_id']);
         }
 
+        $this->rememberIdentity($definition);
+
+        return $definition;
+    }
+
+    public function forModelClass(string $class): EntityDefinition
+    {
+        if (! is_subclass_of($class, Model::class)) {
+            throw InvalidDefinition::because('invalidDefinition', [$class]);
+        }
+
+        $definition = $this->definition($class);
         $this->rememberIdentity($definition);
 
         return $definition;

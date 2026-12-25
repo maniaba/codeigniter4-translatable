@@ -7,15 +7,16 @@ namespace Maniaba\Translatable\Traits;
 use Closure;
 use CodeIgniter\Database\Query;
 use CodeIgniter\Entity\Entity;
+use Maniaba\Translatable\Enums\TranslationWriteStateEnum;
 use Maniaba\Translatable\Exceptions\InvalidTranslation;
+use Maniaba\Translatable\Exceptions\UnboundEntity;
 use Maniaba\Translatable\TranslatedModelWrite;
 
 trait UseTranslatableModelTrait
 {
-    private bool $translationWriteActive        = false;
-    private bool $translationWriteStarted       = false;
-    private int|string|null $translationWriteId = null;
-    private ?Query $queryBeforeTranslationWrite = null;
+    private TranslationWriteStateEnum $translationWriteState = TranslationWriteStateEnum::Idle;
+    private int|string|null $translationWriteId              = null;
+    private ?Query $queryBeforeTranslationWrite              = null;
 
     protected function initialize(): void
     {
@@ -55,6 +56,21 @@ trait UseTranslatableModelTrait
             ->withTranslations($locale, $values, $expectedSourceHashes);
     }
 
+    public function saveLocalized(Entity $entity, ?string $locale = null): bool
+    {
+        $save = [$entity, 'saveLocalizedWith'];
+        if (! is_callable($save)) {
+            throw UnboundEntity::because('unboundEntity');
+        }
+
+        $this->assertPlainTranslationBuilder();
+        if ($this->tempData !== [] || $this->builder()->getSetData() !== []) {
+            throw InvalidTranslation::because('scopedModelWrite');
+        }
+
+        return $save($this, $locale) === true;
+    }
+
     public function deleteTranslation(int|string $id, string $locale, string $field): bool
     {
         $service = service('translatable');
@@ -69,16 +85,16 @@ trait UseTranslatableModelTrait
         return $service->deleteLocale($service->reference($this, $id), $locale);
     }
 
-    public function whereTranslation(string $locale, string $field, string $value): static
+    public function whereTranslation(string $field, string $value, ?string $locale = null): static
     {
-        $this->where(service('translatable')->translationExists($this, $locale, $field, $value));
+        $this->where(service('translatable')->translationExists($this, $field, $value, locale: $locale));
 
         return $this;
     }
 
-    public function likeTranslation(string $locale, string $field, string $match, string $side = 'both'): static
+    public function likeTranslation(string $field, string $match, string $side = 'both', ?string $locale = null): static
     {
-        $this->where(service('translatable')->translationExists($this, $locale, $field, $match, $side));
+        $this->where(service('translatable')->translationExists($this, $field, $match, $side, $locale));
 
         return $this;
     }
@@ -95,12 +111,12 @@ trait UseTranslatableModelTrait
         ) {
             throw InvalidTranslation::because('modelWriteCallbacks');
         }
-        if ($this->translationWriteActive) {
+        if ($this->translationWriteState !== TranslationWriteStateEnum::Idle) {
             throw InvalidTranslation::because('nestedModelWrite');
         }
         $this->assertPlainTranslationBuilder();
 
-        $this->translationWriteActive = true;
+        $this->translationWriteState = TranslationWriteStateEnum::Pending;
 
         try {
             return service('translatable')->writeModel($this, $translations, function () use ($write): array {
@@ -109,8 +125,7 @@ trait UseTranslatableModelTrait
                 return [$result, $this->translationWriteId];
             });
         } finally {
-            $this->translationWriteActive      = false;
-            $this->translationWriteStarted     = false;
+            $this->translationWriteState       = TranslationWriteStateEnum::Idle;
             $this->translationWriteId          = null;
             $this->queryBeforeTranslationWrite = null;
         }
@@ -123,7 +138,7 @@ trait UseTranslatableModelTrait
      */
     protected function beginTranslatedInsert(array $event): array
     {
-        if ($this->translationWriteActive) {
+        if ($this->translationWriteState !== TranslationWriteStateEnum::Idle) {
             $this->markTranslationWriteStarted();
         }
 
@@ -137,7 +152,7 @@ trait UseTranslatableModelTrait
      */
     protected function beginTranslatedUpdate(array $event): array
     {
-        if (! $this->translationWriteActive) {
+        if ($this->translationWriteState === TranslationWriteStateEnum::Idle) {
             return $event;
         }
 
@@ -163,7 +178,7 @@ trait UseTranslatableModelTrait
      */
     protected function captureTranslationWriteId(array $event): array
     {
-        if ($this->translationWriteActive && $this->translationWriteStarted && $event['result'] === true
+        if ($this->translationWriteState === TranslationWriteStateEnum::Started && $event['result'] === true
             && $this->db->getLastQuery() !== $this->queryBeforeTranslationWrite
         ) {
             $id = is_array($event['id']) ? $event['id'][0] : $event['id'];
@@ -177,13 +192,13 @@ trait UseTranslatableModelTrait
 
     private function markTranslationWriteStarted(): void
     {
-        if ($this->translationWriteStarted) {
+        if ($this->translationWriteState === TranslationWriteStateEnum::Started) {
             throw InvalidTranslation::because('nestedModelWrite');
         }
 
         $this->assertPlainTranslationBuilder();
         $this->queryBeforeTranslationWrite = $this->db->getLastQuery();
-        $this->translationWriteStarted     = true;
+        $this->translationWriteState       = TranslationWriteStateEnum::Started;
     }
 
     private function assertPlainTranslationBuilder(): void
