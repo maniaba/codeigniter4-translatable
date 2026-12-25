@@ -1,6 +1,6 @@
 # Verification
 
-The CI matrix covers PHP 8.3 through 8.6 with a MySQL 8.4 service, two source databases, and separate translation storage. Local runs passed on PHP 8.3.35 and PHP 8.5.9 with CI4 4.7.7 and MySQL 8.4.10. PHP 8.3.35 also passed against MySQL 9.7.4 and with the lowest Composer dependency combination on MySQL 8.4.10. Use an isolated test instance with empty `translatable_portal`, `translatable_erp`, and `translatable_storage` databases. The tests create tables with randomized prefixes.
+The CI matrix covers PHP 8.3 through 8.5 with a MySQL 8.4 service, two source databases, and separate translation storage. CI4 4.7.7 requires Laminas Escaper 2.18.0, which currently permits PHP through 8.5. Local runs passed on PHP 8.3.35 and PHP 8.5.9 with CI4 4.7.7 and MySQL 8.4.10. PHP 8.3.35 also passed against MySQL 9.7.4 and with the lowest Composer dependency combination on MySQL 8.4.10. Use an isolated test instance with empty `translatable_portal`, `translatable_erp`, and `translatable_storage` databases. The tests create tables with randomized prefixes.
 
 The indexed filter matrix runs through CI4 on MySQL, SQLite, PostgreSQL 16, SQL Server 2025 and Oracle Database 23 Free. It checks the key schema, reads and writes both identifier types and verifies the chosen translation index in the query plans for equality and LIKE filters. PostgreSQL, SQL Server, Oracle and SQLite use application-managed fixture schemas.
 

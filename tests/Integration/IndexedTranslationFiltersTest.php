@@ -44,9 +44,11 @@ final class IndexedTranslationFiltersTest extends CIUnitTestCase
             [new IndexedTextSource(), '00042', '42', 'entity_id_string', 'ix_probe_text'],
         ];
 
-        $service = service('translatable');
+        $service    = service('translatable');
+        $repository = new TranslationRepository(new TranslationModel($config));
+        $registry   = new EntityRegistry($config);
 
-        foreach ($cases as [$model, $id, $otherId, $column, $index]) {
+        foreach ($cases as [$model, $id, $otherId, $column]) {
             $table     = (string) $model->__get('table');
             $reference = $service->reference($model, $id);
             $other     = $service->reference($model, $otherId);
@@ -67,22 +69,28 @@ final class IndexedTranslationFiltersTest extends CIUnitTestCase
             );
 
             $this->seedOtherTranslations($db, $table, $column);
-            $this->refreshStatistics($db, $table);
-            $repository = new TranslationRepository(new TranslationModel($config));
-            $repository->checkIdSchema((new EntityRegistry($config))->forModel($model));
+            $repository->checkIdSchema($registry->forModel($model));
+        }
 
+        // Collect statistics with both key types present in the shared table.
+        $this->refreshStatistics($db);
+
+        foreach ($cases as [$model, $id, $otherId, , $index]) {
+            $table     = (string) $model->__get('table');
+            $reference = $service->reference($model, $id);
+            $other     = $service->reference($model, $otherId);
             $sourceIds = [$reference->idForQuery($driver), $other->idForQuery($driver)];
             $idField   = $table . '.source_id';
             $query     = $model->whereIn($idField, $sourceIds)->whereTranslation('de', 'title', $value);
             $sql       = $query->builder()->getCompiledSelect(false);
             $this->assertDoesNotMatchRegularExpression('/\b(?:CAST|COLLATE|UTL_RAW)\b/i', $sql);
-            $this->assertStringContainsString($index, strtolower($this->explain($db, $sql)));
+            $this->assertStringContainsString($index, strtolower($this->explain($db, $sql)), $sql);
             $this->assertSame([$id], array_map(strval(...), array_column($query->asArray()->findAll(), 'source_id')));
 
             $query = $model->whereIn($idField, $sourceIds)->likeTranslation('de', 'title', '100%_!');
             $sql   = $query->builder()->getCompiledSelect(false);
             $this->assertDoesNotMatchRegularExpression('/\b(?:CAST|COLLATE|UTL_RAW)\b/i', $sql);
-            $this->assertStringContainsString($index, strtolower($this->explain($db, $sql)));
+            $this->assertStringContainsString($index, strtolower($this->explain($db, $sql)), $sql);
             $this->assertSame([$id], array_map(strval(...), array_column($query->asArray()->findAll(), 'source_id')));
 
             $this->assertTrue($service->delete($reference, 'de', 'title'));
@@ -242,11 +250,10 @@ final class IndexedTranslationFiltersTest extends CIUnitTestCase
     /**
      * @param BaseConnection<mixed, mixed> $db
      */
-    private function refreshStatistics(BaseConnection $db, string $source): void
+    private function refreshStatistics(BaseConnection $db): void
     {
-        $tables = [$db->escapeIdentifiers($db->prefixTable($source)), $db->escapeIdentifiers($db->prefixTable('translations'))];
-
-        foreach ($tables as $table) {
+        foreach (['probe_num', 'probe_text', 'translations'] as $name) {
+            $table = $db->escapeIdentifiers($db->prefixTable($name));
             // DDL here only touches the isolated, randomly prefixed test tables.
             match ($db->getPlatform()) {
                 'MySQLi' => $db->query("ANALYZE TABLE {$table}"),
