@@ -40,6 +40,7 @@ return [
     'nestedModelWrite'            => 'Complete the current model write before starting another write on the same instance.',
     'scopedModelWrite'            => 'Save translations through a single-record model write with its default Query Builder.',
     'changedModelWriteId'         => 'Keep the original primary key when updating a model with translations.',
+    'mixedLocalizedWrite'         => 'Save these original fields separately from the translation: {0}.',
     'unresolvedModelWrite'        => 'CodeIgniter did not report the key of the source record written with translations.',
     'separateSourceTransaction'   => 'Commit the source transaction before writing translations on a separate connection.',
     'translationFilterConnection' => 'Translation filters across different database groups are unsupported. Use the same shared CI4 connection for the source and translations.',

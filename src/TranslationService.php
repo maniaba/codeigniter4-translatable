@@ -234,6 +234,77 @@ final readonly class TranslationService
     }
 
     /**
+     * @internal Write translated changes from a bound entity and return the original values to restore.
+     *
+     * @param array<string, mixed> $row
+     * @param array<string, mixed> $changes
+     *
+     * @return array<string, string>|null Null delegates a source-locale edit to the native model.
+     */
+    public function writeLocalizedEntity(Model $model, TranslationBinding $binding, array $row, array $changes, ?string $locale): ?array
+    {
+        $definition = $this->registry->forModel($model);
+        $reference  = $binding->reference;
+        if (array_key_exists($definition->primaryKey, $changes)) {
+            throw InvalidTranslation::because('changedModelWriteId');
+        }
+        $current = $this->rowReference($definition, $row);
+        if ($current->entityId !== $reference->entityId || $current->modelClass !== $reference->modelClass
+                                                        || $current->dbConnection !== $reference->dbConnection || $current->entityType !== $reference->entityType
+                                                        || $current->primaryKeyType !== $reference->primaryKeyType
+        ) {
+            throw InvalidTranslation::because('mismatchedReference');
+        }
+
+        $snapshot = $binding->dataset->sourceSnapshot($reference);
+        $target   = $this->locales->resolve($locale ?? (is_cli() ? null : service('request')->getLocale()));
+        if ($target === $snapshot['locale']) {
+            $localeColumn = $definition->sourceLocaleField;
+            if ($localeColumn !== null && $definition->localeFor($definition->persisted($reference, [])) !== $target) {
+                throw SourceRevisionConflict::because('sourceConflict', [$localeColumn]);
+            }
+
+            return null;
+        }
+        $this->locales->target($target);
+
+        $fields       = array_fill_keys($definition->fields, true);
+        $otherChanges = array_diff_key($changes, $fields);
+        if ($model->__get('protectFields')) {
+            // Ignore transient attributes that the CI4 model would strip from a write.
+            $otherChanges = array_intersect_key($otherChanges, array_fill_keys($model->__get('allowedFields'), true));
+        }
+        if ($otherChanges !== []) {
+            throw InvalidTranslation::because('mixedLocalizedWrite', [implode(', ', array_keys($otherChanges))]);
+        }
+
+        $values    = [];
+        $originals = [];
+        $hashes    = [];
+
+        foreach (array_intersect_key($changes, $fields) as $field => $value) {
+            if (! array_key_exists($field, $snapshot['values'])) {
+                throw IncompleteProjection::because('incompleteProjection', [$field]);
+            }
+            $original = $this->sourceText($snapshot['values'], $field) ?? throw InvalidTranslation::because('invalidSource', [$field]);
+            if (! is_string($value)) {
+                throw InvalidTranslation::because('invalidValue', [$field]);
+            }
+
+            $values[$field]    = $value;
+            $originals[$field] = $original;
+            $hashes[$field]    = self::sourceHash($snapshot['locale'], $original);
+        }
+
+        if ($values !== []) {
+            $this->putMany($reference, $target, $values, $hashes);
+            $binding->dataset->invalidate($target);
+        }
+
+        return $originals;
+    }
+
+    /**
      * @internal Called by the model trait around one native write.
      *
      * @param array<string, array{values: array<string, string>, hashes: array<string, string>}> $translations
@@ -342,18 +413,10 @@ final readonly class TranslationService
         }
         $source       = $definition->persisted($reference, array_keys($fields));
         $sourceLocale = $definition->localeFor($source);
-        if (isset($submissions[$sourceLocale])) {
-            throw InvalidTranslation::because('sourceLocale');
-        }
-
-        $hashes = [];
+        $hashes       = [];
 
         foreach (array_keys($fields) as $field) {
-            $original = $this->sourceText($source, $field);
-            if ($original === null) {
-                throw InvalidTranslation::because('invalidSource', [$field]);
-            }
-            $hashes[$field] = self::sourceHash($sourceLocale, $original);
+            $hashes[$field] = self::sourceHash($sourceLocale, $this->sourceText($source, $field));
         }
 
         $idColumns                                       = ['entity_id' => null, 'entity_id_string' => null];
@@ -365,6 +428,12 @@ final readonly class TranslationService
                 $hash = $hashes[$field];
                 if (isset($submission['hashes'][$field]) && $submission['hashes'][$field] !== $hash) {
                     throw SourceRevisionConflict::because('sourceConflict', [$field]);
+                }
+                if ($target === $sourceLocale) {
+                    throw InvalidTranslation::because('sourceLocale');
+                }
+                if ($source[$field] === null) {
+                    throw InvalidTranslation::because('invalidSource', [$field]);
                 }
 
                 $prepared[] = new Translation([

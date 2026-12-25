@@ -9,6 +9,7 @@ use CodeIgniter\Database\Query;
 use CodeIgniter\Entity\Entity;
 use Maniaba\Translatable\Enums\TranslationWriteStateEnum;
 use Maniaba\Translatable\Exceptions\InvalidTranslation;
+use Maniaba\Translatable\Exceptions\UnboundEntity;
 use Maniaba\Translatable\TranslatedModelWrite;
 
 trait UseTranslatableModelTrait
@@ -53,6 +54,21 @@ trait UseTranslatableModelTrait
     {
         return (new TranslatedModelWrite($this, $this->runTranslatedWrite(...)))
             ->withTranslations($locale, $values, $expectedSourceHashes);
+    }
+
+    public function saveLocalized(Entity $entity, ?string $locale = null): bool
+    {
+        $save = [$entity, 'saveLocalizedWith'];
+        if (! is_callable($save)) {
+            throw UnboundEntity::because('unboundEntity');
+        }
+
+        $this->assertPlainTranslationBuilder();
+        if ($this->tempData !== [] || $this->builder()->getSetData() !== []) {
+            throw InvalidTranslation::because('scopedModelWrite');
+        }
+
+        return $save($this, $locale) === true;
     }
 
     public function deleteTranslation(int|string $id, string $locale, string $field): bool

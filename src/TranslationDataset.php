@@ -167,6 +167,21 @@ final class TranslationDataset
         return $entry['fields'];
     }
 
+    /**
+     * @internal Read the original values for an edit without fetching translations.
+     *
+     * @return array{locale: string, values: array<string, mixed>}
+     */
+    public function sourceSnapshot(EntityReference $reference): array
+    {
+        $entry = $this->entries[$this->key($reference)] ?? throw InvalidTranslation::because('datasetMember');
+        if ($entry['sourceLocale'] === null) {
+            throw IncompleteProjection::because('incompleteProjection', [$entry['localeColumn'] ?? '']);
+        }
+
+        return ['locale' => $entry['sourceLocale'], 'values' => $entry['original']];
+    }
+
     private function resolve(EntityReference $reference, string $field, ?string $locale, bool $fallback): ?string
     {
         $key   = $this->key($reference);

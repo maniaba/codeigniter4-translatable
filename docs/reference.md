@@ -68,6 +68,7 @@ Obtain `Maniaba\Translatable\TranslationService` with `service('translatable')`.
 
 | Method | Return and behavior |
 | --- | --- |
+| `saveLocalized($entity, $locale = null)` | Stores dirty translatable fields for the requested locale, or delegates a source-locale edit to the native save. See [localized entity edits](writing.md#save-an-edited-entity-in-the-current-locale). |
 | `withTranslations($locale, $values, $expectedSourceHashes = [])` | One-use chain for a single CI4 `insert()`, `update()` or `save()`. Can accept more locales before the write. |
 | `deleteTranslation($id, $locale, $field)` | Boolean indicating whether a stored field was removed. |
 | `deleteTranslations($id, $locale)` | Number of rows removed for that locale. |

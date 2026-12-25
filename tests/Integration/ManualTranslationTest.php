@@ -11,6 +11,7 @@ use CodeIgniter\Database\Query;
 use CodeIgniter\Events\Events;
 use CodeIgniter\I18n\Time;
 use CodeIgniter\Test\CIUnitTestCase;
+use Config\App;
 use Config\Database;
 use Config\Services as AppServices;
 use Error;
@@ -520,6 +521,186 @@ final class ManualTranslationTest extends CIUnitTestCase
         $second = $this->service->reference($model, $model->getInsertID());
         $this->assertSame('Second', $this->service->find($second, 'en', 'title')->translated_value);
         $this->assertNull($this->service->find($second, 'de', 'title'));
+    }
+
+    public function testSaveLocalizedUsesTheRequestLocaleAndReloadsTheEditedTranslation(): void
+    {
+        $this->translations->defaultLocale = 'de';
+        [$service, $model]                 = $this->entityIntegration();
+        $article                           = $model->find($this->sourceRecords());
+        $reference                         = $article->translationReference();
+        $original                          = $article->toRawArray();
+        $service->putMany($reference, 'en', ['title' => 'Title', 'body' => 'Previous body']);
+        $this->assertSame('Previous body', $article->getTranslation('body', 'en'));
+
+        $request = AppServices::incomingrequest(config(App::class), false);
+        $request->setLocale('en');
+        AppServices::injectMock('request', $request);
+        $wasCli = is_cli();
+        is_cli(false);
+
+        try {
+            $article->body = 'Changed body text';
+            $this->assertTrue($model->saveLocalized($article));
+            $this->assertSame($original, $article->toRawArray());
+            $this->assertFalse($article->hasChanged('body'));
+            $this->assertSame('Changed body text', $article->getTranslation('body', 'en'));
+            $this->assertSame('Title', $article->getTranslation('title', 'en'));
+            $this->assertNull($service->find($reference, 'de', 'body'));
+
+            $article->body = 'Deutscher Text';
+            $this->assertTrue($model->saveLocalized($article, 'de'));
+            $this->assertSame('Deutscher Text', $article->getTranslation('body', 'de'));
+            $this->assertSame('Izvorni tekst', $model->find($reference->entityId)->body);
+            $this->assertSame('Changed body text', $service->find($reference, 'en', 'body')->translated_value);
+
+            $article       = $model->find($reference->entityId);
+            $article->body = 'Nova izvorna vrijednost';
+            $this->assertTrue($model->save($article));
+            $this->assertSame('Nova izvorna vrijednost', $model->find($reference->entityId)->body);
+            $this->assertSame('Changed body text', $service->find($reference, 'en', 'body')->translated_value);
+        } finally {
+            is_cli($wasCli);
+            AppServices::resetSingle('request');
+        }
+    }
+
+    public function testSaveLocalizedInTheSourceLocaleUsesNativeModelValidationAndSave(): void
+    {
+        [, $model] = $this->entityIntegration();
+        $id        = $this->sourceRecords();
+        $article   = $model->find($id);
+        $model->setValidationRule('body', 'required|min_length[3]');
+
+        $article->body = 'X';
+        $this->assertFalse($model->saveLocalized($article, 'bs'));
+        $this->assertSame('Izvorni tekst', $model->find($id)->body);
+
+        $article->body = 'Novi original';
+        $this->assertTrue($model->saveLocalized($article, 'bs'));
+        $this->assertSame('Novi original', $model->find($id)->body);
+        $this->assertSame([], $this->service->listTranslations($article->translationReference()));
+    }
+
+    public function testSaveLocalizedUsesTheCliDefaultAndRejectsAnOlderSourceSnapshot(): void
+    {
+        $app                = new App();
+        $app->defaultLocale = 'en';
+        Factories::injectMock('config', App::class, $app);
+        [$service, $model] = $this->entityIntegration();
+        $id                = $this->sourceRecords();
+        $article           = $model->find($id);
+        $reference         = $article->translationReference();
+        $service->put($reference, 'en', 'body', 'Existing translation');
+
+        $article->body = 'Draft';
+        $this->assertTrue($model->update($id, ['body' => 'Novi original']));
+
+        try {
+            $model->saveLocalized($article);
+            $this->fail('An edit for an older source revision was saved.');
+        } catch (SourceRevisionConflict) {
+            $this->assertSame('Draft', $article->body);
+            $this->assertSame('Existing translation', $service->find($reference, 'en', 'body')->translated_value);
+        }
+
+        $article       = $model->find($id);
+        $article->body = 'Revised translation';
+        $this->assertTrue($model->saveLocalized($article));
+        $this->assertSame('Revised translation', $service->find($reference, 'en', 'body')->translated_value);
+    }
+
+    public function testSaveLocalizedRejectsAnEditIfTheOriginalLanguageChanges(): void
+    {
+        [$service, $model] = $this->entityIntegration();
+        $id                = $this->sourceRecords();
+        $article           = $model->find($id);
+        $article->body     = 'Draft';
+        $this->assertTrue($model->update($id, ['language' => 'en']));
+
+        // Test the former source locale and the new source locale as edit targets.
+        foreach (['bs', 'en'] as $locale) {
+            try {
+                $model->saveLocalized($article, $locale);
+                $this->fail('An edit prepared for the former source language was saved.');
+            } catch (SourceRevisionConflict) {
+                $this->assertSame('Izvorni tekst', $model->find($id)->body);
+                $this->assertSame([], $service->listTranslations($article->translationReference()));
+            }
+        }
+    }
+
+    public function testSaveLocalizedRejectsMixedChangesBeforeWriting(): void
+    {
+        [$service, $model] = $this->entityIntegration();
+        $article           = $model->find($this->sourceRecords());
+        $article->body     = 'Draft';
+        $article->language = 'de';
+
+        try {
+            $model->saveLocalized($article, 'en');
+            $this->fail('An original field was included with a translation edit.');
+        } catch (InvalidTranslation $exception) {
+            $this->assertSame(lang('Translatable.mixedLocalizedWrite', ['language']), $exception->getMessage());
+            $this->assertSame([], $service->listTranslations($article->translationReference()));
+            $this->assertSame('Draft', $article->body);
+            $this->assertSame('bs', $model->find($article->translationReference()->entityId)->language);
+        }
+    }
+
+    public function testSaveLocalizedKeepsTheDraftWhenStorageFails(): void
+    {
+        [$service, $model] = $this->entityIntegration();
+        $article           = $model->find($this->sourceRecords());
+        $reference         = $article->translationReference();
+        $article->body     = 'Draft';
+
+        $missing        = clone $this->translations;
+        $missing->table = 'unmigrated_translations';
+        AppServices::injectMock('translatable', new TranslationService(new TranslationRepository(new TranslationModel($missing)), $missing));
+
+        try {
+            $model->saveLocalized($article, 'en');
+            $this->fail('A translation write to a missing storage table succeeded.');
+        } catch (StorageFailure) {
+            $this->assertSame('Draft', $article->body);
+            $this->assertTrue($article->hasChanged('body'));
+            $this->assertSame([], $service->listTranslations($reference));
+        } finally {
+            AppServices::injectMock('translatable', $service);
+        }
+
+        $this->assertTrue($model->saveLocalized($article, 'en'));
+        $this->assertSame('Draft', $service->find($reference, 'en', 'body')->translated_value);
+    }
+
+    public function testSaveLocalizedRequiresABoundEntity(): void
+    {
+        [, $model] = $this->entityIntegration();
+        $article   = new Article(['article_id' => $this->sourceRecords(), 'body' => 'Draft']);
+
+        $this->expectException(UnboundEntity::class);
+        $model->saveLocalized($article, 'en');
+    }
+
+    public function testSaveLocalizedRejectsPreviouslySetModelAndBuilderData(): void
+    {
+        $id = $this->sourceRecords();
+
+        foreach ([true, false] as $useModel) {
+            $model         = new ArticleModel();
+            $article       = $model->find($id);
+            $article->body = 'Draft';
+            ($useModel ? $model : $model->builder())->set('language', 'en');
+
+            try {
+                $model->saveLocalized($article, 'en');
+                $this->fail('A localized entity save accepted data staged outside the entity.');
+            } catch (InvalidTranslation $exception) {
+                $this->assertSame(lang('Translatable.scopedModelWrite'), $exception->getMessage());
+                $this->assertSame([], $this->service->listTranslations($article->translationReference()));
+            }
+        }
     }
 
     public function testFailedValidationDoesNotPassTranslationsToTheNextModelWrite(): void

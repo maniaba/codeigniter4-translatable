@@ -22,6 +22,24 @@ Each field must be declared on the model and backed by a persisted, non-null tex
 
 Submitting the same identity, locale and field updates the existing row. Unmentioned fields and locales keep their values. The returned `Translation` or list of translations includes the source language and fingerprint recorded for each submitted field.
 
+## Save an edited entity in the current locale
+
+Use `saveLocalized()` on a model with `UseTranslatableModelTrait` when an editor assigns text directly to an entity that uses `UseTranslatableTrait`.
+
+```php
+$model = model(ArticleModel::class);
+$article = $model->find($id);
+$article->body = 'Changed body text';
+
+$model->saveLocalized($article);
+```
+
+If the source is Bosnian and CI4 resolved the web request to English, the new body is saved as the `en` translation. To choose German explicitly, use `$model->saveLocalized($article, 'de')`. In CLI, omitting the locale uses the package default when configured or the app's default locale.
+
+Use a persisted entity loaded with its primary key, the fields being edited and its source language column if one is declared. Supply the changes through the entity and use the model's default Query Builder. On a translation edit, keep changes to other persistable source fields in a separate write. The method uses the original field values from the loaded dataset to guard the translation. If the source changes before saving, the service throws `SourceRevisionConflict`. After success, the entity's original values are restored and its dataset rereads that translation on the next lookup. A failed translation write leaves the draft in the entity.
+
+When the requested locale matches the original language, `saveLocalized()` runs the model's native save with its ordinary validation and callbacks. Call `save()` directly to edit the original regardless of the request locale. Assignments that equal the loaded original do not count as modified fields. To store that exact text as a translation, use `put()`.
+
 ## Guard a write with the captured source revision
 
 When opening an edit form or preparing an import item, save the fingerprint alongside the raw original text. Use the locale persisted for that row, or the fixed source locale declared on its model. For example, an editor of a Bosnian article can prepare the following data from a source row already fetched and authorized by the application.
@@ -67,6 +85,7 @@ The fingerprint identifies the source text and language. Two translators can sti
 | Scenario | Write path |
 | --- | --- |
 | Only translations change | Call `put()` or `putMany()` on the existing source. |
+| A form assigns text to an entity for the active locale | Call [`saveLocalized()`](#save-an-edited-entity-in-the-current-locale) on the source model. |
 | One original also changes through CI4 | Use [`withTranslations()`](usage.md#write-translations-with-a-model) on the model with `insert()`, `update()` or `save()`. |
 | Direct Builder write, batch write or callbacks disabled | Persist originals through the application and call the service with the resulting IDs. |
 | An importer processes one captured record in multiple locales | Group the values by target locale and call `putMany()` for each locale. |

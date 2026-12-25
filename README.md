@@ -54,6 +54,8 @@ The [complete quick start](docs/quick-start.md) includes the entity, source tabl
 
 ### Write translations with the model
 
+Assign a new value to an entity and call `$model->saveLocalized($entity)` to edit the translation for the current request locale. Pass a locale as the second argument to choose a different target. [Localized entity edits](docs/writing.md#save-an-edited-entity-in-the-current-locale)
+
 Use `withTranslations()` with a single source `insert()`, `update()` or `save()` to submit original text and translations through the model. Use the service directly for translation-only edits or batch operations. See [model writes](docs/usage.md#write-translations-with-a-model) for the available methods and transaction behavior.
 
 ### Localize and filter a result set
