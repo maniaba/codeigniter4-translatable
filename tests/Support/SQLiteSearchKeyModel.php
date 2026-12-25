@@ -8,7 +8,7 @@ use CodeIgniter\Model;
 use Maniaba\Translatable\Attributes\Translatable;
 use Maniaba\Translatable\Traits\UseTranslatableModelTrait;
 
-#[Translatable(fields: ['title'], sourceLocale: 'en')]
+#[Translatable(fields: ['title'], sourceLocale: 'en', primaryKeyType: 'string')]
 final class SQLiteSearchKeyModel extends Model
 {
     use UseTranslatableModelTrait;

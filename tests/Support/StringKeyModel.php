@@ -8,7 +8,7 @@ use CodeIgniter\Model;
 use Maniaba\Translatable\Attributes\Translatable;
 use Maniaba\Translatable\Traits\UseTranslatableModelTrait;
 
-#[Translatable(fields: ['title'], sourceLocale: 'bs')]
+#[Translatable(fields: ['title'], sourceLocale: 'bs', primaryKeyType: 'string')]
 final class StringKeyModel extends Model
 {
     use UseTranslatableModelTrait;

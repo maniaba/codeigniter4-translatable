@@ -4,7 +4,7 @@ Store translations of CodeIgniter model content in one InnoDB table. The source 
 
 ## Set up
 
-The minimum versions are PHP 8.3 and CodeIgniter 4.7.7. Choose the storage connection group and table name before running the migration. The bundled migration requires a MySQLi storage connection with `utf8mb4`.
+The minimum versions are PHP 8.3 and CodeIgniter 4.7.7. Choose the storage connection group and table name before running the migration. The bundled migration requires MySQL 8.0.17 or newer, InnoDB and `utf8mb4`.
 
 In `app/Config/Translatable.php`:
 
@@ -34,7 +34,7 @@ echo $translations->find($article, 'de', 'title')?->translated_value;
 
 Use `putMany()` for atomic multi-field edits and `listTranslations()` for administrative reads. Use `delete()`, `deleteLocale()` and `deleteAll()` for explicit cleanup. These operations address the registered source identity. Apply the host application's authorization before exposing them, including raw reads and cleanup of deleted originals.
 
-Declare `#[Translatable(fields: ['title', 'body'], sourceLocale: 'bs')]` on `ArticleModel` to opt in. Its source group, entity key and canonical primary key identify the stored translation. The reference also carries the model class used by the service to verify the source. Use `reference($model, $id)` to build a reference from a model chosen by your application. Set `primaryKeyType` to `string` for string identifiers or `integer` for non-autoincrement integer keys. Keep the source group and entity key stable across model renames. Use `#[Translatable(aliasOf: ArticleModel::class)]` to expose the same source through a second model. For a custom connection, configure a trusted `sourceFactory` and unique `sourceConnection` in the model attribute. The factory and caller must use the same connection instance.
+Declare `#[Translatable(fields: ['title', 'body'], sourceLocale: 'bs')]` on `ArticleModel` to opt in. Its source group, entity key and canonical primary key identify the stored translation. Use `reference($model, $id)` to build a reference from a model chosen by your application. Integer keys use `entity_id` by default, including keys assigned by the application. Declare `primaryKeyType: 'string'` for UUIDs, ULIDs and other text keys stored in `entity_id_string`. Keep the source group and entity key stable across model renames. Use `#[Translatable(aliasOf: ArticleModel::class)]` to expose the same source through a second model. For a custom connection, configure a trusted `sourceFactory` and unique `sourceConnection` in the model attribute. The factory and caller must use the same connection instance.
 
 For a guarded edit or import, capture `TranslationService::sourceHash($sourceLocale, $rawSourceText)` with the original text. Pass the captured hash to `put()` or the field-to-hash map to `putMany()`. `sourceHashes()` reads the current original values. If a source edit changes a submitted hash, the service throws `SourceRevisionConflict` before writing any fields. Writes against unchanged source text use last successful write wins. Changes after the source check are detectable from the stored hash, including when source and storage are on different connections.
 

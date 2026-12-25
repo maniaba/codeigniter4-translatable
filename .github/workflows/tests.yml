@@ -54,14 +54,97 @@ jobs:
       - name: Create disposable MySQL databases
         run: |
           docker exec "${{ job.services.mysql.id }}" mysql -uroot -ptranslation-tests -e '
+            CREATE DATABASE translations CHARACTER SET utf8mb4;
             CREATE DATABASE translatable_portal CHARACTER SET utf8mb4;
             CREATE DATABASE translatable_erp CHARACTER SET utf8mb4;
             CREATE DATABASE translatable_storage CHARACTER SET utf8mb4;'
       - run: composer test -- --fail-on-skipped
         env:
           TRANSLATABLE_MYSQL_PORT: ${{ job.services.mysql.ports[3306] }}
+      - name: Check MySQL filter plans
+        if: matrix.php == '8.3'
+        run: vendor/bin/phpunit --fail-on-skipped tests/Integration/IndexedTranslationFiltersTest.php
+        env:
+          TRANSLATABLE_FILTER_DRIVER: MySQLi
+          TRANSLATABLE_FILTER_PORT: ${{ job.services.mysql.ports[3306] }}
+          TRANSLATABLE_FILTER_PASSWORD: translation-tests
       - name: Install in a clean AppStarter application
         if: matrix.php == '8.3' && matrix.dependencies == 'current'
         run: bash tests/AppStarter/smoke.sh
         env:
           TRANSLATABLE_MYSQL_PORT: ${{ job.services.mysql.ports[3306] }}
+
+  indexed-filters:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { driver: Postgre, extension: pgsql, user: postgres }
+          - { driver: SQLSRV, extension: sqlsrv, user: sa }
+          - { driver: OCI8, extension: oci8, user: translation_app }
+    services:
+      postgres:
+        image: ${{ matrix.driver == 'Postgre' && 'postgres:16' || '' }}
+        env:
+          POSTGRES_DB: translations
+          POSTGRES_PASSWORD: TranslationFixture5x12
+        ports:
+          - 5432/tcp
+        options: --health-cmd=pg_isready --health-interval=5s --health-timeout=3s --health-retries=20
+      sqlserver:
+        image: ${{ matrix.driver == 'SQLSRV' && 'mcr.microsoft.com/mssql/server:2025-CU3-ubuntu-24.04' || '' }}
+        env:
+          ACCEPT_EULA: Y
+          MSSQL_PID: Developer
+          MSSQL_SA_PASSWORD: TranslationFixture5x12
+        ports:
+          - 1433/tcp
+        options: >-
+          --health-cmd="/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P TranslationFixture5x12 -Q 'SELECT 1'"
+          --health-interval=5s --health-timeout=5s --health-retries=20
+      oracle:
+        image: ${{ matrix.driver == 'OCI8' && 'gvenzl/oracle-free:23-slim-faststart' || '' }}
+        env:
+          ORACLE_PASSWORD: TranslationFixture5x12
+          APP_USER: translation_app
+          APP_USER_PASSWORD: TranslationFixture5x12
+        ports:
+          - 1521/tcp
+        options: --health-cmd=healthcheck.sh --health-interval=5s --health-timeout=5s --health-retries=30
+    env:
+      TRANSLATABLE_FILTER_DRIVER: ${{ matrix.driver }}
+      TRANSLATABLE_FILTER_USER: ${{ matrix.user }}
+      TRANSLATABLE_FILTER_PASSWORD: TranslationFixture5x12
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install the SQL Server ODBC driver
+        if: matrix.driver == 'SQLSRV'
+        run: |
+          if odbcinst -q -d -n 'ODBC Driver 18 for SQL Server' >/dev/null 2>&1; then
+            exit 0
+          fi
+          curl -fsSL https://packages.microsoft.com/keys/microsoft.asc |
+            sudo gpg --dearmor --batch --yes -o /usr/share/keyrings/microsoft-prod.gpg
+          echo 'deb [arch=amd64 signed-by=/usr/share/keyrings/microsoft-prod.gpg] https://packages.microsoft.com/ubuntu/24.04/prod noble main' |
+            sudo tee /etc/apt/sources.list.d/mssql-release.list
+          sudo apt-get update
+          sudo ACCEPT_EULA=Y apt-get install -y msodbcsql18
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: intl, mbstring, sqlite3, ${{ matrix.extension }}
+          coverage: none
+          tools: composer:v2
+      - run: composer update --prefer-dist --no-interaction
+      - name: Create the SQL Server fixture database
+        if: matrix.driver == 'SQLSRV'
+        run: |
+          docker exec -e SQLCMDPASSWORD="$TRANSLATABLE_FILTER_PASSWORD" "${{ job.services.sqlserver.id }}" \
+            /opt/mssql-tools18/bin/sqlcmd -b -C -S localhost -U sa \
+            -Q 'CREATE DATABASE translations COLLATE Latin1_General_100_CS_AS_SC_UTF8;'
+      - name: Check schema and filter plans
+        run: vendor/bin/phpunit --fail-on-skipped tests/Integration/IndexedTranslationFiltersTest.php
+        env:
+          TRANSLATABLE_FILTER_PORT: ${{ job.services.postgres.ports[5432] || job.services.sqlserver.ports[1433] || job.services.oracle.ports[1521] }}
+          TRANSLATABLE_FILTER_DSN: ${{ matrix.driver == 'OCI8' && format('//127.0.0.1:{0}/FREEPDB1', job.services.oracle.ports[1521]) || '' }}

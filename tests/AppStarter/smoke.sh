@@ -31,6 +31,11 @@ cp "$checkout"/tests/AppStarter/Config/*.php app/Config/
 sed -i 's/\$configCacheEnabled = false/\$configCacheEnabled = true/' app/Config/Optimize.php
 php spark migrate -n 'Maniaba\Translatable'
 php spark smoke:translations
+php spark translatable:check-ids 'App\Models\SmokeSource'
+if CI_ENVIRONMENT=production php spark translatable:check-ids 'App\Models\SmokeSource'; then
+    echo 'The identifier schema check must be disabled in production.' >&2
+    exit 1
+fi
 cat >> app/Config/Routes.php <<'PHP'
 
 $routes->cli('translation-smoke', static fn (): string => command('smoke:translations'));

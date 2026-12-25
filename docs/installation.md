@@ -1,6 +1,6 @@
 # Installation
 
-Use PHP 8.3 or newer and CodeIgniter 4.7.7 or newer in the 4.x series. The bundled migration requires a MySQLi connection configured for InnoDB and `utf8mb4`. Repository reads and writes also run on SQLite with an application-managed translation schema and the same composite unique key. See the [verification notes](verification.md) for the tested versions.
+Use PHP 8.3 or newer and CodeIgniter 4.7.7 or newer in the 4.x series. The bundled migration requires MySQL 8.0.17 or newer through the MySQLi driver, using InnoDB and `utf8mb4`. For an application-managed translation table, follow the [identifier schema requirements](usage.md#identifier-schema). See the [verification notes](verification.md) for tested database versions and scope.
 
 After the package is published:
 

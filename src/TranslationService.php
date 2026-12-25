@@ -141,6 +141,21 @@ final readonly class TranslationService
         return $this->repository->matchingTranslation($model->db, $definition, $locale, $field, $value, $likeSide);
     }
 
+    /**
+     * @internal Diagnose one model from the development Spark command.
+     */
+    public function checkIdSchema(string $modelClass): void
+    {
+        if (ENVIRONMENT !== 'development') {
+            throw InvalidTranslation::because('idSchemaDevelopment');
+        }
+        if (! $this->repository instanceof TranslationRepository) {
+            throw InvalidTranslation::because('translationFilterRepository');
+        }
+
+        $this->repository->checkIdSchema($this->registry->forModelClass($modelClass));
+    }
+
     public static function sourceHash(string $sourceLocale, ?string $sourceValue): string
     {
         return hash('sha256', json_encode(
@@ -359,7 +374,7 @@ final readonly class TranslationService
                     'translated_value' => $value,
                     'source_locale'    => $sourceLocale,
                     'source_hash'      => $hash,
-                ]);
+                ], $reference->primaryKeyType);
             }
         }
 

@@ -14,7 +14,7 @@
 
 ## Trusted source identity
 
-Each eligible model declares `#[Translatable(fields: [...])]`. The stored tuple is source connection, entity key, and primary key. The entity key defaults to the model's table. Choose a permanent key if the table might be renamed. Use `primaryKeyType` to declare `integer` or `string`. Auto-increment models use integer canonicalization by default. A string key retains its case and leading zeros.
+Each eligible model declares `#[Translatable(fields: [...])]`. The stored tuple is source connection, entity key and primary key. The entity key defaults to the model's table. Choose a permanent key if the table might be renamed. `primaryKeyType` defaults to `integer`, including for application-assigned keys. Use `primaryKeyType: 'string'` for text keys. `EntityReference::entityId` and `Translation::$entity_id` expose the canonical ID as a string. A string key retains its case and leading zeros. Raw storage arrays expose the two nullable columns, `entity_id` and `entity_id_string`.
 
 References created by `$service->reference($model, $id)` or emitted by `$entity->translationReference()` include the model class. The service opens a fresh CI4 model or calls its declared factory, then checks the source identity against the reference. For a stored tuple or job payload, choose the known model in application code and rebuild the reference using the ID. Keep the source connection and key stable across model renames.
 

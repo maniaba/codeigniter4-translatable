@@ -85,9 +85,43 @@ Each filter uses the exact requested locale, a field declared on the model, and 
 
 Filters include stored translations from previous source revisions. Fallback and stale display policies apply when you localize the returned records. Use the model's registered source table as the outer `FROM`.
 
-Both filters require the source model and translation storage to use the same shared `DBGroup`. A filter throws `InvalidTranslation` when the connections differ, even on the same server. The service can still store, retrieve and localize translations across independent database groups. The SQL comparison uses the driver's type conversion and exact comparison rules to preserve large integer IDs and distinguish textual IDs by case and trailing spaces.
+Both filters require the source model and translation storage to use the same shared `DBGroup`. A filter throws `InvalidTranslation` when the connections differ, even on the same server. The service can still store, retrieve and localize translations across independent database groups. The filter compares the source primary key directly with the indexed ID column selected by the model declaration.
 
-The MySQLi filters use `utf8mb4_0900_bin`, available in MySQL 8.0.17 and later.
+### Identifier schema
+
+Models use integer keys by default, including when `$useAutoIncrement` is false. Pass a PHP integer or a decimal integer string. The service canonicalizes leading zeros and accepts signed 64-bit integers. MySQLi and OCI8 storage also accept nonnegative integers through `18446744073709551615`. The source column must be able to store the ID.
+
+```php
+#[Translatable(fields: ['title'], sourceLocale: 'bs', primaryKeyType: 'string')]
+class ArticleModel extends Model
+{
+    use UseTranslatableModelTrait;
+}
+```
+
+Use the string declaration for UUIDs, ULIDs and any IDs whose case or leading zeros are significant. Pass valid UTF-8 text of up to 128 characters, without control characters or surrounding whitespace. Use the same key type on the canonical model and its table. Alias models inherit the declaration.
+
+For direct comparisons, configure source and storage as follows. Text types in each row use the listed collation on both columns.
+
+| CI4 driver | Source integer primary key | Storage `entity_id` | Source text primary key and `entity_id_string` |
+| --- | --- | --- | --- |
+| MySQLi | Integer types through `BIGINT`, signed or unsigned | `DECIMAL(20,0)` | `VARCHAR` with `utf8mb4_0900_bin` |
+| SQLite3 | `INTEGER` | `INTEGER` | `TEXT COLLATE BINARY` |
+| Postgre | `SMALLINT`, `INTEGER` or `BIGINT` | `BIGINT` | `TEXT` or `VARCHAR` with `COLLATE "C"` in the `public` schema |
+| SQLSRV | Integer types through `BIGINT` | `BIGINT` | `NVARCHAR` with `Latin1_General_100_BIN2` and the source check below |
+| OCI8 | `NUMBER(p,0)` with precision from 1 to 20 | `NUMBER(20,0)` | `VARCHAR2` with `BINARY`, or inherited collation with `NLS_COMP` and `NLS_SORT` both set to `BINARY` |
+
+SQL Server pads text during equality comparisons, including with a binary collation. On each text source key, add an enabled, trusted `CHECK (DATALENGTH(source_id) = DATALENGTH(RTRIM(source_id)))`, substituting your primary-key column for `source_id`. Use `NVARCHAR(256)` for the storage column if keys may contain 128 supplementary Unicode characters.
+
+Both storage ID columns are nullable, with a check that exactly one is populated. Index `(db_connection, entity_type, entity_id, locale, field_name)` and the corresponding tuple with `entity_id_string`. On MySQL and SQLite these can be ordinary unique indexes. On PostgreSQL use ordinary unique indexes with the default null-distinct behavior. On SQL Server use a unique filtered index for each tuple with its ID column `IS NOT NULL`. On Oracle use both lookup indexes and one unique constraint over `(db_connection, entity_type, entity_id, entity_id_string, locale, field_name)`. Keep dataset indexes on `(db_connection, entity_type, locale, entity_id)` and its text counterpart where needed.
+
+From a development app, run the schema check for the models that use translation filters.
+
+```sh
+CI_ENVIRONMENT=development php spark translatable:check-ids 'App\Models\ArticleModel' 'App\Models\ProductModel'
+```
+
+The command checks column metadata and lookup indexes on the shared connection. It returns a nonzero exit status for an incompatible schema or an environment other than development. Regular filter queries use the declared type without running schema checks.
 
 ### Models with a custom initialize
 

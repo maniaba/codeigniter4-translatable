@@ -9,6 +9,7 @@ use Maniaba\Translatable\Entities\Translation;
 use Maniaba\Translatable\Enums\StalePolicy;
 use Maniaba\Translatable\Exceptions\IncompleteProjection;
 use Maniaba\Translatable\Exceptions\InvalidTranslation;
+use Maniaba\Translatable\Repositories\TranslationRepository;
 
 /**
  * A deferred view of the translations for one selected source dataset.
@@ -221,8 +222,9 @@ final class TranslationDataset
                 continue;
             }
 
-            $reference                                                         = $entry['reference'];
-            $groups[$reference->dbConnection][$reference->entityType]['ids'][] = $reference->entityId;
+            $reference                                                               = $entry['reference'];
+            $groups[$reference->dbConnection][$reference->entityType]['ids'][]       = $reference->entityId;
+            $groups[$reference->dbConnection][$reference->entityType]['primaryType'] = $reference->primaryKeyType;
 
             foreach (array_keys($entry['original']) as $field) {
                 $groups[$reference->dbConnection][$reference->entityType]['fields'][$field] = true;
@@ -237,7 +239,10 @@ final class TranslationDataset
         foreach ($groups as $connection => $types) {
             foreach ($types as $type => $group) {
                 foreach (array_chunk($group['ids'], $this->batchSize) as $ids) {
-                    $rows = $this->repository->fetchBatch((string) $connection, (string) $type, $ids, $locale, array_keys($group['fields']));
+                    $parameters = [(string) $connection, (string) $type, $ids, $locale, array_keys($group['fields'])];
+                    $rows       = $this->repository instanceof TranslationRepository
+                        ? $this->repository->fetchBatch(...$parameters, primaryKeyType: $group['primaryType'])
+                        : $this->repository->fetchBatch(...$parameters);
 
                     foreach ($rows as $row) {
                         $reference                                        = new EntityReference($row->db_connection, $row->entity_type, $row->entity_id);

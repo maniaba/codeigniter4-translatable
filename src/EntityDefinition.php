@@ -27,6 +27,7 @@ final readonly class EntityDefinition
     public string $key;
     public string $table;
     public string $primaryKey;
+    public string $primaryKeyType;
     public ?string $sourceLocale;
     public ?string $sourceLocaleField;
 
@@ -35,7 +36,6 @@ final readonly class EntityDefinition
      */
     public array $fields;
 
-    private bool $numericPrimaryKey;
     private ?string $deletedField;
 
     /**
@@ -57,13 +57,13 @@ final readonly class EntityDefinition
 
         $this->table      = $this->column($model->__get('table'));
         $this->primaryKey = $this->column($model->__get('primaryKey'));
-        $type             = $attribute->primaryKeyType ?? ($model->__get('useAutoIncrement') ? 'integer' : 'string');
+        $type             = $attribute->primaryKeyType ?? 'integer';
         if (! in_array($type, ['integer', 'string'], true)) {
             throw InvalidDefinition::because('invalidDefinition', [$model::class]);
         }
-        $this->numericPrimaryKey = $type === 'integer';
-        $this->deletedField      = $model->__get('useSoftDeletes') ? $this->column($model->__get('deletedField')) : null;
-        $this->key               = $attribute->key ?? $this->table;
+        $this->primaryKeyType = $type;
+        $this->deletedField   = $model->__get('useSoftDeletes') ? $this->column($model->__get('deletedField')) : null;
+        $this->key            = $attribute->key ?? $this->table;
 
         EntityReference::assertIdentifier($this->connection, 'db_connection', 64);
         EntityReference::assertIdentifier($this->key, 'entity_type');
@@ -102,18 +102,19 @@ final readonly class EntityDefinition
         }
     }
 
+    /**
+     * @return BaseConnection<mixed, mixed>
+     */
+    public function database(): BaseConnection
+    {
+        return $this->db;
+    }
+
     public function reference(int|string $id): EntityReference
     {
-        if ($this->numericPrimaryKey) {
-            if (preg_match('/\A-?[0-9]{1,128}\z/', (string) $id) !== 1) {
-                throw InvalidTranslation::because('invalidIdentifier', ['entity_id']);
-            }
+        $id = $this->primaryKeyType === 'integer' ? EntityReference::canonicalInteger($id) : (string) $id;
 
-            $digits = ltrim((string) $id, '-0');
-            $id     = $digits === '' ? '0' : (str_starts_with((string) $id, '-') ? '-' : '') . $digits;
-        }
-
-        return new EntityReference($this->connection, $this->key, (string) $id, $this->modelClass);
+        return new EntityReference($this->connection, $this->key, $id, $this->modelClass, $this->primaryKeyType);
     }
 
     public function assertField(string $field): void
@@ -144,7 +145,7 @@ final readonly class EntityDefinition
             $query->where($this->deletedField, null);
         }
 
-        $result = $query->select($columns)->where($this->primaryKey, $reference->entityId)->limit(1)->get();
+        $result = $query->select($columns)->where($this->primaryKey, $reference->idForQuery($this->db->getPlatform()))->limit(1)->get();
         $row    = $result !== false ? $result->getRowArray() : throw SourceNotFound::because('sourceReadFailure');
 
         if ($row === null || $this->reference($row[$this->primaryKey])->entityId !== $reference->entityId) {

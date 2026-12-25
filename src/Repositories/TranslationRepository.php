@@ -12,6 +12,7 @@ use CodeIgniter\I18n\Time;
 use Error;
 use InvalidArgumentException;
 use Maniaba\Translatable\Contracts\TranslationRepositoryInterface;
+use Maniaba\Translatable\Database\IdentifierSchema;
 use Maniaba\Translatable\Entities\Translation;
 use Maniaba\Translatable\EntityDefinition;
 use Maniaba\Translatable\EntityReference;
@@ -25,17 +26,23 @@ final readonly class TranslationRepository implements TranslationRepositoryInter
     {
     }
 
-    public function fetchBatch(string $dbConnection, string $entityType, array $entityIds, string $locale, array $fields): array
+    public function fetchBatch(string $dbConnection, string $entityType, array $entityIds, string $locale, array $fields, string $primaryKeyType = 'integer'): array
     {
         if ($entityIds === [] || $fields === []) {
             return [];
+        }
+
+        $idColumn = EntityReference::idColumn($primaryKeyType);
+        if ($primaryKeyType === 'integer') {
+            $driver    = $this->model->db->getPlatform();
+            $entityIds = array_map(static fn (string $id): RawSql => EntityReference::integerForQuery($id, $driver), $entityIds);
         }
 
         $previousQuery = $this->model->db->getLastQuery();
 
         try {
             return $this->model->where(['db_connection' => $dbConnection, 'entity_type' => $entityType, 'locale' => $locale])
-                ->whereIn('entity_id', $entityIds)
+                ->whereIn($idColumn, $entityIds)
                 ->whereIn('field_name', $fields)
                 ->findAll();
         } catch (DatabaseException|Error $e) {
@@ -80,14 +87,19 @@ final readonly class TranslationRepository implements TranslationRepositoryInter
 
         $db        = $this->model->db;
         $owner     = $db->transDepth === 0;
-        $first     = $translations[0];
-        $reference = new EntityReference($first->db_connection, $first->entity_type, $first->entity_id);
+        $reference = $translations[0]->reference();
+        $idColumn  = EntityReference::idColumn($reference->primaryKeyType);
+        $identity  = [$idColumn => $reference->idForQuery($db->getPlatform())] + ['entity_id' => null, 'entity_id_string' => null];
         $now       = Time::now('UTC')->format('Y-m-d H:i:s.u');
         $rows      = [];
 
         foreach ($translations as $translation) {
+            if ((array) $translation->reference() !== (array) $reference) {
+                throw InvalidTranslation::because('mismatchedReference');
+            }
+
             $key        = $translation->locale . ':' . $translation->field_name;
-            $rows[$key] = $translation->toRawArray() + ['created_at' => $now, 'updated_at' => $now];
+            $rows[$key] = $identity + $translation->toRawArray() + ['created_at' => $now, 'updated_at' => $now];
         }
 
         // Acquire duplicate-key locks consistently when two editors submit overlapping translations.
@@ -102,7 +114,7 @@ final readonly class TranslationRepository implements TranslationRepositoryInter
             }
 
             $builder  = $this->model->builder();
-            $affected = $builder->onConstraint(['db_connection', 'entity_type', 'entity_id', 'locale', 'field_name'])
+            $affected = $builder->onConstraint(['db_connection', 'entity_type', $idColumn, 'locale', 'field_name'])
                 ->updateFields(['translated_value', 'source_locale', 'source_hash', 'updated_at'])
                 ->upsertBatch(array_values($sorted));
             if ($affected === false || ! $db->transStatus()) {
@@ -156,6 +168,18 @@ final readonly class TranslationRepository implements TranslationRepositoryInter
     }
 
     /**
+     * @internal
+     */
+    public function checkIdSchema(EntityDefinition $source): void
+    {
+        if (! $this->usesConnection($source->database())) {
+            throw InvalidTranslation::because('translationFilterConnection');
+        }
+
+        (new IdentifierSchema($this->model->db))->check($source, $this->model->getTableName());
+    }
+
+    /**
      * @internal Compile the predicate for execution on the source connection.
      *
      * @param BaseConnection<mixed, mixed> $db
@@ -168,18 +192,11 @@ final readonly class TranslationRepository implements TranslationRepositoryInter
         $outerTable = $db->protectIdentifiers($source->table, true, false);
         $outerId    = $db->escapeIdentifier($outerTable) . '.' . $db->escapeIdentifier($source->primaryKey);
         $alias      = strcasecmp($outerTable, 'translation_match') === 0 ? 'translation_match_row' : 'translation_match';
-        $innerId    = $db->escapeIdentifier($alias) . '.' . $db->escapeIdentifier('entity_id');
-
-        // The storage key is text. Match its exact spelling without implicit numeric coercion or space padding.
-        $driver  = $db->getPlatform();
-        $idMatch = match ($driver) {
-            'MySQLi'  => "{$innerId} = CAST({$outerId} AS CHAR CHARACTER SET utf8mb4) COLLATE utf8mb4_0900_bin",
-            'SQLite3' => "{$innerId} = CAST({$outerId} AS TEXT) COLLATE BINARY",
-            'Postgre' => "{$innerId} = CAST({$outerId} AS TEXT) COLLATE \"C\"",
-            'SQLSRV'  => "CAST(CAST({$innerId} AS NVARCHAR(MAX)) AS VARBINARY(MAX)) = CAST(CAST({$outerId} AS NVARCHAR(MAX)) AS VARBINARY(MAX))",
-            'OCI8'    => "UTL_RAW.CAST_TO_RAW({$innerId}) = UTL_RAW.CAST_TO_RAW(CAST({$outerId} AS VARCHAR2(512)))",
-            default   => throw InvalidTranslation::because('translationFilterDriver', [$driver]),
-        };
+        $innerId    = $db->escapeIdentifier($alias) . '.' . $db->escapeIdentifier(EntityReference::idColumn($source->primaryKeyType));
+        $driver     = $db->getPlatform();
+        if (! in_array($driver, ['MySQLi', 'SQLite3', 'Postgre', 'SQLSRV', 'OCI8'], true)) {
+            throw InvalidTranslation::because('translationFilterDriver', [$driver]);
+        }
         $aliases = $db->aliasedTables;
 
         try {
@@ -191,7 +208,7 @@ final readonly class TranslationRepository implements TranslationRepositoryInter
                     'locale'        => $locale,
                     'field_name'    => $field,
                 ], null, true)
-                ->where(new RawSql($idMatch));
+                ->where(new RawSql("{$innerId} = {$outerId}"));
 
             if ($likeSide === null) {
                 $subquery->where('translated_value', $value, true);

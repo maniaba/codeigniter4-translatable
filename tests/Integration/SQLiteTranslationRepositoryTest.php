@@ -52,11 +52,17 @@ final class SQLiteTranslationRepositoryTest extends CIUnitTestCase
         }
 
         $identity = ['db_connection', 'entity_type', 'entity_id', 'locale', 'field_name'];
-        $text     = [...$identity, 'translated_value', 'source_locale', 'source_hash', 'created_at', 'updated_at'];
+        $text     = ['db_connection', 'entity_type', 'locale', 'field_name', 'translated_value', 'source_locale', 'source_hash', 'created_at', 'updated_at'];
         $forge    = Database::forge('translationSqlite');
-        $forge->addField(['id' => ['type' => 'INTEGER', 'auto_increment' => true]] + array_fill_keys($text, ['type' => 'TEXT']));
+        $forge->addField([
+            'id'               => ['type' => 'INTEGER', 'auto_increment' => true],
+            'entity_id'        => ['type' => 'INTEGER', 'null' => true],
+            'entity_id_string' => ['type' => 'TEXT', 'null' => true],
+        ] + array_fill_keys($text, ['type' => 'TEXT']));
+        $forge->addField('CHECK ((entity_id IS NULL) <> (entity_id_string IS NULL))');
         $forge->addPrimaryKey('id');
         $forge->addUniqueKey($identity);
+        $forge->addUniqueKey(['db_connection', 'entity_type', 'entity_id_string', 'locale', 'field_name']);
         $this->assertTrue($forge->createTable($config->table));
 
         $translation = new Translation([
