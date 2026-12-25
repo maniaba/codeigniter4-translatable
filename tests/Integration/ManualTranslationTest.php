@@ -245,7 +245,7 @@ final class ManualTranslationTest extends CIUnitTestCase
         try {
             foreach (['eins', 'zwei'] as $value) {
                 $process = proc_open(
-                    [PHP_BINARY, __DIR__ . '/../Support/ConcurrentWrite.php', self::$database->localization['DBPrefix'], (string) $id, $value],
+                    [PHP_BINARY, SUPPORTPATH . 'ConcurrentWrite.php', self::$database->localization['DBPrefix'], (string) $id, $value],
                     [['pipe', 'r'], ['pipe', 'w'], ['pipe', 'w']],
                     $pipes,
                 );

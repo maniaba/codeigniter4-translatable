@@ -4,9 +4,9 @@ parameters:
     level: 6
     paths:
         - src
-        - tests/Support/Article.php
-        - tests/Support/ArticleModel.php
-        - tests/Support/PortalModel.php
+        - tests/_support/Article.php
+        - tests/_support/ArticleModel.php
+        - tests/_support/PortalModel.php
     bootstrapFiles:
         - vendor/codeigniter4/framework/system/Test/bootstrap.php
     dynamicConstantNames:
