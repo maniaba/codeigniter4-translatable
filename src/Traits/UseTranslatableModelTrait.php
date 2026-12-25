@@ -7,7 +7,6 @@ namespace Maniaba\Translatable\Traits;
 use Closure;
 use CodeIgniter\Database\Query;
 use CodeIgniter\Entity\Entity;
-use Maniaba\Translatable\Enums\LikeSideEnum;
 use Maniaba\Translatable\Enums\TranslationWriteStateEnum;
 use Maniaba\Translatable\Exceptions\InvalidTranslation;
 use Maniaba\Translatable\TranslatedModelWrite;
@@ -77,7 +76,7 @@ trait UseTranslatableModelTrait
         return $this;
     }
 
-    public function likeTranslation(string $field, string $match, LikeSideEnum|string $side = LikeSideEnum::Both, ?string $locale = null): static
+    public function likeTranslation(string $field, string $match, string $side = 'both', ?string $locale = null): static
     {
         $this->where(service('translatable')->translationExists($this, $field, $match, $side, $locale));
 

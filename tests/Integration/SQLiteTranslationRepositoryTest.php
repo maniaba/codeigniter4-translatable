@@ -13,6 +13,7 @@ use Maniaba\Translatable\Config\Translatable;
 use Maniaba\Translatable\Contracts\TranslationRepositoryInterface;
 use Maniaba\Translatable\Entities\Translation;
 use Maniaba\Translatable\EntityReference;
+use Maniaba\Translatable\Exceptions\InvalidTranslation;
 use Maniaba\Translatable\Exceptions\StorageFailure;
 use Maniaba\Translatable\Models\TranslationModel;
 use Maniaba\Translatable\Repositories\TranslationRepository;
@@ -140,5 +141,9 @@ final class SQLiteTranslationRepositoryTest extends CIUnitTestCase
             is_cli($wasCli);
             Services::resetSingle('request');
         }
+
+        $this->expectException(InvalidTranslation::class);
+        $this->expectExceptionMessage(lang('Translatable.invalidLikeSide', ['invalid']));
+        $source->likeTranslation('title', 'Titel', 'invalid');
     }
 }

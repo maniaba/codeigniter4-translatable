@@ -12,7 +12,6 @@ use Config\Services;
 use InvalidArgumentException;
 use Maniaba\Translatable\Config\Translatable;
 use Maniaba\Translatable\EntityRegistry;
-use Maniaba\Translatable\Enums\LikeSideEnum;
 use Maniaba\Translatable\Enums\PrimaryKeyTypeEnum;
 use Maniaba\Translatable\Exceptions\InvalidDefinition;
 use Maniaba\Translatable\Models\TranslationModel;
@@ -89,7 +88,7 @@ final class IndexedTranslationFiltersTest extends CIUnitTestCase
             $this->assertStringContainsString($index, strtolower($this->explain($db, $sql)), $sql);
             $this->assertSame([$id], array_map(strval(...), array_column($query->asArray()->findAll(), 'source_id')));
 
-            $query = $model->whereIn($idField, $sourceIds)->likeTranslation('title', '100%_!', LikeSideEnum::Both, 'de');
+            $query = $model->whereIn($idField, $sourceIds)->likeTranslation('title', '100%_!', locale: 'de');
             $sql   = $query->builder()->getCompiledSelect(false);
             $this->assertDoesNotMatchRegularExpression('/\b(?:CAST|COLLATE|UTL_RAW)\b/i', $sql);
             $this->assertStringContainsString($index, strtolower($this->explain($db, $sql)), $sql);

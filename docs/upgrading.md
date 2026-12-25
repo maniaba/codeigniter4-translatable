@@ -10,6 +10,6 @@ The unreleased initial migration now creates a numeric `entity_id` and a text `e
 
 In model attributes and explicit `EntityReference` construction, replace `primaryKeyType: 'string'` with `primaryKeyType: PrimaryKeyTypeEnum::String` and `primaryKeyType: 'integer'` with `primaryKeyType: PrimaryKeyTypeEnum::Integer`. Applications reading `EntityReference::$primaryKeyType` now receive the enum and can use `->value` for its string representation.
 
-Update imports and type hints for the public enums to `PrimaryKeyTypeEnum`, `LikeSideEnum` and `StalePolicyEnum` in `Maniaba\Translatable\Enums`.
+Update imports and type hints for the public enums to `PrimaryKeyTypeEnum` and `StalePolicyEnum` in `Maniaba\Translatable\Enums`.
 
-Move the locale from the first to the last argument in positional calls to `whereTranslation()` and `likeTranslation()`. For example, use `whereTranslation('title', 'Anleitung', locale: 'de')` or `likeTranslation('title', 'Anleitung', LikeSideEnum::After, locale: 'de')`. Omit the locale to use the locale resolved by the package.
+Move the locale from the first to the last argument in positional calls to `whereTranslation()` and `likeTranslation()`. For example, use `whereTranslation('title', 'Anleitung', locale: 'de')` or `likeTranslation('title', 'Anleitung', 'after', locale: 'de')`. Omit the locale to use the locale resolved by the package.

@@ -17,7 +17,6 @@ use Maniaba\Translatable\Entities\Translation;
 use Maniaba\Translatable\EntityDefinition;
 use Maniaba\Translatable\EntityReference;
 use Maniaba\Translatable\Enums\FilterDriverEnum;
-use Maniaba\Translatable\Enums\LikeSideEnum;
 use Maniaba\Translatable\Enums\PrimaryKeyTypeEnum;
 use Maniaba\Translatable\Exceptions\InvalidTranslation;
 use Maniaba\Translatable\Exceptions\StorageFailure;
@@ -187,7 +186,7 @@ final readonly class TranslationRepository implements TranslationRepositoryInter
      *
      * @param BaseConnection<mixed, mixed> $db
      */
-    public function matchingTranslation(BaseConnection $db, EntityDefinition $source, string $locale, string $field, string $value, ?LikeSideEnum $likeSide): RawSql
+    public function matchingTranslation(BaseConnection $db, EntityDefinition $source, string $locale, string $field, string $value, ?string $likeSide): RawSql
     {
         if (! $this->usesConnection($db)) {
             throw InvalidTranslation::because('translationFilterConnection');
@@ -222,7 +221,7 @@ final readonly class TranslationRepository implements TranslationRepositoryInter
                     $literals['['] = $escape . '[';
                 }
 
-                $subquery->like('translated_value', strtr($value, $literals), $likeSide->value, true);
+                $subquery->like('translated_value', strtr($value, $literals), $likeSide, true);
             }
 
             return new RawSql('EXISTS (' . $subquery->getCompiledSelect(false) . ')');
