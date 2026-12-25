@@ -90,7 +90,7 @@ final class SQLiteTranslationRepositoryTest extends CIUnitTestCase
         [$updated]                     = $repository->upsertMany([$translation]);
         $this->assertSame($first->id, $updated->id);
         $this->assertSame('Neuer Titel', $repository->find($reference, 'de', 'title')->translated_value);
-        $this->assertCount(1, $repository->fetchBatch('source', 'articles', ['42'], 'de', ['title']));
+        $this->assertCount(1, $repository->fetchBatch('source', 'articles', ['42'], 'de', ['title'], $reference->primaryKeyType));
 
         try {
             $repository->delete($reference, field: 'title');
