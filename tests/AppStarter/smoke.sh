@@ -27,6 +27,16 @@ export CI_ENVIRONMENT=development
 php spark smoke:translations defaults
 cp "$checkout"/tests/AppStarter/Config/*.php app/Config/
 
+php spark translatable:check-definitions 'App\Models\SmokeSourceAlias' 'App\Models\SmokeSource'
+if definition_conflict="$(php spark translatable:check-definitions 'App\Models\SmokeSource' 'App\Models\ConflictingSmokeSource' 2>&1)"; then
+    echo 'The definition check accepted conflicting model identities.' >&2
+    exit 1
+fi
+if [[ "$definition_conflict" != *'default/smoke_source'* || "$definition_conflict" != *'App\Models\SmokeSource'* || "$definition_conflict" != *'App\Models\ConflictingSmokeSource'* ]]; then
+    printf '%s\n' "$definition_conflict" >&2
+    exit 1
+fi
+
 # Populate and read the config cache through the normal AppStarter boot path.
 sed -i 's/\$configCacheEnabled = false/\$configCacheEnabled = true/' app/Config/Optimize.php
 php spark migrate -n 'Maniaba\Translatable'

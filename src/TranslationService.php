@@ -151,6 +151,20 @@ final readonly class TranslationService
         $this->filterRepository()->checkIdSchema($this->registry->forModelClass($modelClass)->filterSource());
     }
 
+    /**
+     * @internal Validate the complete model list supplied to the Spark command.
+     *
+     * @param list<string> $modelClasses
+     */
+    public function checkDefinitions(array $modelClasses): void
+    {
+        $registry = new EntityRegistry($this->config);
+
+        foreach ($modelClasses as $modelClass) {
+            $registry->forModelClass($modelClass);
+        }
+    }
+
     private function filterRepository(): TranslationFilterRepositoryInterface
     {
         if (! $this->repository instanceof TranslationFilterRepositoryInterface) {
