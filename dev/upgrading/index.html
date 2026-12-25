@@ -783,10 +783,10 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
-  <a href="#storage-settings-and-supported-versions" class="md-nav__link">
+  <a href="#version-100" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Storage settings and supported versions
+        Version 1.0.0
       
     </span>
   </a>
@@ -894,10 +894,10 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
-  <a href="#storage-settings-and-supported-versions" class="md-nav__link">
+  <a href="#version-100" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Storage settings and supported versions
+        Version 1.0.0
       
     </span>
   </a>
@@ -996,20 +996,20 @@
 
 
 <h1 id="upgrading">Upgrading</h1>
-<h2 id="storage-settings-and-supported-versions">Storage settings and supported versions</h2>
-<p>The initial schema is intended for the package's first release. Choose the translation connection group, table name and prefix before running the migration. Preserve registered source connection identifiers and entity keys across application refactors. If they must change, migrate the stored identities explicitly before serving translations through the new keys.</p>
-<p>The minimum installable CI4 baseline is 4.7.7. Composer excluded the blueprint's proposed 4.6.0 baseline because of published advisories.</p>
+<h2 id="version-100">Version 1.0.0</h2>
+<p>For a new installation, follow the <a href="../installation/">installation guide</a> to configure storage and run the bundled migration.</p>
+<p>If you already use a development build, review the changes below before upgrading. CI4 records applied migrations, so an application that already ran the initial translation migration needs its own migration to bring an older table up to date. Preserve registered source connection identifiers and entity keys across application refactors. If they must change, migrate the stored identities explicitly before serving translations through the new keys.</p>
 <h2 id="migrate-older-development-declarations">Migrate older development declarations</h2>
 <p>Move source declarations from <code>Config\Translatable::$entities</code> and entity attributes to <code>#[Translatable]</code> on the source model. Keep the original <code>key</code> and <code>sourceConnection</code> values. Recreate service references from the model with <code>reference($model, $id)</code> so they carry the model class. Existing translation rows keep their identities.</p>
 <h2 id="convert-stored-primary-keys">Convert stored primary keys</h2>
-<p>The unreleased initial migration now creates a numeric <code>entity_id</code> and a text <code>entity_id_string</code>. Use the current migration for a clean installation. For an existing development table, preserve the translations before changing the schema and use each source model's declared key type when transferring its rows. A text key like <code>00042</code> belongs in <code>entity_id_string</code> and retains its leading zeros. Keep the inactive column <code>NULL</code>. Review the <a href="../usage/#identifier-schema">identifier schema</a> before using translation filters.</p>
+<p>The initial migration creates a numeric <code>entity_id</code> and a text <code>entity_id_string</code>. For an older table with a single ID column, preserve the translations before changing the schema and use each source model's declared key type when transferring its rows. A text key like <code>00042</code> belongs in <code>entity_id_string</code> and retains its leading zeros. Keep the inactive column <code>NULL</code>. Review the <a href="../usage/#identifier-schema">identifier schema</a> before using translation filters.</p>
 <p>In model attributes and explicit <code>EntityReference</code> construction, replace <code>primaryKeyType: 'string'</code> with <code>primaryKeyType: PrimaryKeyTypeEnum::String</code> and <code>primaryKeyType: 'integer'</code> with <code>primaryKeyType: PrimaryKeyTypeEnum::Integer</code>. Applications reading <code>EntityReference::$primaryKeyType</code> now receive the enum and can use <code>-&gt;value</code> for its string representation.</p>
 <p>Update imports and type hints for the public enums to <code>PrimaryKeyTypeEnum</code> and <code>StalePolicyEnum</code> in <code>Maniaba\Translatable\Enums</code>.</p>
 <h2 id="update-translation-filter-calls">Update translation filter calls</h2>
 <p>Move the locale from the first to the last argument in positional calls to <code>whereTranslation()</code> and <code>likeTranslation()</code>. For example, use <code>whereTranslation('title', 'Anleitung', locale: 'de')</code> or <code>likeTranslation('title', 'Anleitung', 'after', locale: 'de')</code>. Omit the locale to use the locale resolved by the package.</p>
 <p>Run the development schema check after updating models that filter by translated text. The source and storage must share a CI4 connection for SQL filters. If the app uses dedicated translation storage, the service can still localize previously selected results.</p>
 <h2 id="add-translation-versions-to-an-existing-development-table">Add translation versions to an existing development table</h2>
-<p>The unreleased initial migration now adds a non-null <code>version</code> column to the translation table for guarded edits. For an existing development database, preserve your rows, add a 32-character ASCII column with exact comparison on the translation table and populate it with opaque version tokens before upgrading the application. New writes replace those tokens. Clean installations get the column from the package migration.</p>
+<p>If your table predates guarded edits, add the <code>version</code> column from the initial migration. Preserve your rows, add a 32-character ASCII column with exact comparison and populate it with opaque version tokens before enforcing the non-null constraint and upgrading the application. New writes replace those tokens.</p>
 <h2 id="update-a-custom-translation-repository">Update a custom translation repository</h2>
 <p>Add <code>PrimaryKeyTypeEnum $primaryKeyType</code> as the required sixth parameter of your <code>fetchBatch()</code> method. Use the supplied type to interpret the IDs passed by a dataset. Implement the <a href="../reference/#storage-extension">optional repository interfaces</a> for SQL filters and schema checks, shared transactions or guarded writes as needed.</p>
 <h2 id="convert-timestamps-from-earlier-development-builds">Convert timestamps from earlier development builds</h2>

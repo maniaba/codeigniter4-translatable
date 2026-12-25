@@ -942,14 +942,9 @@
 </ul>
 <p>The source models can use other database groups. For an application-managed translation table, see the <a href="../database-layouts/#application-managed-storage">storage layout</a> and the <a href="../verification/">tested database drivers</a>.</p>
 <h2 id="install-with-composer">Install with Composer</h2>
-<p>After the package is published:</p>
+<p>Run this command from your CodeIgniter application.</p>
 <div class="highlight"><pre><span></span><code>composer<span class="w"> </span>require<span class="w"> </span>maniaba/codeigniter4-translatable
 </code></pre></div>
-<p>For development, put a checkout next to the application and register it as a Composer path repository. Run these commands from the application directory.</p>
-<div class="highlight"><pre><span></span><code>composer<span class="w"> </span>config<span class="w"> </span>repositories.translatable<span class="w"> </span><span class="s1">'{"type":"path","url":"../codeigniter4-translatable","options":{"versions":{"maniaba/codeigniter4-translatable":"dev-local"}}}'</span>
-composer<span class="w"> </span>require<span class="w"> </span>maniaba/codeigniter4-translatable:dev-local
-</code></pre></div>
-<p>Replace the directory in <code>url</code> with the checkout you want to test.</p>
 <h2 id="choose-translation-storage">Choose translation storage</h2>
 <p>The defaults use the application's default database group and a table named <code>translations</code>. Choose the group, table and connection prefix before migrating. CI4 applies the storage connection's prefix when creating and accessing the table.</p>
 <p>For dedicated storage, define a <code>localization</code> group in your application's database configuration, then add this file.</p>
@@ -965,10 +960,10 @@ composer<span class="w"> </span>require<span class="w"> </span>maniaba/codeignit
 </code></pre></div>
 <p>CI4 discovers the package service, config, language files and migration from its Composer namespace. Use <code>config('Translatable')</code> and <code>service('translatable')</code> so CI4 can resolve application overrides. See <a href="../configuration/">Configuration</a> for Registrar and service examples.</p>
 <h2 id="run-the-migration">Run the migration</h2>
-<p>For the default group, run:</p>
+<p>Run this command for the default database group.</p>
 <div class="highlight"><pre><span></span><code>php<span class="w"> </span>spark<span class="w"> </span>migrate<span class="w"> </span>-n<span class="w"> </span><span class="s1">'Maniaba\Translatable'</span>
 </code></pre></div>
-<p>For the dedicated group configured above, run:</p>
+<p>Use the group name explicitly for dedicated storage.</p>
 <div class="highlight"><pre><span></span><code>php<span class="w"> </span>spark<span class="w"> </span>migrate<span class="w"> </span>-g<span class="w"> </span>localization<span class="w"> </span>-n<span class="w"> </span><span class="s1">'Maniaba\Translatable'</span>
 </code></pre></div>
 <p>The package migration creates one shared data table. CI4 tracks migration history in its own migration table. Source tables belong to the application and are created by its own migrations.</p>
