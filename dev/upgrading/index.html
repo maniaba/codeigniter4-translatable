@@ -794,6 +794,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#update-imports-from-development-builds" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Update imports from development builds
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#migrate-older-development-declarations" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -905,6 +916,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#update-imports-from-development-builds" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Update imports from development builds
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#migrate-older-development-declarations" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -999,6 +1021,31 @@
 <h2 id="version-100">Version 1.0.0</h2>
 <p>For a new installation, follow the <a href="../installation/">installation guide</a> to configure storage and run the bundled migration.</p>
 <p>If you already use a development build, review the changes below before upgrading. CI4 records applied migrations, so an application that already ran the initial translation migration needs its own migration to bring an older table up to date. Preserve registered source connection identifiers and entity keys across application refactors. If they must change, migrate the stored identities explicitly before serving translations through the new keys.</p>
+<h2 id="update-imports-from-development-builds">Update imports from development builds</h2>
+<p>Update explicit imports and type declarations for classes that moved from the <code>Maniaba\Translatable</code> namespace before 1.0.0.</p>
+<table>
+<thead>
+<tr>
+<th>Class</th>
+<th>Namespace</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>EntityReference</code>, <code>TranslationFilterSource</code></td>
+<td><code>Maniaba\Translatable\Definition</code></td>
+</tr>
+<tr>
+<td><code>TranslatedModelWrite</code></td>
+<td><code>Maniaba\Translatable\Models</code></td>
+</tr>
+<tr>
+<td><code>TranslationDataset</code>, <code>TranslationCoverage</code></td>
+<td><code>Maniaba\Translatable\Reading</code></td>
+</tr>
+</tbody>
+</table>
+<p>These import changes require no database migration.</p>
 <h2 id="migrate-older-development-declarations">Migrate older development declarations</h2>
 <p>Move source declarations from <code>Config\Translatable::$entities</code> and entity attributes to <code>#[Translatable]</code> on the source model. Keep the original <code>key</code> and <code>sourceConnection</code> values. Recreate service references from the model with <code>reference($model, $id)</code> so they carry the model class. Existing translation rows keep their identities.</p>
 <h2 id="convert-stored-primary-keys">Convert stored primary keys</h2>

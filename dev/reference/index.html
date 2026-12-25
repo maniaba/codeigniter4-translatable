@@ -1169,7 +1169,7 @@
 <p>A source model normally uses its declared CI4 database group, or the group CI4 actually selected by default. For a custom connection, set the model attribute's <code>sourceFactory</code> to a trusted static callable returning the source model with the same connection as the caller. Pair it with an explicit <code>sourceConnection</code> identifier. A switched shared connection cannot be detected from object identity alone. Source and translation storage groups may refer to different databases.</p>
 <p>The service verifies persisted source text through a fresh native Builder with the model's table and CI4 soft-delete column. Set <code>sourceScope</code> in the attribute to a trusted static callable to add application predicates such as tenant scope. Apply source authorization in the host application, including for administrative reads and cleanup.</p>
 <h2 id="translation-service">Translation service</h2>
-<p>Obtain <code>Maniaba\Translatable\TranslationService</code> with <code>service('translatable')</code>. In the following table, <code>$reference</code> is an <code>EntityReference</code> from the source model or a bound entity.</p>
+<p>Obtain <code>Maniaba\Translatable\TranslationService</code> with <code>service('translatable')</code>. In the following table, <code>$reference</code> is a <code>Maniaba\Translatable\Definition\EntityReference</code> from the source model or a bound entity.</p>
 <table>
 <thead>
 <tr>
@@ -1237,6 +1237,7 @@
 </tbody>
 </table>
 <h2 id="model-trait">Model trait</h2>
+<p><code>withTranslations()</code> returns a <code>Maniaba\Translatable\Models\TranslatedModelWrite</code> chain.</p>
 <table>
 <thead>
 <tr>
@@ -1281,6 +1282,7 @@
 </table>
 <h2 id="entities-and-datasets">Entities and datasets</h2>
 <p>Use <code>UseTranslatableTrait</code> on a CI4 entity to expose <code>translationReference()</code>, <code>getTranslation($field, $locale = null)</code>, <code>translated($field, $locale = null)</code> and <code>toLocalizedArray($locale = null)</code>. See the <a href="../reading/#pick-the-right-read-method">read-method comparison</a> for return values and fallback. <code>TranslatableEntityInterface</code> lets application code type-hint entities that support these localized methods and binding.</p>
+<p>Import <code>TranslationDataset</code> and <code>TranslationCoverage</code> from <code>Maniaba\Translatable\Reading</code> when explicitly typing deferred results or coverage.</p>
 <table>
 <thead>
 <tr>
@@ -1335,7 +1337,7 @@
 <tbody>
 <tr>
 <td><code>TranslationFilterRepositoryInterface</code></td>
-<td>Model SQL filters and <code>translatable:check-ids</code>. The service supplies validated <code>TranslationFilterSource</code> metadata with the native connection, logical identity, source table and key type.</td>
+<td>Model SQL filters and <code>translatable:check-ids</code>. The service supplies validated <code>Maniaba\Translatable\Definition\TranslationFilterSource</code> metadata with the native connection, logical identity, source table and key type.</td>
 </tr>
 <tr>
 <td><code>ConnectionAwareTranslationRepositoryInterface</code></td>
