@@ -1,0 +1,1507 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="Store, edit and retrieve localized model content in CodeIgniter 4.">
+      
+      
+      
+        <link rel="canonical" href="https://maniaba.github.io/codeigniter4-translatable/1.0/reference/">
+      
+      
+        <link rel="prev" href="../troubleshooting/">
+      
+      
+        <link rel="next" href="../verification/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../assets/images/favicon.png">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.7.1">
+    
+    
+      
+        <title>Package API - CodeIgniter 4 Translatable</title>
+      
+    
+    
+      <link rel="stylesheet" href="../assets/stylesheets/main.484c7ddc.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Roboto:300,300i,400,400i,700,700i%7CRoboto+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
+      
+    
+    
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    <body dir="ltr">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#api-and-configuration" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+      <div data-md-color-scheme="default" data-md-component="outdated" hidden>
+        
+      </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href=".." title="CodeIgniter 4 Translatable" class="md-header__button md-logo" aria-label="CodeIgniter 4 Translatable" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            CodeIgniter 4 Translatable
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Package API
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/maniaba/codeigniter4-translatable" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    GitHub
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+
+<nav class="md-nav md-nav--primary" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href=".." title="CodeIgniter 4 Translatable" class="md-nav__button md-logo" aria-label="CodeIgniter 4 Translatable" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    CodeIgniter 4 Translatable
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/maniaba/codeigniter4-translatable" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    GitHub
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href=".." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Home
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Getting started
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Getting started
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../installation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Installation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../quick-start/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Quick start
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../configuration/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Configuration
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Guides
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Guides
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../usage/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Models and filters
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reading/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Localizing results
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../writing/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Editing and importing
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../events/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Events
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../database-layouts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Database layouts
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../troubleshooting/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Troubleshooting
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reference
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Reference
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Package API
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Package API
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#settings" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Settings
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#source-model-attribute" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Source model attribute
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#trusted-source-identity" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Trusted source identity
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#translation-service" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Translation service
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#model-trait" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Model trait
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#entities-and-datasets" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Entities and datasets
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#values-and-freshness" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Values and freshness
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#storage-extension" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Storage extension
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#exceptions" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Exceptions
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../verification/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Verification
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../upgrading/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Upgrading
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#settings" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Settings
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#source-model-attribute" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Source model attribute
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#trusted-source-identity" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Trusted source identity
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#translation-service" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Translation service
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#model-trait" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Model trait
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#entities-and-datasets" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Entities and datasets
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#values-and-freshness" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Values and freshness
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#storage-extension" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Storage extension
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#exceptions" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Exceptions
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+  
+    <a href="https://github.com/maniaba/codeigniter4-translatable/edit/develop/docs/reference.md" title="Edit this page" class="md-content__button md-icon" rel="edit">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M10 20H6V4h7v5h5v3.1l2-2V8l-6-6H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h4zm10.2-7c.1 0 .3.1.4.2l1.3 1.3c.2.2.2.6 0 .8l-1 1-2.1-2.1 1-1c.1-.1.2-.2.4-.2m0 3.9L14.1 23H12v-2.1l6.1-6.1z"/></svg>
+    </a>
+  
+  
+
+
+<h1 id="api-and-configuration">API and configuration</h1>
+<h2 id="settings">Settings</h2>
+<table>
+<thead>
+<tr>
+<th>Setting</th>
+<th>Default</th>
+<th>Effect</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>DBGroup</code></td>
+<td><code>null</code></td>
+<td>CI4 storage group, defaulting to the app's database <code>defaultGroup</code>.</td>
+</tr>
+<tr>
+<td><code>table</code></td>
+<td><code>translations</code></td>
+<td>Storage table name before the connection prefix.</td>
+</tr>
+<tr>
+<td><code>defaultLocale</code></td>
+<td><code>null</code></td>
+<td>Package-specific requested locale, ahead of CI4's request locale or CLI app default.</td>
+</tr>
+<tr>
+<td><code>defaultSourceLocale</code></td>
+<td><code>null</code></td>
+<td>Locale of original text when omitted from a model's declaration.</td>
+</tr>
+<tr>
+<td><code>supportedLocales</code></td>
+<td><code>[]</code></td>
+<td>Optional allowlist of target locales.</td>
+</tr>
+<tr>
+<td><code>fallbackLocales</code></td>
+<td><code>[]</code></td>
+<td>Ordered locale lists. Normalize and deduplicate entries, with a maximum of 16 entries per list and no cycles.</td>
+</tr>
+<tr>
+<td><code>batchSize</code></td>
+<td><code>500</code></td>
+<td>Maximum number of source identities per translation query.</td>
+</tr>
+<tr>
+<td><code>stalePolicy</code></td>
+<td><code>fallback</code></td>
+<td>Use <code>StalePolicyEnum::UseStale-&gt;value</code> in PHP or <code>use_stale</code> in <code>.env</code> to display stored translations from previous source versions.</td>
+</tr>
+<tr>
+<td><code>maxValueBytes</code></td>
+<td><code>1048576</code></td>
+<td>Maximum translated UTF-8 bytes per field.</td>
+</tr>
+</tbody>
+</table>
+<p>See <a href="../configuration/">Configuration</a> for application overrides and CI4 discovery.</p>
+<h2 id="source-model-attribute">Source model attribute</h2>
+<p>Import <code>Maniaba\Translatable\Attributes\Translatable</code> on the CI4 source model and declare the persisted fields. The attribute takes the following named arguments.</p>
+<table>
+<thead>
+<tr>
+<th>Argument</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>fields</code></td>
+<td>List of original text column names eligible for translation.</td>
+</tr>
+<tr>
+<td><code>key</code></td>
+<td>Stable entity key. Defaults to the source table name.</td>
+</tr>
+<tr>
+<td><code>sourceLocale</code></td>
+<td>Fixed language of the originals. Mutually exclusive with <code>sourceLocaleField</code>.</td>
+</tr>
+<tr>
+<td><code>sourceLocaleField</code></td>
+<td>Persisted column holding the original language per row.</td>
+</tr>
+<tr>
+<td><code>primaryKeyType</code></td>
+<td><code>PrimaryKeyTypeEnum::Integer</code> by default, or <code>PrimaryKeyTypeEnum::String</code> for textual primary keys.</td>
+</tr>
+<tr>
+<td><code>sourceConnection</code></td>
+<td>Stable logical identity for a <a href="../database-layouts/#bind-a-custom-source">custom source connection</a>.</td>
+</tr>
+<tr>
+<td><code>sourceFactory</code></td>
+<td>Trusted static callable that reconstructs the model on its declared source connection. Requires <code>sourceConnection</code>.</td>
+</tr>
+<tr>
+<td><code>sourceScope</code></td>
+<td>Trusted static callable adding predicates to source verification queries.</td>
+</tr>
+<tr>
+<td><code>aliasOf</code></td>
+<td>Canonical model class for a second model of the same source. Use as the sole argument on the alias.</td>
+</tr>
+<tr>
+<td><code>useModelValidationRules</code></td>
+<td>Reuse the canonical model's CI4 rules and messages for submitted translation fields. Defaults to <code>false</code>.</td>
+</tr>
+<tr>
+<td><code>validationRules</code></td>
+<td>CI4 rules keyed by translatable field. Overrides reused model rules.</td>
+</tr>
+<tr>
+<td><code>localeValidationRules</code></td>
+<td>CI4 rules keyed by canonicalizable target locale and field. Overrides general rules for that locale.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="trusted-source-identity">Trusted source identity</h2>
+<p>Each eligible model declares <code>#[Translatable(fields: [...])]</code>. The stored tuple is source connection, entity key and primary key. The entity key defaults to the model's table. Choose a permanent key if the table might be renamed. <code>primaryKeyType</code> defaults to <code>PrimaryKeyTypeEnum::Integer</code>, including for application-assigned keys. Use <code>primaryKeyType: PrimaryKeyTypeEnum::String</code> for text keys. Import the enum from <code>Maniaba\Translatable\Enums</code>. <code>EntityReference::entityId</code> and <code>Translation::$entity_id</code> expose the canonical ID as a string. A string key retains its case and leading zeros. Raw storage arrays expose the two nullable columns, <code>entity_id</code> and <code>entity_id_string</code>.</p>
+<p>References created by <code>$service-&gt;reference($model, $id)</code> or emitted by <code>$entity-&gt;translationReference()</code> include the model class. The service opens a fresh CI4 model or calls its declared factory, then checks the source identity against the reference. For a stored tuple or job payload, choose the known model in application code and rebuild the reference using the ID. Keep the source connection and key stable across model renames.</p>
+<p>Use <code>#[Translatable(aliasOf: ArticleModel::class)]</code> for a second model addressing the same table, connection, primary key and soft-delete metadata. Each other source must have a distinct connection and key pair. Run <a href="../database-layouts/#check-registered-definitions"><code>translatable:check-definitions</code></a> with all your model classes to catch conflicts across request paths.</p>
+<p>A source model normally uses its declared CI4 database group, or the group CI4 actually selected by default. For a custom connection, set the model attribute's <code>sourceFactory</code> to a trusted static callable returning the source model with the same connection as the caller. Pair it with an explicit <code>sourceConnection</code> identifier. A switched shared connection cannot be detected from object identity alone. Source and translation storage groups may refer to different databases.</p>
+<p>The service verifies persisted source text through a fresh native Builder with the model's table and CI4 soft-delete column. Set <code>sourceScope</code> in the attribute to a trusted static callable to add application predicates such as tenant scope. Apply source authorization in the host application, including for administrative reads and cleanup.</p>
+<h2 id="translation-service">Translation service</h2>
+<p>Obtain <code>Maniaba\Translatable\TranslationService</code> with <code>service('translatable')</code>. In the following table, <code>$reference</code> is a <code>Maniaba\Translatable\Definition\EntityReference</code> from the source model or a bound entity.</p>
+<table>
+<thead>
+<tr>
+<th>Method</th>
+<th>Return and behavior</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>reference($model, $id)</code></td>
+<td>Canonical reference for a known model and ID. Source existence is checked by operations that read the original.</td>
+</tr>
+<tr>
+<td><code>sourceHashes($reference, $fields)</code></td>
+<td>Field-to-fingerprint map for the current persisted originals.</td>
+</tr>
+<tr>
+<td><code>sourceHash($sourceLocale, $sourceValue)</code></td>
+<td>Static method to compute the hash for a known raw source snapshot.</td>
+</tr>
+<tr>
+<td><code>find($reference, $locale, $field)</code></td>
+<td>Stored <code>Translation</code> or <code>null</code>. Includes stale rows.</td>
+</tr>
+<tr>
+<td><code>listTranslations($reference, $locale = null)</code></td>
+<td>List of rows for one locale or all locales. Includes stale rows.</td>
+</tr>
+<tr>
+<td><code>put($reference, $locale, $field, $value, $expectedSourceHash = null, $expectedVersion = null)</code></td>
+<td>Saved <code>Translation</code>. The optional source hash and translation version guard their respective revisions.</td>
+</tr>
+<tr>
+<td><code>putIfMissing($reference, $locale, $field, $value, $expectedSourceHash = null)</code></td>
+<td>Inserted translation or <code>null</code> if that exact row already exists.</td>
+</tr>
+<tr>
+<td><code>putMany($reference, $locale, $values, $expectedSourceHashes = [])</code></td>
+<td>List of saved rows for a field map in one locale. All rows are saved atomically.</td>
+</tr>
+<tr>
+<td><code>delete($reference, $locale, $field)</code></td>
+<td>Boolean indicating whether the stored field was removed.</td>
+</tr>
+<tr>
+<td><code>deleteLocale($reference, $locale)</code></td>
+<td>Number of rows removed for the specified locale.</td>
+</tr>
+<tr>
+<td><code>deleteAll($reference)</code></td>
+<td>Number of rows removed for the source identity across all locales.</td>
+</tr>
+<tr>
+<td><code>dataset($model, $rows)</code></td>
+<td>Deferred dataset for an explicit selection on one model.</td>
+</tr>
+<tr>
+<td><code>datasetFrom($selections)</code></td>
+<td>Deferred dataset for a list of <code>['model' =&gt; $model, 'rows' =&gt; $rows]</code> selections in output order.</td>
+</tr>
+<tr>
+<td><code>attach($model, $entities)</code></td>
+<td>Deferred dataset bound to the supplied eligible CI4 entities.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="model-trait">Model trait</h2>
+<p><code>withTranslations()</code> returns a <code>Maniaba\Translatable\Models\TranslatedModelWrite</code> chain.</p>
+<table>
+<thead>
+<tr>
+<th>Method</th>
+<th>Return and behavior</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>saveLocalized($entity, $locale = null)</code></td>
+<td>Stores dirty translatable fields for the requested locale, or delegates a source-locale edit to the native save. See <a href="../writing/#save-an-edited-entity-in-the-current-locale">localized entity edits</a>.</td>
+</tr>
+<tr>
+<td><code>withTranslations($locale, $values, $expectedSourceHashes = [])</code></td>
+<td>One-use chain for a single CI4 <code>insert()</code>, <code>update()</code> or <code>save()</code>. Can accept more locales before the write.</td>
+</tr>
+<tr>
+<td><code>deleteTranslation($id, $locale, $field)</code></td>
+<td>Boolean indicating whether a stored field was removed.</td>
+</tr>
+<tr>
+<td><code>deleteTranslations($id, $locale)</code></td>
+<td>Number of rows removed for that locale.</td>
+</tr>
+<tr>
+<td><code>whereTranslation($field, $value, $locale = null)</code></td>
+<td>Current model with an exact stored-text filter.</td>
+</tr>
+<tr>
+<td><code>likeTranslation($field, $match, $side = 'both', $locale = null)</code></td>
+<td>Current model with a stored-text LIKE filter.</td>
+</tr>
+<tr>
+<td><code>whereHasTranslation($field, $locale = null)</code></td>
+<td>Current model with a filter for the presence of an exact stored row.</td>
+</tr>
+<tr>
+<td><code>whereMissingTranslation($field, $locale = null)</code></td>
+<td>Current model with a filter for the absence of an exact stored row.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="entities-and-datasets">Entities and datasets</h2>
+<p>Use <code>UseTranslatableTrait</code> on a CI4 entity to expose <code>translationReference()</code>, <code>getTranslation($field, $locale = null)</code>, <code>translated($field, $locale = null)</code> and <code>toLocalizedArray($locale = null)</code>. See the <a href="../reading/#pick-the-right-read-method">read-method comparison</a> for return values and fallback. <code>TranslatableEntityInterface</code> lets application code type-hint entities that support these localized methods and binding.</p>
+<p>Import <code>TranslationDataset</code> and <code>TranslationCoverage</code> from <code>Maniaba\Translatable\Reading</code> when explicitly typing deferred results or coverage.</p>
+<table>
+<thead>
+<tr>
+<th>Dataset method</th>
+<th>Return and behavior</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>getTranslation($reference, $field, $locale = null)</code></td>
+<td>Exact usable translation or <code>null</code> for a member of the dataset.</td>
+</tr>
+<tr>
+<td><code>coverage($reference, $field, $locale = null)</code></td>
+<td>Exact translation status and display locale. Available on trait entities as <code>translationCoverage($field, $locale = null)</code>.</td>
+</tr>
+<tr>
+<td><code>localized($locale = null)</code></td>
+<td>Localized projection of the result supplied to <code>dataset()</code> or <code>datasetFrom()</code>.</td>
+</tr>
+<tr>
+<td><code>preload($locale = null)</code></td>
+<td>Loads the requested locale if necessary.</td>
+</tr>
+<tr>
+<td><code>invalidate($locale = null)</code></td>
+<td>Clears one cached locale, or all cached locales when omitted.</td>
+</tr>
+<tr>
+<td><code>refresh($locale = null)</code></td>
+<td>Rereads the specified locale, or rereads previously loaded locales when omitted.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="values-and-freshness">Values and freshness</h2>
+<p>Locale tags support language, script, region and variant subtags. Underscores are normalized to hyphens and casing is canonicalized. Extensions, private-use tags and extlang forms are outside the supported grammar. The configured lists do not invoke language negotiation or recursively traverse other fallback lists.</p>
+<p><code>getTranslation()</code> uses the exact locale. <code>translated()</code> and <code>toLocalizedArray()</code> try the exact locale, then the configured fallback list, then original values. A request for the source locale uses originals immediately. An empty string is a stored translation. A missing or excluded row returns <code>null</code> from exact lookup. The original field can also be <code>null</code>. Creating a translation requires present, non-null source text. Provide the source locale through <code>sourceLocale</code> or a persisted <code>sourceLocaleField</code>.</p>
+<p><code>sourceHash()</code> hashes a JSON tuple of the fingerprint version <code>v1</code>, the canonical source locale and the exact raw source text. A source change stales only the rows whose field text or source language changed. A write checks the persisted source before upserting. A concurrent source change after this check can leave a detectable stale row, especially when storage and source are on different connections. When two writes match the same source revision, the last successful translation write wins.</p>
+<p>The package joins an existing storage transaction on the same CI4 connection. Its owner commits or rolls back. A package-owned transaction covers the entire <code>putMany()</code> operation. Source updates across different connections have their own transaction boundary.</p>
+<p>On a persisted <code>Translation</code> entity, <code>created_at</code> and <code>updated_at</code> use CI4's standard <code>$dates</code> handling. The repository writes timestamps in the application's timezone with microsecond precision. An upsert preserves <code>created_at</code> and refreshes <code>updated_at</code>. Use <code>toRawArray()</code> for the original database timestamp strings.</p>
+<h2 id="storage-extension">Storage extension</h2>
+<p>Implement <code>Maniaba\Translatable\Contracts\TranslationRepositoryInterface</code> to change persistence or inject a test repository. The service performs locale, identity, field and source validation. The repository implements <code>fetchBatch()</code>, <code>find()</code>, <code>listTranslations()</code>, <code>upsertMany()</code> and <code>delete()</code>. A batch fetch receives one source connection, entity key and locale, the IDs and fields, and the required <code>PrimaryKeyTypeEnum</code>. IDs arrive as canonical strings for both types. For example, a string ID of <code>'00042'</code> retains its leading zeros. <code>upsertMany()</code> must persist the prepared batch atomically, including batches with multiple locales. A field-specific delete must also specify the locale.</p>
+<p>Custom repositories receive prepared <code>Translation</code> entities populated with the same ID columns as persisted entities. Use <code>$translation-&gt;entity_id</code> for the canonical ID or <code>toRawArray()</code> for the separate numeric and string storage columns.</p>
+<p>The built-in repository implements these optional capabilities. Custom implementations can choose which to provide.</p>
+<table>
+<thead>
+<tr>
+<th>Interface</th>
+<th>Capability</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>TranslationFilterRepositoryInterface</code></td>
+<td>Model SQL filters and <code>translatable:check-ids</code>. The service supplies validated <code>Maniaba\Translatable\Definition\TranslationFilterSource</code> metadata with the native connection, logical identity, source table and key type.</td>
+</tr>
+<tr>
+<td><code>ConnectionAwareTranslationRepositoryInterface</code></td>
+<td>Join the source transaction in <code>withTranslations()</code>. Report a shared connection only when translation writes participate in transactions on the exact supplied CI4 instance.</td>
+</tr>
+<tr>
+<td><code>GuardedTranslationRepositoryInterface</code></td>
+<td><code>putIfMissing()</code> and version-checked <code>put()</code>. Persist a fresh opaque <code>version</code> on every successful write so older edits can detect changes.</td>
+</tr>
+<tr>
+<td><code>CommitAwareTranslationRepositoryInterface</code></td>
+<td>Dispatch <a href="../events/">translation events</a> once the store confirms its write committed.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="exceptions">Exceptions</h2>
+<p>Package exceptions extend <code>TranslationException</code> and use CI4 language files for their message text. Handle exceptions by type so the behavior remains the same in different application languages.</p>
+<table>
+<thead>
+<tr>
+<th>Exception</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>InvalidDefinition</code></td>
+<td>Source model is unregistered, ambiguous or declared with incompatible metadata.</td>
+</tr>
+<tr>
+<td><code>InvalidTranslation</code></td>
+<td>Invalid configuration, reference, locale, field or value, or an unsupported filter connection.</td>
+</tr>
+<tr>
+<td><code>TranslationValidationFailed</code></td>
+<td>A configured CI4 rule rejected submitted translation values. Includes the target locale and field errors.</td>
+</tr>
+<tr>
+<td><code>SourceNotFound</code></td>
+<td>Source verification found no eligible original.</td>
+</tr>
+<tr>
+<td><code>SourceRevisionConflict</code></td>
+<td>A supplied source fingerprint differs from the current original.</td>
+</tr>
+<tr>
+<td><code>TranslationVersionConflict</code></td>
+<td>The version supplied on a guarded edit differs from the saved version, or the translation was removed.</td>
+</tr>
+<tr>
+<td><code>StorageFailure</code></td>
+<td>Failure reported by translation persistence.</td>
+</tr>
+<tr>
+<td><code>IncompleteProjection</code></td>
+<td>A source key, field or language column needed for localization is absent.</td>
+</tr>
+<tr>
+<td><code>UnboundEntity</code></td>
+<td>An entity was accessed without a bound translation dataset.</td>
+</tr>
+</tbody>
+</table>
+<p>See <a href="../troubleshooting/">Troubleshooting</a> for common causes and fixes.</p>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+    
+      
+      <nav class="md-footer__inner md-grid" aria-label="Footer" >
+        
+          
+          <a href="../troubleshooting/" class="md-footer__link md-footer__link--prev" aria-label="Previous: Troubleshooting">
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+            </div>
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Previous
+              </span>
+              <div class="md-ellipsis">
+                Troubleshooting
+              </div>
+            </div>
+          </a>
+        
+        
+          
+          <a href="../verification/" class="md-footer__link md-footer__link--next" aria-label="Next: Verification">
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Next
+              </span>
+              <div class="md-ellipsis">
+                Verification
+              </div>
+            </div>
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M4 11v2h12l-5.5 5.5 1.42 1.42L19.84 12l-7.92-7.92L10.5 5.5 16 11z"/></svg>
+            </div>
+          </a>
+        
+      </nav>
+    
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "..", "features": ["content.action.edit", "content.code.copy", "navigation.footer", "navigation.top", "search.highlight"], "search": "../assets/javascripts/workers/search.2c215733.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": {"provider": "mike"}}</script>
+    
+    
+      <script src="../assets/javascripts/bundle.79ae519e.min.js"></script>
+      
+    
+  </body>
+</html>
