@@ -5,11 +5,31 @@
          <lastmod>2026-12-25</lastmod>
     </url>
     <url>
+         <loc>https://maniaba.github.io/codeigniter4-translatable/dev/configuration/</loc>
+         <lastmod>2026-12-25</lastmod>
+    </url>
+    <url>
+         <loc>https://maniaba.github.io/codeigniter4-translatable/dev/database-layouts/</loc>
+         <lastmod>2026-12-25</lastmod>
+    </url>
+    <url>
          <loc>https://maniaba.github.io/codeigniter4-translatable/dev/installation/</loc>
          <lastmod>2026-12-25</lastmod>
     </url>
     <url>
+         <loc>https://maniaba.github.io/codeigniter4-translatable/dev/quick-start/</loc>
+         <lastmod>2026-12-25</lastmod>
+    </url>
+    <url>
+         <loc>https://maniaba.github.io/codeigniter4-translatable/dev/reading/</loc>
+         <lastmod>2026-12-25</lastmod>
+    </url>
+    <url>
          <loc>https://maniaba.github.io/codeigniter4-translatable/dev/reference/</loc>
+         <lastmod>2026-12-25</lastmod>
+    </url>
+    <url>
+         <loc>https://maniaba.github.io/codeigniter4-translatable/dev/troubleshooting/</loc>
          <lastmod>2026-12-25</lastmod>
     </url>
     <url>
@@ -22,6 +42,10 @@
     </url>
     <url>
          <loc>https://maniaba.github.io/codeigniter4-translatable/dev/verification/</loc>
+         <lastmod>2026-12-25</lastmod>
+    </url>
+    <url>
+         <loc>https://maniaba.github.io/codeigniter4-translatable/dev/writing/</loc>
          <lastmod>2026-12-25</lastmod>
     </url>
 </urlset>
