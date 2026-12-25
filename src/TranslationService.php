@@ -392,6 +392,7 @@ final readonly class TranslationService
                 }
             }
             if ($values !== []) {
+                $definition->validateTranslations($target, $values);
                 $submissions[$target] = $submission;
             }
         }

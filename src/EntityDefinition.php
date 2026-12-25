@@ -13,9 +13,12 @@ use Maniaba\Translatable\Enums\PrimaryKeyTypeEnum;
 use Maniaba\Translatable\Exceptions\InvalidDefinition;
 use Maniaba\Translatable\Exceptions\InvalidTranslation;
 use Maniaba\Translatable\Exceptions\SourceNotFound;
+use Maniaba\Translatable\Exceptions\TranslationValidationFailed;
 
 /**
  * @internal
+ *
+ * @phpstan-import-type FieldValidationRule from TranslationAttribute
  */
 final readonly class EntityDefinition
 {
@@ -43,6 +46,11 @@ final readonly class EntityDefinition
      * @var BaseConnection<mixed, mixed>
      */
     private BaseConnection $db;
+
+    /**
+     * @var array<string, array<string, FieldValidationRule>>
+     */
+    private array $localeValidationRules;
 
     public function __construct(private Model $model, private TranslationAttribute $attribute, Translatable $config)
     {
@@ -88,6 +96,19 @@ final readonly class EntityDefinition
         ) {
             throw InvalidDefinition::because('invalidDefinition', [$model::class]);
         }
+
+        $this->assertValidationFields($attribute->validationRules);
+        $localeRules = [];
+
+        foreach ($attribute->localeValidationRules as $locale => $rules) {
+            $tag = Locales::canonical((string) $locale);
+            if (isset($localeRules[$tag])) {
+                throw InvalidDefinition::because('duplicateValidationLocale', [$tag]);
+            }
+            $this->assertValidationFields($rules);
+            $localeRules[$tag] = $rules;
+        }
+        $this->localeValidationRules = $localeRules;
     }
 
     public function assertModel(Model $model): void
@@ -118,6 +139,39 @@ final readonly class EntityDefinition
     {
         if (! in_array($field, $this->fields, true)) {
             throw InvalidTranslation::because('invalidField', [$field]);
+        }
+    }
+
+    /**
+     * @param array<string, string> $values
+     */
+    public function validateTranslations(string $locale, array $values): void
+    {
+        $rules     = $this->attribute->useModelValidationRules ? $this->model->getValidationRules() : [];
+        $overrides = array_replace($this->attribute->validationRules, $this->localeValidationRules[$locale] ?? []);
+        $rules     = array_intersect_key(array_replace($rules, $overrides), $values);
+        if ($rules === []) {
+            return;
+        }
+
+        $messages = $this->attribute->useModelValidationRules
+            ? array_diff_key($this->model->getValidationMessages(), $overrides)
+            : [];
+        $validation = service('validation', null, false);
+        if (! $validation->setRules($rules, $messages)->run($values, null, $this->model->__get('DBGroup'))) {
+            throw TranslationValidationFailed::forLocale($locale, $validation->getErrors());
+        }
+    }
+
+    /**
+     * @param array<string, FieldValidationRule> $rules
+     */
+    private function assertValidationFields(array $rules): void
+    {
+        foreach (array_keys($rules) as $field) {
+            if (! in_array($field, $this->fields, true)) {
+                throw InvalidDefinition::because('invalidValidationField', [$field]);
+            }
         }
     }
 

@@ -127,6 +127,9 @@ final class EntityRegistry
         ) {
             throw InvalidDefinition::because('invalidDefinition', [$class]);
         }
+        if ($attribute->aliasOf !== null && ($attribute->useModelValidationRules || $attribute->validationRules !== [] || $attribute->localeValidationRules !== [])) {
+            throw InvalidDefinition::because('invalidDefinition', [$class]);
+        }
 
         return $this->attributes[$class] = $attribute;
     }
