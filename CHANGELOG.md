@@ -14,6 +14,7 @@
 - Inspect exact-locale coverage and filter records by the presence or absence of stored translations.
 - Validate translation submissions with CI4 field rules, optional model-rule reuse and locale overrides.
 - Add create-only writes and version-checked edits to protect existing translations.
+- Pass the declared primary-key type to custom repositories and expose optional SQL filter and shared-connection capabilities.
 - Share storage configuration through abstract model and migration classes.
 - Compare integer or text primary keys directly against the matching indexed translation column on a shared connection. Add a development Spark command to verify column and index compatibility.
 - Expand the installation, editing, localization, and database guides and add a searchable API reference.

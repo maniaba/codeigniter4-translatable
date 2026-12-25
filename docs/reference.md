@@ -109,11 +109,17 @@ On a persisted `Translation` entity, `created_at` and `updated_at` use CI4's sta
 
 ## Storage extension
 
-Implement `Maniaba\Translatable\Contracts\TranslationRepositoryInterface` to change persistence or inject a test repository. The service performs locale, identity, field and source validation. The repository implements `fetchBatch()`, `find()`, `listTranslations()`, `upsertMany()` and `delete()`. A batch fetch uses one source connection, entity key and locale for the supplied IDs and fields. `upsertMany()` must persist the prepared batch atomically, including batches with multiple locales. A field-specific delete must also specify the locale.
+Implement `Maniaba\Translatable\Contracts\TranslationRepositoryInterface` to change persistence or inject a test repository. The service performs locale, identity, field and source validation. The repository implements `fetchBatch()`, `find()`, `listTranslations()`, `upsertMany()` and `delete()`. A batch fetch receives one source connection, entity key and locale, the IDs and fields, and a `PrimaryKeyTypeEnum`. IDs arrive as canonical strings for both types. For example, a string ID of `'00042'` retains its leading zeros. `upsertMany()` must persist the prepared batch atomically, including batches with multiple locales. A field-specific delete must also specify the locale.
 
-Custom repositories receive prepared `Translation` entities populated with the same ID columns as persisted entities. Use `$translation->entity_id` for the canonical ID or `toRawArray()` for the separate numeric and string storage columns. The model trait's SQL filters and schema check use the default SQL repository.
+Custom repositories receive prepared `Translation` entities populated with the same ID columns as persisted entities. Use `$translation->entity_id` for the canonical ID or `toRawArray()` for the separate numeric and string storage columns.
 
-Implement `GuardedTranslationRepositoryInterface` to support `putIfMissing()` and version-checked `put()` with a custom store. Persist a fresh opaque `version` on every successful write so older edits can detect changes.
+The built-in repository implements all three optional capabilities. Custom implementations can choose which to provide.
+
+| Interface | Capability |
+| --- | --- |
+| `TranslationFilterRepositoryInterface` | Model SQL filters and `translatable:check-ids`. The service supplies validated `TranslationFilterSource` metadata with the native connection, logical identity, source table and key type. |
+| `ConnectionAwareTranslationRepositoryInterface` | Join the source transaction in `withTranslations()`. Report a shared connection only when translation writes participate in transactions on the exact supplied CI4 instance. |
+| `GuardedTranslationRepositoryInterface` | `putIfMissing()` and version-checked `put()`. Persist a fresh opaque `version` on every successful write so older edits can detect changes. |
 
 ## Exceptions
 

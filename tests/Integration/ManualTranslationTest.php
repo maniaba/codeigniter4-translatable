@@ -16,6 +16,7 @@ use Config\Database;
 use Config\Services as AppServices;
 use Error;
 use Maniaba\Translatable\Config\Translatable;
+use Maniaba\Translatable\Contracts\ConnectionAwareTranslationRepositoryInterface;
 use Maniaba\Translatable\EntityReference;
 use Maniaba\Translatable\Enums\TranslationStatusEnum;
 use Maniaba\Translatable\Exceptions\IncompleteProjection;
@@ -1008,7 +1009,8 @@ final class ManualTranslationTest extends CIUnitTestCase
         }
     }
 
-    public function testModelWritesJoinAnExistingTransactionOnSharedStorage(): void
+    #[DataProvider('provideModelWritesJoinAnExistingTransactionOnSharedStorage')]
+    public function testModelWritesJoinAnExistingTransactionOnSharedStorage(bool $useCustomRepository): void
     {
         $this->useSharedStorage();
 
@@ -1016,6 +1018,15 @@ final class ManualTranslationTest extends CIUnitTestCase
         $id        = $this->sourceRecords();
         $reference = $this->service->reference($model, $id);
         $db        = Database::connect('tests');
+        if ($useCustomRepository) {
+            $native = new TranslationRepository(new TranslationModel($this->translations));
+            $custom = $this->createMock(ConnectionAwareTranslationRepositoryInterface::class);
+            $custom->expects($this->once())->method('usesConnection')->with($this->identicalTo($db))->willReturn(true);
+            $custom->expects($this->once())->method('upsertMany')->willReturnCallback($native->upsertMany(...));
+            $custom->method('listTranslations')->willReturnCallback($native->listTranslations(...));
+            $this->service = new TranslationService($custom, $this->translations);
+            AppServices::injectMock('translatable', $this->service);
+        }
         $this->assertTrue($db->transBegin());
 
         try {
@@ -1031,6 +1042,16 @@ final class ManualTranslationTest extends CIUnitTestCase
 
         $this->assertSame([], $this->service->listTranslations($reference));
         $this->assertSame('PORTAL', $model->find($id)->title);
+    }
+
+    /**
+     * @return iterable<string, array{bool}>
+     */
+    public static function provideModelWritesJoinAnExistingTransactionOnSharedStorage(): iterable
+    {
+        yield 'built-in repository' => [false];
+
+        yield 'custom repository' => [true];
     }
 
     public function testWhereTranslationFiltersPrefixedModelsByStoredValueAndSource(): void

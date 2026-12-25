@@ -10,7 +10,6 @@ use Maniaba\Translatable\Enums\StalePolicyEnum;
 use Maniaba\Translatable\Enums\TranslationStatusEnum;
 use Maniaba\Translatable\Exceptions\IncompleteProjection;
 use Maniaba\Translatable\Exceptions\InvalidTranslation;
-use Maniaba\Translatable\Repositories\TranslationRepository;
 
 /**
  * A deferred view of the translations for one selected source dataset.
@@ -279,10 +278,7 @@ final class TranslationDataset
         foreach ($groups as $connection => $types) {
             foreach ($types as $type => $group) {
                 foreach (array_chunk($group['ids'], $this->batchSize) as $ids) {
-                    $parameters = [(string) $connection, (string) $type, $ids, $locale, array_keys($group['fields'])];
-                    $rows       = $this->repository instanceof TranslationRepository
-                        ? $this->repository->fetchBatch(...$parameters, primaryKeyType: $group['primaryKeyType'])
-                        : $this->repository->fetchBatch(...$parameters);
+                    $rows = $this->repository->fetchBatch((string) $connection, (string) $type, $ids, $locale, array_keys($group['fields']), $group['primaryKeyType']);
 
                     foreach ($rows as $row) {
                         $reference                                        = new EntityReference($row->db_connection, $row->entity_type, $row->entity_id, primaryKeyType: $group['primaryKeyType']);

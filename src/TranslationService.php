@@ -9,7 +9,9 @@ use CodeIgniter\Database\RawSql;
 use CodeIgniter\Entity\Entity;
 use CodeIgniter\Model;
 use Maniaba\Translatable\Config\Translatable;
+use Maniaba\Translatable\Contracts\ConnectionAwareTranslationRepositoryInterface;
 use Maniaba\Translatable\Contracts\GuardedTranslationRepositoryInterface;
+use Maniaba\Translatable\Contracts\TranslationFilterRepositoryInterface;
 use Maniaba\Translatable\Contracts\TranslationRepositoryInterface;
 use Maniaba\Translatable\Entities\Translation;
 use Maniaba\Translatable\Enums\StalePolicyEnum;
@@ -17,7 +19,6 @@ use Maniaba\Translatable\Exceptions\IncompleteProjection;
 use Maniaba\Translatable\Exceptions\InvalidTranslation;
 use Maniaba\Translatable\Exceptions\SourceRevisionConflict;
 use Maniaba\Translatable\Exceptions\StorageFailure;
-use Maniaba\Translatable\Repositories\TranslationRepository;
 use stdClass;
 
 final readonly class TranslationService
@@ -135,11 +136,7 @@ final readonly class TranslationService
             }
         }
 
-        if (! $this->repository instanceof TranslationRepository) {
-            throw InvalidTranslation::because('translationFilterRepository');
-        }
-
-        return $this->repository->matchingTranslation($model->db, $definition, $locale, $field, $value, $likeSide, $negated);
+        return $this->filterRepository()->matchingTranslation($definition->filterSource(), $locale, $field, $value, $likeSide, $negated);
     }
 
     /**
@@ -150,11 +147,16 @@ final readonly class TranslationService
         if (ENVIRONMENT !== 'development') {
             throw InvalidTranslation::because('idSchemaDevelopment');
         }
-        if (! $this->repository instanceof TranslationRepository) {
+        $this->filterRepository()->checkIdSchema($this->registry->forModelClass($modelClass)->filterSource());
+    }
+
+    private function filterRepository(): TranslationFilterRepositoryInterface
+    {
+        if (! $this->repository instanceof TranslationFilterRepositoryInterface) {
             throw InvalidTranslation::because('translationFilterRepository');
         }
 
-        $this->repository->checkIdSchema($this->registry->forModelClass($modelClass));
+        return $this->repository;
     }
 
     public static function sourceHash(string $sourceLocale, ?string $sourceValue): string
@@ -360,7 +362,7 @@ final readonly class TranslationService
 
         $db            = $model->db;
         $owner         = $db->transDepth === 0;
-        $sharedStorage = $this->repository instanceof TranslationRepository && $this->repository->usesConnection($db);
+        $sharedStorage = $this->repository instanceof ConnectionAwareTranslationRepositoryInterface && $this->repository->usesConnection($db);
         if (! $owner && ! $sharedStorage) {
             throw InvalidTranslation::because('separateSourceTransaction');
         }

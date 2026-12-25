@@ -28,6 +28,10 @@ Run the development schema check after updating models that filter by translated
 
 The unreleased initial migration now adds a non-null `version` column to the translation table for guarded edits. For an existing development database, preserve your rows, add a 32-character ASCII column with exact comparison on the translation table and populate it with opaque version tokens before upgrading the application. New writes replace those tokens. Clean installations get the column from the package migration.
 
+## Update a custom translation repository
+
+Add `PrimaryKeyTypeEnum $primaryKeyType = PrimaryKeyTypeEnum::Integer` as the sixth parameter of your `fetchBatch()` method. Use the supplied type to interpret the IDs passed by a dataset. Implement the [optional repository interfaces](reference.md#storage-extension) for SQL filters and schema checks, shared transactions or guarded writes as needed.
+
 ## Convert timestamps from earlier development builds
 
 Earlier development builds wrote translation timestamps in UTC. If you keep those rows in an application that uses another timezone, convert their `created_at` and `updated_at` values to the application's timezone before mixing them with new writes.

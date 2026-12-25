@@ -88,4 +88,4 @@ public static function translatable(bool $getShared = true): TranslationService
 }
 ```
 
-A custom repository implements [`TranslationRepositoryInterface`](reference.md#storage-extension). The model's SQL filters use the package SQL repository.
+A custom repository implements [`TranslationRepositoryInterface`](reference.md#storage-extension) for persistence. Implement the optional filter capability to support model SQL filters and the development schema check.

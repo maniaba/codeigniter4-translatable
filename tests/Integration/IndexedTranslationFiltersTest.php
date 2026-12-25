@@ -70,7 +70,7 @@ final class IndexedTranslationFiltersTest extends CIUnitTestCase
             );
 
             $this->seedOtherTranslations($db, $table, $column);
-            $repository->checkIdSchema($registry->forModel($model));
+            $repository->checkIdSchema($registry->forModel($model)->filterSource());
         }
 
         // Collect statistics with both key types present in the shared table.
@@ -140,7 +140,7 @@ final class IndexedTranslationFiltersTest extends CIUnitTestCase
 
         $this->expectException(InvalidDefinition::class);
         $this->expectExceptionMessage('text nocase');
-        $repository->checkIdSchema((new EntityRegistry($config))->forModel($model));
+        $repository->checkIdSchema((new EntityRegistry($config))->forModel($model)->filterSource());
     }
 
     private function installDatabaseConfig(string $driver): Translatable
