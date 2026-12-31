@@ -208,17 +208,21 @@ If a view already loaded a translation you changed or deleted, [refresh its data
 
 ## Copy current translations to new records
 
-This recipe uses the unreleased `putBatch()` API with MySQLi and a shared
-storage connection. The application owns authorization, the list of languages,
+This recipe uses the unreleased `putBatch()` API with a shared storage
+connection. Its null version guards are create-only writes, so the driver must
+be MySQLi, SQLite3 or Postgre. The application owns authorization, the list of languages,
 and the mapping from existing records to **new, independent** records.
 Moving a record without changing its identity requires no copy.
 
-Start the transaction before creating the copies. Work on one bounded page of
-IDs at a time. In this example, `$copies` maps each authorized source ID to
-one new destination ID. The application has already locked the originals and
-created destinations with identical raw text and source language. Select the
-actual key, the language column and the fields to copy. Here the article model
-uses an integer key named `id` and a language column named `language`.
+Work on one bounded page of IDs at a time and give each page its own
+transaction: start it before creating the destinations of the page and commit
+it after `putBatch()` succeeds. In this example, `$copies` maps each authorized
+source ID to one new destination ID. The application has already created the
+destinations of the page with identical raw text and source language. Select
+the actual key, the language column and the fields to copy. Here the article
+model uses an integer key named `id`, a language column named `language` and
+an entity return type. With an array return type, use `$article` directly
+instead of `$article->toRawArray()`.
 
 ```php
 use Maniaba\Translatable\Enums\TranslationStatusEnum;
@@ -258,7 +262,10 @@ originals and stale rows. The dataset shares reads across the page for each
 language and any configured fallback candidates.
 
 The destination hash guard checks its persisted language and text against
-the original snapshot. The null version guard requires a new translation,
-so a retry cannot overwrite an independent edit. Each copy receives its own
-version. Roll back the entire outer transaction on a conflict or other error.
-Before retrying, reload the mapping and omit already completed copies.
+the original snapshot, so the originals need no database lock. A source edit
+after the snapshot leaves each copy consistent with its own destination, and a
+destination edit raises `SourceRevisionConflict`. The null version guard
+requires a new translation, so a retry cannot overwrite an independent edit.
+Each copy receives its own version. On a conflict or other error, roll back the
+page's transaction. Before retrying, reload the mapping and omit the pages that
+were already committed.

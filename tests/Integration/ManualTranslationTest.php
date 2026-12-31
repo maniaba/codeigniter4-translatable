@@ -1859,6 +1859,18 @@ final class ManualTranslationTest extends CIUnitTestCase
         }
         $this->assertSame('Manual revision', $service->find($edited, 'en', 'body')->translated_value);
         $this->assertNull($service->find($service->reference($model, $draft), 'en', 'body'));
+
+        // The destination fingerprint protects the copy without locking the originals.
+        $model->update($draft, ['body' => 'Edited destination']);
+
+        try {
+            $service->putBatch($model, 'en', [$draft => $values[$draft]], [$draft => $hashes[$draft]], [$draft => $versions[$draft]]);
+            $this->fail('A changed destination must reject the copied translation.');
+        } catch (BatchTranslationFailed $failure) {
+            $this->assertSame((string) $draft, $failure->entityId);
+            $this->assertInstanceOf(SourceRevisionConflict::class, $failure->getPrevious());
+        }
+        $this->assertNull($service->find($service->reference($model, $draft), 'en', 'body'));
     }
 
     public function testChunkCountDeduplicatesIdsAndKeepsSourcesSeparate(): void
