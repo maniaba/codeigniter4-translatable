@@ -232,7 +232,7 @@ final readonly class EntityDefinition
 
         $driver = $this->db->getPlatform();
         $ids    = array_map(static fn (EntityReference $ref) => $ref->idForQuery($driver), $references);
-        $result = $query->select($columns)->whereIn($this->primaryKey, $ids)->limit(count($ids))->get();
+        $result = $query->select($columns)->whereIn($this->primaryKey, $ids)->get();
         if ($result === false) {
             throw SourceNotFound::because('sourceReadFailure');
         }

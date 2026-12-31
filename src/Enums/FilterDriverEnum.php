@@ -14,4 +14,12 @@ enum FilterDriverEnum: string
     case Postgre = 'Postgre';
     case SQLSRV  = 'SQLSRV';
     case OCI8    = 'OCI8';
+
+    /**
+     * CI4 compiles Builder ignore() as a duplicate-key no-op only for these drivers.
+     */
+    public static function supportsInsertIgnore(string $platform): bool
+    {
+        return in_array(self::tryFrom($platform), [self::MySQLi, self::SQLite3, self::Postgre], true);
+    }
 }

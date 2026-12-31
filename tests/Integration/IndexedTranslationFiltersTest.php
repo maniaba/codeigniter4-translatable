@@ -12,9 +12,12 @@ use Config\Services;
 use InvalidArgumentException;
 use Maniaba\Translatable\Config\Translatable;
 use Maniaba\Translatable\Definition\EntityRegistry;
+use Maniaba\Translatable\Enums\FilterDriverEnum;
 use Maniaba\Translatable\Enums\PrimaryKeyTypeEnum;
+use Maniaba\Translatable\Exceptions\BatchTranslationFailed;
 use Maniaba\Translatable\Exceptions\InvalidDefinition;
 use Maniaba\Translatable\Exceptions\InvalidTranslation;
+use Maniaba\Translatable\Exceptions\TranslationVersionConflict;
 use Maniaba\Translatable\Models\TranslationModel;
 use Maniaba\Translatable\Repositories\TranslationRepository;
 use Maniaba\Translatable\Tests\Support\IndexedNumberSource;
@@ -167,6 +170,66 @@ final class IndexedTranslationFiltersTest extends CIUnitTestCase
         $db->table('probe_num')->where('source_id', 7)->update(['title' => $original . '.']);
         $row = $model->select($text->with("{$text} AS display_title"))->asArray()->find(7);
         $this->assertSame($original . '.', $row['display_title']);
+    }
+
+    #[DataProvider('provideFiltersUseTheTypedIdentityIndexes')]
+    #[PreserveGlobalState(false)]
+    #[RunInSeparateProcess]
+    public function testPutBatchWritesThroughTheTypedIdentityIndexes(string $driver): void
+    {
+        $config = $this->installDatabaseConfig($driver);
+        $db     = Database::connect('indexedFilters');
+        $this->createSchema($db);
+        Factories::injectMock('config', Translatable::class, $config);
+        Services::resetSingle('translatable');
+        $service = service('translatable');
+
+        foreach ([[new IndexedNumberSource(), ['7', '8', '9']], [new IndexedTextSource(), ['00042', '42', 'Ž']]] as [$model, $ids]) {
+            $table = (string) $model->__get('table');
+
+            foreach ($ids as $id) {
+                $db->table($table)->insert(['source_id' => $service->reference($model, $id)->idForQuery($driver), 'title' => 'Original ' . $id]);
+            }
+            [$first, $second, $third] = $ids;
+
+            $saved = $service->putBatch($model, 'de', [$second => ['title' => 'Zwei'], $first => ['title' => 'Eins']]);
+            $this->assertSame('Eins', $saved[$first]['title']->translated_value);
+            $this->assertSame($second, $saved[$second]['title']->entity_id);
+
+            $version = $saved[$first]['title']->version;
+            $updated = $service->putBatch($model, 'de', [$first => ['title' => 'Eins neu']], expectedVersions: [$first => ['title' => $version]]);
+            $this->assertNotSame($version, $updated[$first]['title']->version);
+            $this->assertSame('Eins neu', $service->find($service->reference($model, $first), 'de', 'title')?->translated_value);
+
+            try {
+                $service->putBatch($model, 'de', [$first => ['title' => 'Late']], expectedVersions: [$first => ['title' => $version]]);
+                $this->fail('A stale version guard must reject the batch.');
+            } catch (BatchTranslationFailed $failure) {
+                $this->assertInstanceOf(TranslationVersionConflict::class, $failure->getPrevious());
+            }
+
+            if (! FilterDriverEnum::supportsInsertIgnore($driver)) {
+                try {
+                    $service->putBatch($model, 'de', [$third => ['title' => 'Drei']], expectedVersions: [$third => ['title' => null]]);
+                    $this->fail('Create-only batch guards require a supported ignore clause.');
+                } catch (InvalidTranslation $error) {
+                    $this->assertSame(lang('Translatable.insertIfMissingDriver', [$driver]), $error->getMessage());
+                }
+
+                continue;
+            }
+
+            $created = $service->putBatch($model, 'de', [$third => ['title' => 'Drei']], expectedVersions: [$third => ['title' => null]]);
+            $this->assertSame('Drei', $created[$third]['title']->translated_value);
+
+            try {
+                $service->putBatch($model, 'de', [$third => ['title' => 'Again']], expectedVersions: [$third => ['title' => null]]);
+                $this->fail('A create-only guard must preserve the existing translation.');
+            } catch (BatchTranslationFailed $failure) {
+                $this->assertInstanceOf(TranslationVersionConflict::class, $failure->getPrevious());
+            }
+            $this->assertSame('Drei', $service->find($service->reference($model, $third), 'de', 'title')?->translated_value);
+        }
     }
 
     /**

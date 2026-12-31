@@ -1559,13 +1559,29 @@ final class ManualTranslationTest extends CIUnitTestCase
         $model->update($b, ['language' => 'de']);
         $initial = $this->service->putBatch($model, 'en', [$a => ['title' => 'Old', 'body' => 'Keep']]);
         $title   = $initial[$a]['title'];
-        $saved   = $this->service->putBatch(
-            $model,
-            'en',
-            [$a => ['title' => 'Updated'], $b => ['title' => 'Created', 'body' => 'Body']],
-            [$a => ['title' => $title->source_hash]],
-            [$a => ['title' => $title->version], $b => ['title' => null]],
-        );
+        $events  = [];
+        $onSaved = static function (TranslationSaved $event) use (&$events): void {
+            $events[] = [$event->reference->entityId, $event->kind, $event->fieldsByLocale];
+        };
+        Events::on(TranslationSaved::name(), $onSaved);
+
+        try {
+            $saved = $this->service->putBatch(
+                $model,
+                'en',
+                [$a => ['title' => 'Updated'], $b => ['title' => 'Created', 'body' => 'Body']],
+                [$a => ['title' => $title->source_hash]],
+                [$a => ['title' => $title->version], $b => ['title' => null]],
+            );
+        } finally {
+            Events::removeListener(TranslationSaved::name(), $onSaved);
+        }
+
+        $this->assertSame([
+            [(string) $a, TranslationWriteKindEnum::Updated, ['en' => ['title']]],
+            [(string) $b, TranslationWriteKindEnum::Upserted, ['en' => ['body']]],
+            [(string) $b, TranslationWriteKindEnum::Created, ['en' => ['title']]],
+        ], $events);
 
         $this->assertSame('Updated', $saved[$a]['title']->translated_value);
         $this->assertNotSame($title->version, $saved[$a]['title']->version);
@@ -1690,6 +1706,35 @@ final class ManualTranslationTest extends CIUnitTestCase
                 $this->assertInstanceOf($cause, $error->getPrevious());
             }
         }
+    }
+
+    public function testPutBatchWritesRowsInIdentityOrder(): void
+    {
+        $this->useSharedStorage();
+        $model   = new ArticleModel();
+        [$a, $b] = $this->datasetRows(2);
+        $writes  = [];
+        $onQuery = static function (Query $query) use (&$writes): void {
+            if (str_starts_with($query->getQuery(), 'INSERT') && str_contains($query->getQuery(), 'shared_translations')) {
+                $writes[] = $query->getQuery();
+            }
+        };
+        Events::on('DBQuery', $onQuery);
+
+        try {
+            $this->service->putBatch($model, 'en', [$b => ['title' => 'B title', 'body' => 'B body'], $a => ['title' => 'A title']]);
+        } finally {
+            Events::removeListener('DBQuery', $onQuery);
+        }
+
+        // Overlapping batches lock duplicate keys in the same order regardless of the caller's order.
+        $this->assertCount(1, $writes);
+        $expected = ["{$a}\0title" => 'A title', "{$b}\0body" => 'B body', "{$b}\0title" => 'B title'];
+        ksort($expected, SORT_STRING);
+        $positions = array_map(static fn (string $value): int => (int) strpos($writes[0], "'{$value}'"), $expected);
+        $sorted    = $positions;
+        sort($sorted);
+        $this->assertSame($sorted, array_values($positions), $writes[0]);
     }
 
     public function testPutBatchRejectsSeparateStorage(): void

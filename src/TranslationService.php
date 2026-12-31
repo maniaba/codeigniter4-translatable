@@ -415,7 +415,17 @@ final readonly class TranslationService
         });
 
         foreach ($rows as $key => $saved) {
-            $this->notifySaved($references[$key], array_values($saved));
+            // Report each guard type with the same kind as put(), putIfMissing() and putMany().
+            $byKind = ['upserted' => [], 'created' => [], 'updated' => []];
+
+            foreach ($saved as $field => $translation) {
+                $kind            = ! array_key_exists($field, $guards[$key]) ? 'upserted' : ($guards[$key][$field] === null ? 'created' : 'updated');
+                $byKind[$kind][] = $translation;
+            }
+
+            foreach ($byKind as $kind => $translations) {
+                $this->notifySaved($references[$key], $translations, TranslationWriteKindEnum::from($kind));
+            }
         }
 
         return $rows;
