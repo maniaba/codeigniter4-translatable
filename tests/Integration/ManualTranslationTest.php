@@ -931,8 +931,15 @@ final class ManualTranslationTest extends CIUnitTestCase
             $this->service->putMany($ref, 'en', ['title' => 'Title', 'body' => 'Optional note']);
             $this->fail('A null source outside the allowlist was translated.');
         } catch (InvalidTranslation $error) {
-            $this->assertSame(lang('Translatable.invalidSource', ['body']), $error->getMessage());
+            $this->assertSame(lang('Translatable.nullSource', ['body']), $error->getMessage());
             $this->assertSame([], $this->service->listTranslations($ref));
+        }
+
+        try {
+            $this->service->putMany($ref, 'en', ['body' => 'Optional note'], ['body' => TranslationService::sourceHash('bs', 'Older text')]);
+            $this->fail('A stale fingerprint hid the missing nullable declaration.');
+        } catch (InvalidTranslation $error) {
+            $this->assertSame(lang('Translatable.nullSource', ['body']), $error->getMessage());
         }
         $article       = $model->find($id);
         $article->body = 'Draft';

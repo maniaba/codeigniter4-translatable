@@ -662,7 +662,10 @@ final readonly class TranslationService
         $hashes       = [];
 
         foreach (array_keys($fields) as $field) {
-            $hashes[$field] = self::sourceHash($sourceLocale, $this->sourceText($source, $field));
+            $original = $this->sourceText($source, $field);
+            // Report a missing opt-in before comparing a caller's source fingerprint.
+            $definition->assertSourceValue($field, $original);
+            $hashes[$field] = self::sourceHash($sourceLocale, $original);
         }
 
         $idColumns                                       = ['entity_id' => null, 'entity_id_string' => null];
@@ -678,7 +681,6 @@ final readonly class TranslationService
                 if ($target === $sourceLocale) {
                     throw InvalidTranslation::because('sourceLocale');
                 }
-                $definition->assertSourceValue($field, $source[$field]);
 
                 $prepared[] = new Translation([
                     'db_connection' => $reference->dbConnection,

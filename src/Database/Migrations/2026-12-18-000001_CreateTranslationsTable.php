@@ -44,7 +44,7 @@ final class CreateTranslationsTable extends BaseMigration
         if (! $this->forge->createTable($this->table, false, [
             'ENGINE'                => 'InnoDB',
             'DEFAULT CHARACTER SET' => 'utf8mb4',
-            'COLLATE'               => 'utf8mb4_unicode_ci',
+            'COLLATE'               => self::MYSQL_TEXT_COLLATION,
         ])) {
             throw StorageFailure::because('storageFailure');
         }

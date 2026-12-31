@@ -3,6 +3,8 @@
 ## Unreleased
 
 - Models can opt into translating optional columns with `nullableSourceFields`. The original stays null and later edits to the source text trigger the existing freshness checks. The default write policy is unchanged.
+- A write for a `NULL` original outside `nullableSourceFields` now raises `InvalidTranslation` with the `nullSource` message before any source fingerprint comparison.
+- `TranslationService::localizedValue()` returns a `RawSql` display value for projections, predicates and ordering through the new `LocalizedValueRepositoryInterface`. The default repository builds a portable expression for every filter driver with `use_stale`, and for MySQLi, Postgre and SQLSRV with `fallback`. Each candidate locale is a single-row lookup on the typed identity index.
 
 ## 1.0.0
 
