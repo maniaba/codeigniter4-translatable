@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Models can opt into translating optional columns with `nullableSourceFields`. The original stays null and later edits to the source text trigger the existing freshness checks. The default write policy is unchanged.
+- A write for a `NULL` original outside `nullableSourceFields` now raises `InvalidTranslation` with the `nullSource` message before any source fingerprint comparison.
 
 ## 1.0.0
 

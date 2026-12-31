@@ -44,6 +44,11 @@ final readonly class EntityDefinition
     private ?string $deletedField;
 
     /**
+     * @var array<string, true>
+     */
+    private array $nullableSourceFields;
+
+    /**
      * @var BaseConnection<mixed, mixed>
      */
     private BaseConnection $db;
@@ -109,6 +114,7 @@ final readonly class EntityDefinition
             }
             $nullable[$field] = true;
         }
+        $this->nullableSourceFields = $nullable;
 
         $this->assertValidationFields($attribute->validationRules);
         $localeRules = [];
@@ -154,8 +160,8 @@ final readonly class EntityDefinition
 
     public function assertSourceValue(string $field, ?string $value): void
     {
-        if ($value === null && ! in_array($field, $this->attribute->nullableSourceFields, true)) {
-            throw InvalidTranslation::because('invalidSource', [$field]);
+        if ($value === null && ! isset($this->nullableSourceFields[$field])) {
+            throw InvalidTranslation::because('nullSource', [$field]);
         }
     }
 

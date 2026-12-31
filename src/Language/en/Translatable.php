@@ -33,6 +33,7 @@ return [
     'sourceMissing'                => 'The source record does not exist or is outside the registered source scope.',
     'sourceReadFailure'            => 'The source database could not read the registered record.',
     'invalidSource'                => 'The source field {0} must contain UTF-8 text.',
+    'nullSource'                   => 'The source field {0} is NULL. Declare it in nullableSourceFields to translate it.',
     'incompleteProjection'         => 'The source projection is missing its persisted column {0}.',
     'inconsistentProjection'       => 'The dataset contains conflicting source snapshots for the same identity.',
     'unboundEntity'                => 'This entity is missing a translation context. Fetch it with the primary key and the translation callback enabled.',
