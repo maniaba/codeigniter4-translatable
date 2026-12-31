@@ -14,20 +14,23 @@ use Error;
 use Maniaba\Translatable\Contracts\CommitAwareTranslationRepositoryInterface;
 use Maniaba\Translatable\Contracts\ConnectionAwareTranslationRepositoryInterface;
 use Maniaba\Translatable\Contracts\GuardedTranslationRepositoryInterface;
+use Maniaba\Translatable\Contracts\LocalizedValueRepositoryInterface;
 use Maniaba\Translatable\Contracts\TranslationFilterRepositoryInterface;
 use Maniaba\Translatable\Database\IdentifierSchema;
+use Maniaba\Translatable\Database\MySQLLocalizedValue;
 use Maniaba\Translatable\Database\TranslationTransaction;
 use Maniaba\Translatable\Definition\EntityReference;
 use Maniaba\Translatable\Definition\TranslationFilterSource;
 use Maniaba\Translatable\Entities\Translation;
 use Maniaba\Translatable\Enums\FilterDriverEnum;
 use Maniaba\Translatable\Enums\PrimaryKeyTypeEnum;
+use Maniaba\Translatable\Enums\StalePolicyEnum;
 use Maniaba\Translatable\Exceptions\InvalidTranslation;
 use Maniaba\Translatable\Exceptions\StorageFailure;
 use Maniaba\Translatable\Exceptions\TranslationVersionConflict;
 use Maniaba\Translatable\Models\TranslationModel;
 
-final readonly class TranslationRepository implements CommitAwareTranslationRepositoryInterface, ConnectionAwareTranslationRepositoryInterface, GuardedTranslationRepositoryInterface, TranslationFilterRepositoryInterface
+final readonly class TranslationRepository implements CommitAwareTranslationRepositoryInterface, ConnectionAwareTranslationRepositoryInterface, GuardedTranslationRepositoryInterface, LocalizedValueRepositoryInterface, TranslationFilterRepositoryInterface
 {
     private const array UPDATED_FIELDS = ['translated_value', 'source_locale', 'source_hash', 'version', 'updated_at'];
 
@@ -248,6 +251,22 @@ final readonly class TranslationRepository implements CommitAwareTranslationRepo
         }
 
         (new IdentifierSchema($this->model->db))->check($source, $this->model->getTableName());
+    }
+
+    public function localizedValue(
+        TranslationFilterSource $source,
+        string $field,
+        array $locales,
+        ?string $sourceLocale,
+        ?string $sourceLocaleField,
+        StalePolicyEnum $stalePolicy,
+        ?string $tableAlias,
+    ): RawSql {
+        if (! $this->usesConnection($source->database)) {
+            throw InvalidTranslation::because('translationFilterConnection');
+        }
+
+        return (new MySQLLocalizedValue($this->model))->expression($source, $field, $locales, $sourceLocale, $sourceLocaleField, $stalePolicy, $tableAlias);
     }
 
     public function matchingTranslation(TranslationFilterSource $source, string $locale, string $field, ?string $value, ?string $likeSide, bool $negated = false): RawSql

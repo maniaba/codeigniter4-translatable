@@ -77,6 +77,35 @@ Filters include stored translations from previous source revisions. Fallback and
 
 Both filters require the source model and translation storage to use the same shared `DBGroup`. A filter throws `InvalidTranslation` when the connections differ, even on the same server. The service can still store, retrieve and localize translations across independent database groups. The filter compares the source primary key directly with the indexed ID column selected by the model declaration.
 
+### Query the displayed value
+
+The default repository supports `localizedValue()` on MySQL 8.0.17 or newer via MySQLi, with a shared source and translation connection and UTF-8 text columns. The method returns a CI4 `RawSql` expression for the raw stored field with the same language and freshness decisions as a [localized dataset](reading.md#fallback-and-stale-source-text). Entity getters, HTML rendering and other presentation formatting run separately.
+
+```php
+$model = model(\App\Models\ArticleModel::class, false);
+$text = service('translatable')->localizedValue($model, 'title', 'de-CH');
+
+// Treat LIKE metacharacters as literal input. CI4 binds and quotes the search value.
+$escape = $model->db->likeEscapeChar;
+$match = strtr($needle, [$escape => $escape . $escape, '%' => $escape . '%', '_' => $escape . '_']);
+$rows = $model->select('id')
+    ->select($text->with("{$text} AS display_title"))
+    ->like($text, $match)
+    ->orderBy('display_title', 'ASC')
+    ->orderBy('id', 'ASC')
+    ->paginate(20);
+```
+
+The SQL predicate applies before the count and page limit. The original is returned immediately for the source language. Otherwise the query tries the requested locale and its configured fallbacks in order, skipping the source language. The default policy excludes stale translations. `use_stale` allows them. A stored empty string stops fallback. If all candidates miss, the expression returns the raw original, including `NULL`.
+
+Pass a simple table alias such as `tableAlias: 'a'` when the source is joined as `articles a`. Without an alias, the package uses the source table with the connection's prefix. Include the original key, source language and translatable field in derived tables. Keep result aliases distinct from persisted fields so an edited model retains its original attributes. Choose field names, aliases and sort directions in trusted application code. Keep the `RawSql` object for `select()` and `like()`. For a null check, pass `$text->with("{$text} IS NULL")` to `where()`. To sort without projecting a value, use `orderBy((string) $text, 'ASC', false)`.
+
+The default expression uses `utf8mb4_unicode_ci` for combining translations with originals. Keep source locale values valid and restrict requested target locales to the configured allowlist. Unsupported drivers, separate connections and repositories without the localized-value capability raise `InvalidTranslation`.
+
+#### Inspect a large query
+
+Run `EXPLAIN` on the compiled list and count queries with representative data. For an indexed category filter and an integer source ID, an expected plan has a range or reference lookup on the category index, followed by a dependent scalar subquery on `uq_translation` using the source connection, entity type and outer ID. Text keys use `uq_translation_string`. The subquery selects at most one row per source. Ordering by a localized expression can require a filesort, and a leading wildcard search evaluates each candidate. Apply selective indexed source predicates first and check examined rows on production-sized data.
+
 ### Identifier schema
 
 Models use integer keys by default, including when `$useAutoIncrement` is false. Pass a PHP integer or a decimal integer string. The service canonicalizes leading zeros and accepts signed 64-bit integers. MySQLi and OCI8 storage also accept nonnegative integers through `18446744073709551615`. The source column must be able to store the ID.

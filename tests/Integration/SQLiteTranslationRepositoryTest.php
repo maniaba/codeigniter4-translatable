@@ -114,6 +114,13 @@ final class SQLiteTranslationRepositoryTest extends CIUnitTestCase
         $service = new TranslationService($repository, $config);
         Services::injectMock('translatable', $service);
         $source = new SQLiteSearchKeyModel();
+
+        try {
+            $service->localizedValue($source, 'title');
+            $this->fail('The MySQL expression requires a supported driver.');
+        } catch (InvalidTranslation $exception) {
+            $this->assertSame(lang('Translatable.localizedValueDriver'), $exception->getMessage());
+        }
         $service->put($service->reference($source, '42'), 'de', 'title', 'Titel');
         $service->put($service->reference($source, 'Ž'), 'de', 'title', '100%_! Titel');
         $service->put($service->reference($source, '00042'), 'fr', 'title', 'Titel');
