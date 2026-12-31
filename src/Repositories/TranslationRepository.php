@@ -17,7 +17,7 @@ use Maniaba\Translatable\Contracts\GuardedTranslationRepositoryInterface;
 use Maniaba\Translatable\Contracts\LocalizedValueRepositoryInterface;
 use Maniaba\Translatable\Contracts\TranslationFilterRepositoryInterface;
 use Maniaba\Translatable\Database\IdentifierSchema;
-use Maniaba\Translatable\Database\MySQLLocalizedValue;
+use Maniaba\Translatable\Database\LocalizedValueExpression;
 use Maniaba\Translatable\Database\TranslationTransaction;
 use Maniaba\Translatable\Definition\EntityReference;
 use Maniaba\Translatable\Definition\TranslationFilterSource;
@@ -266,7 +266,7 @@ final readonly class TranslationRepository implements CommitAwareTranslationRepo
             throw InvalidTranslation::because('translationFilterConnection');
         }
 
-        return (new MySQLLocalizedValue($this->model))->expression($source, $field, $locales, $sourceLocale, $sourceLocaleField, $stalePolicy, $tableAlias);
+        return (new LocalizedValueExpression($this->model))->expression($source, $field, $locales, $sourceLocale, $sourceLocaleField, $stalePolicy, $tableAlias);
     }
 
     public function matchingTranslation(TranslationFilterSource $source, string $locale, string $field, ?string $value, ?string $likeSide, bool $negated = false): RawSql
