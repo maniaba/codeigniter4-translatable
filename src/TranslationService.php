@@ -356,7 +356,7 @@ final readonly class TranslationService
      * @param array<string, mixed> $row
      * @param array<string, mixed> $changes
      *
-     * @return array<string, string>|null Null delegates a source-locale edit to the native model.
+     * @return array<string, string|null>|null Null delegates a source-locale edit to the native model.
      */
     public function writeLocalizedEntity(Model $model, TranslationBinding $binding, array $row, array $changes, ?string $locale): ?array
     {
@@ -400,10 +400,8 @@ final readonly class TranslationService
         $hashes    = [];
 
         foreach (array_intersect_key($changes, $fields) as $field => $value) {
-            if (! array_key_exists($field, $snapshot['values'])) {
-                throw IncompleteProjection::because('incompleteProjection', [$field]);
-            }
-            $original = $this->sourceText($snapshot['values'], $field) ?? throw InvalidTranslation::because('invalidSource', [$field]);
+            $original = $this->sourceText($snapshot['values'], $field);
+            $definition->assertSourceValue($field, $original);
             if (! is_string($value)) {
                 throw InvalidTranslation::because('invalidValue', [$field]);
             }
@@ -541,9 +539,7 @@ final readonly class TranslationService
                 if ($target === $sourceLocale) {
                     throw InvalidTranslation::because('sourceLocale');
                 }
-                if ($source[$field] === null) {
-                    throw InvalidTranslation::because('invalidSource', [$field]);
-                }
+                $definition->assertSourceValue($field, $source[$field]);
 
                 $prepared[] = new Translation([
                     'db_connection' => $reference->dbConnection,
@@ -597,6 +593,9 @@ final readonly class TranslationService
      */
     private function sourceText(array $source, string $field): ?string
     {
+        if (! array_key_exists($field, $source)) {
+            throw IncompleteProjection::because('incompleteProjection', [$field]);
+        }
         $value = $source[$field];
         if ($value !== null && (! is_string($value) || ! mb_check_encoding($value, 'UTF-8'))) {
             throw InvalidTranslation::because('invalidSource', [$field]);

@@ -38,6 +38,7 @@ use Maniaba\Translatable\Tests\Support\Article;
 use Maniaba\Translatable\Tests\Support\ArticleModel;
 use Maniaba\Translatable\Tests\Support\ErpModel;
 use Maniaba\Translatable\Tests\Support\InjectedPortalModel;
+use Maniaba\Translatable\Tests\Support\NullableArticleModel;
 use Maniaba\Translatable\Tests\Support\PortalModel;
 use Maniaba\Translatable\Tests\Support\ScopedPortalModel;
 use Maniaba\Translatable\Tests\Support\SearchKeyModel;
@@ -868,6 +869,74 @@ final class ManualTranslationTest extends CIUnitTestCase
         yield 'package default' => ['de', 'de', 'en'];
 
         yield 'request locale' => [null, 'en', 'de'];
+    }
+
+    public function testNullableSourcePreservesNullAndTracksTheOriginalRevision(): void
+    {
+        $model = model(NullableArticleModel::class, false);
+        $id    = $model->insert(['title' => 'Naslov', 'language' => 'bs', 'body' => null]);
+        $ref   = $this->service->reference($model, $id);
+        $hash  = TranslationService::sourceHash('bs', null);
+        $this->assertSame(['body' => $hash], $this->service->sourceHashes($ref, ['body']));
+        $stored = $this->service->putIfMissing($ref, 'en', 'body', '', $hash);
+        $this->assertSame('', $model->find($id)->translated('body', 'en'));
+        $this->service->put($ref, 'en', 'body', 'Optional note', $hash, $stored->version);
+        $article = $model->find($id);
+        $this->assertNull($article->translated('body', 'bs'));
+        $this->assertSame('Optional note', $article->translated('body', 'en'));
+        $this->assertTrue($this->service->delete($ref, 'en', 'body'));
+        $this->assertNull($model->find($id)->translated('body', 'en'));
+
+        $this->service->putMany($ref, 'en', ['body' => 'Draft', 'title' => 'Title']);
+        $model->update($id, ['body' => 'Napomena']);
+        $article = $model->find($id);
+        $this->assertSame(TranslationStatusEnum::Stale, $article->translationCoverage('body', 'en')->status);
+        $this->assertSame('Napomena', $article->translated('body', 'en'));
+        $this->assertSame('Title', $article->translated('title', 'en'));
+
+        $this->expectException(SourceRevisionConflict::class);
+        $this->service->put($ref, 'en', 'body', 'Late edit', $hash);
+    }
+
+    public function testNullableSourceModelWritesRestoreNullAndRequireASelectedColumn(): void
+    {
+        $model = model(NullableArticleModel::class, false);
+        $id    = $model->withTranslations('en', ['body' => 'Initial'])
+            ->insert(['title' => 'Naslov', 'language' => 'bs', 'body' => null]);
+
+        /** @var Article $article */
+        $article = $model->find($id);
+        $this->assertSame('Initial', $article->translated('body', 'en'));
+        $article->body = 'Changed';
+        $this->assertTrue($model->saveLocalized($article, 'en'));
+        $this->assertNull($article->toRawArray()['body']);
+        $this->assertFalse($article->hasChanged('body'));
+        $this->assertSame('Changed', $article->translated('body', 'en'));
+        $this->assertNull($model->find($id)->body);
+
+        $partial       = $model->select('article_id, language')->find($id);
+        $partial->body = 'Missing from source snapshot';
+        $this->expectException(IncompleteProjection::class);
+        $model->saveLocalized($partial, 'en');
+    }
+
+    public function testNullSourceStillRequiresExplicitOptIn(): void
+    {
+        $model = model(ArticleModel::class, false);
+        $id    = $model->insert(['title' => 'Naslov', 'language' => 'bs', 'body' => null]);
+        $ref   = $this->service->reference($model, $id);
+
+        try {
+            $this->service->putMany($ref, 'en', ['title' => 'Title', 'body' => 'Optional note']);
+            $this->fail('A null source outside the allowlist was translated.');
+        } catch (InvalidTranslation $error) {
+            $this->assertSame(lang('Translatable.invalidSource', ['body']), $error->getMessage());
+            $this->assertSame([], $this->service->listTranslations($ref));
+        }
+        $article       = $model->find($id);
+        $article->body = 'Draft';
+        $this->expectException(InvalidTranslation::class);
+        $model->saveLocalized($article, 'en');
     }
 
     public function testSaveLocalizedInTheSourceLocaleUsesNativeModelValidationAndSave(): void
