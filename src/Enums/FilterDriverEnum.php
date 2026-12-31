@@ -22,4 +22,14 @@ enum FilterDriverEnum: string
     {
         return in_array(self::tryFrom($platform), [self::MySQLi, self::SQLite3, self::Postgre], true);
     }
+
+    /**
+     * Oracle compiles updateBatch() as MERGE, which cannot update the version column matched in its ON clause.
+     */
+    public static function supportsVersionedBatchUpdate(string $platform): bool
+    {
+        $driver = self::tryFrom($platform);
+
+        return $driver !== null && $driver !== self::OCI8;
+    }
 }

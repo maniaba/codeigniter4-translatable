@@ -203,6 +203,9 @@ final readonly class TranslationRepository implements BatchTranslationRepository
         if ($creates !== [] && ! FilterDriverEnum::supportsInsertIgnore($platform)) {
             throw InvalidTranslation::because('insertIfMissingDriver', [$platform]);
         }
+        if ($updates !== [] && ! FilterDriverEnum::supportsVersionedBatchUpdate($platform)) {
+            throw InvalidTranslation::because('batchVersionDriver', [$platform]);
+        }
 
         // Acquire duplicate-key and row locks in one order when concurrent batches overlap.
         $ordered = static function (array $rows): array {

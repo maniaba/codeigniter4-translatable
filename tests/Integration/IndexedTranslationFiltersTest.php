@@ -199,15 +199,25 @@ final class IndexedTranslationFiltersTest extends CIUnitTestCase
             $this->assertSame($second, $saved[$second]['title']->entity_id);
 
             $version = $saved[$first]['title']->version;
-            $updated = $service->putBatch($model, 'de', [$first => ['title' => 'Eins neu']], expectedVersions: [$first => ['title' => $version]]);
-            $this->assertNotSame($version, $updated[$first]['title']->version);
-            $this->assertSame('Eins neu', $service->find($service->reference($model, $first), 'de', 'title')?->translated_value);
+            if (FilterDriverEnum::supportsVersionedBatchUpdate($driver)) {
+                $updated = $service->putBatch($model, 'de', [$first => ['title' => 'Eins neu']], expectedVersions: [$first => ['title' => $version]]);
+                $this->assertNotSame($version, $updated[$first]['title']->version);
+                $this->assertSame('Eins neu', $service->find($service->reference($model, $first), 'de', 'title')?->translated_value);
 
-            try {
-                $service->putBatch($model, 'de', [$first => ['title' => 'Late']], expectedVersions: [$first => ['title' => $version]]);
-                $this->fail('A stale version guard must reject the batch.');
-            } catch (BatchTranslationFailed $failure) {
-                $this->assertInstanceOf(TranslationVersionConflict::class, $failure->getPrevious());
+                try {
+                    $service->putBatch($model, 'de', [$first => ['title' => 'Late']], expectedVersions: [$first => ['title' => $version]]);
+                    $this->fail('A stale version guard must reject the batch.');
+                } catch (BatchTranslationFailed $failure) {
+                    $this->assertInstanceOf(TranslationVersionConflict::class, $failure->getPrevious());
+                }
+            } else {
+                try {
+                    $service->putBatch($model, 'de', [$first => ['title' => 'Eins neu']], expectedVersions: [$first => ['title' => $version]]);
+                    $this->fail('Version-guarded batch updates require a driver that can update the matched version.');
+                } catch (InvalidTranslation $error) {
+                    $this->assertSame(lang('Translatable.batchVersionDriver', [$driver]), $error->getMessage());
+                }
+                $this->assertSame($version, $service->find($service->reference($model, $first), 'de', 'title')?->version);
             }
 
             if (! FilterDriverEnum::supportsInsertIgnore($driver)) {

@@ -149,7 +149,7 @@ Both guards run in the storage statement for one translation and join an existin
 
 ## Save multiple records
 
-`putBatch()` is unreleased. The built-in repository requires transactional tables and the same shared CI4 connection for the source and translation storage. Unguarded and version-guarded fields work with every driver in the [filter driver list](usage.md#filter-records-by-stored-translations). A null version guard (create only) requires MySQLi, SQLite3 or Postgre, like `putIfMissing()`. Authorize the IDs and fields before calling the service. The service checks the registered source scope, soft deletion, field rules and each row's source language.
+`putBatch()` is unreleased. The built-in repository requires transactional tables and the same shared CI4 connection for the source and translation storage. Unguarded fields work with every driver in the [filter driver list](usage.md#filter-records-by-stored-translations). A version token guard requires MySQLi, SQLite3, Postgre or SQLSRV, because Oracle cannot update the matched version in the `MERGE` that CI4 compiles for `updateBatch()`. A null version guard (create only) requires MySQLi, SQLite3 or Postgre, like `putIfMissing()`. Authorize the IDs and fields before calling the service. The service checks the registered source scope, soft deletion, field rules and each row's source language.
 
 ```php
 $model = model(ArticleModel::class, false);
