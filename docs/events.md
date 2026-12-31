@@ -1,6 +1,6 @@
 # Translation events
 
-Subscribe to translation changes with CI4's native `Events` class. The service sends one typed event per affected source record after translation storage commits. A multi-field or multi-locale write for one record sends one event. A [multi-record batch](writing.md#save-multiple-records) sends an `Upserted` event for each saved ID after the entire batch commits, even when some fields have version guards.
+Subscribe to translation changes with CI4's native `Events` class. The service sends one typed event per affected source record after translation storage commits. A multi-field or multi-locale write for one record sends one event. A [multi-record batch](writing.md#save-multiple-records) sends its events after the entire batch commits, one per saved ID and guard type: `Upserted` for unguarded fields, `Created` for null version guards and `Updated` for version tokens.
 
 | Name | Payload | When it is sent |
 | --- | --- | --- |

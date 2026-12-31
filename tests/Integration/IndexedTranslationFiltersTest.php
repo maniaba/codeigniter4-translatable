@@ -12,12 +12,17 @@ use Config\Services;
 use InvalidArgumentException;
 use Maniaba\Translatable\Config\Translatable;
 use Maniaba\Translatable\Definition\EntityRegistry;
+use Maniaba\Translatable\Enums\FilterDriverEnum;
 use Maniaba\Translatable\Enums\PrimaryKeyTypeEnum;
+use Maniaba\Translatable\Exceptions\BatchTranslationFailed;
 use Maniaba\Translatable\Exceptions\InvalidDefinition;
+use Maniaba\Translatable\Exceptions\InvalidTranslation;
+use Maniaba\Translatable\Exceptions\TranslationVersionConflict;
 use Maniaba\Translatable\Models\TranslationModel;
 use Maniaba\Translatable\Repositories\TranslationRepository;
 use Maniaba\Translatable\Tests\Support\IndexedNumberSource;
 use Maniaba\Translatable\Tests\Support\IndexedTextSource;
+use Maniaba\Translatable\TranslationService;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\PreserveGlobalState;
 use PHPUnit\Framework\Attributes\RunInSeparateProcess;
@@ -27,6 +32,8 @@ use PHPUnit\Framework\Attributes\RunInSeparateProcess;
  */
 final class IndexedTranslationFiltersTest extends CIUnitTestCase
 {
+    private const string WRAPPED_IDENTITY = '/\b(?:LOWER|UPPER|CAST|CONVERT|REPLACE)\s*\(\s*[`"\[]?localized_\w+[`"\]]?\.[`"\[]?(?:db_connection|entity_type|entity_id|entity_id_string|locale|field_name)\b/i';
+
     #[DataProvider('provideFiltersUseTheTypedIdentityIndexes')]
     public function testFiltersUseTheTypedIdentityIndexes(string $driver): void
     {
@@ -94,12 +101,18 @@ final class IndexedTranslationFiltersTest extends CIUnitTestCase
             $this->assertStringContainsString($index, strtolower($this->explain($db, $sql)), $sql);
             $this->assertSame([$id], array_map(strval(...), array_column($query->asArray()->findAll(), 'source_id')));
 
-            if ($driver === 'MySQLi') {
-                $text  = $service->localizedValue($model, 'title', 'de');
+            foreach (self::localizedPolicies($driver) as $policy) {
+                $text = $this->localizedService($repository, $config, $policy)->localizedValue($model, 'title', 'de');
+                // Functions may wrap the original or the source language, never an indexed identity column.
+                $this->assertDoesNotMatchRegularExpression(self::WRAPPED_IDENTITY, (string) $text);
+                $this->assertDoesNotMatchRegularExpression('/\b(?:ORDER BY|LIMIT|FETCH|TOP)\b/i', (string) $text);
                 $query = $model->whereIn($idField, $sourceIds)->like($text, '100!%!_!!');
                 $sql   = $query->builder()->getCompiledSelect(false);
                 $this->assertStringContainsString($index, strtolower($this->explain($db, $sql)), $sql);
-                $this->assertSame([$id], array_map(strval(...), array_column($query->asArray()->findAll(), 'source_id')));
+                if ($driver === 'MySQLi') {
+                    $this->assertFullIdentityLookup($db, $sql);
+                }
+                $this->assertSame([$id], array_map(strval(...), array_column($query->asArray()->findAll(), 'source_id')), $policy);
             }
 
             $this->assertTrue($service->delete($reference, 'de', 'title'));
@@ -125,6 +138,102 @@ final class IndexedTranslationFiltersTest extends CIUnitTestCase
         }
     }
 
+    #[DataProvider('provideFiltersUseTheTypedIdentityIndexes')]
+    #[PreserveGlobalState(false)]
+    #[RunInSeparateProcess]
+    public function testLocalizedValueFingerprintMatchesSourceHash(string $driver): void
+    {
+        $config = $this->installDatabaseConfig($driver);
+        $db     = Database::connect('indexedFilters');
+        $this->createSchema($db);
+        Factories::injectMock('config', Translatable::class, $config);
+        Services::resetSingle('translatable');
+
+        $model      = new IndexedNumberSource();
+        $repository = new TranslationRepository(new TranslationModel($config));
+        $service    = $this->localizedService($repository, $config, 'fallback');
+        // PostgreSQL text cannot contain NUL. The MySQL suite covers it separately.
+        $original = "Čć 🏠 漢字\t\r\n\"a/b\" \x1F\v\f\u{2028}\u{2029}\\u2028 \\/ end";
+        $db->table('probe_num')->insert(['source_id' => 7, 'title' => $original]);
+        $reference = $service->reference($model, 7);
+        $service->put($reference, 'de', 'title', 'Übersetzt');
+
+        if (! in_array('fallback', self::localizedPolicies($driver), true)) {
+            $this->expectException(InvalidTranslation::class);
+            $this->expectExceptionMessage(lang('Translatable.localizedValueDriver', [$driver, 'fallback']));
+        }
+
+        $text = $service->localizedValue($model, 'title', 'de');
+        $row  = $model->select($text->with("{$text} AS display_title"))->asArray()->find(7);
+        $this->assertSame('Übersetzt', $row['display_title']);
+
+        $db->table('probe_num')->where('source_id', 7)->update(['title' => $original . '.']);
+        $row = $model->select($text->with("{$text} AS display_title"))->asArray()->find(7);
+        // The SQL Server client does not round-trip every control character, so compare with the stored original.
+        $this->assertSame($model->asArray()->find(7)['title'], $row['display_title']);
+        $this->assertStringEndsWith('end.', $row['display_title']);
+    }
+
+    #[DataProvider('provideFiltersUseTheTypedIdentityIndexes')]
+    #[PreserveGlobalState(false)]
+    #[RunInSeparateProcess]
+    public function testPutBatchWritesThroughTheTypedIdentityIndexes(string $driver): void
+    {
+        $config = $this->installDatabaseConfig($driver);
+        $db     = Database::connect('indexedFilters');
+        $this->createSchema($db);
+        Factories::injectMock('config', Translatable::class, $config);
+        Services::resetSingle('translatable');
+        $service = service('translatable');
+
+        foreach ([[new IndexedNumberSource(), ['7', '8', '9']], [new IndexedTextSource(), ['00042', '42', 'Ž']]] as [$model, $ids]) {
+            $table = (string) $model->__get('table');
+
+            foreach ($ids as $id) {
+                $db->table($table)->insert(['source_id' => $service->reference($model, $id)->idForQuery($driver), 'title' => 'Original ' . $id]);
+            }
+            [$first, $second, $third] = $ids;
+
+            $saved = $service->putBatch($model, 'de', [$second => ['title' => 'Zwei'], $first => ['title' => 'Eins']]);
+            $this->assertSame('Eins', $saved[$first]['title']->translated_value);
+            $this->assertSame($second, $saved[$second]['title']->entity_id);
+
+            $version = $saved[$first]['title']->version;
+            $updated = $service->putBatch($model, 'de', [$first => ['title' => 'Eins neu']], expectedVersions: [$first => ['title' => $version]]);
+            $this->assertNotSame($version, $updated[$first]['title']->version);
+            $this->assertSame('Eins neu', $service->find($service->reference($model, $first), 'de', 'title')?->translated_value);
+
+            try {
+                $service->putBatch($model, 'de', [$first => ['title' => 'Late']], expectedVersions: [$first => ['title' => $version]]);
+                $this->fail('A stale version guard must reject the batch.');
+            } catch (BatchTranslationFailed $failure) {
+                $this->assertInstanceOf(TranslationVersionConflict::class, $failure->getPrevious());
+            }
+
+            if (! FilterDriverEnum::supportsInsertIgnore($driver)) {
+                try {
+                    $service->putBatch($model, 'de', [$third => ['title' => 'Drei']], expectedVersions: [$third => ['title' => null]]);
+                    $this->fail('Create-only batch guards require a supported ignore clause.');
+                } catch (InvalidTranslation $error) {
+                    $this->assertSame(lang('Translatable.insertIfMissingDriver', [$driver]), $error->getMessage());
+                }
+
+                continue;
+            }
+
+            $created = $service->putBatch($model, 'de', [$third => ['title' => 'Drei']], expectedVersions: [$third => ['title' => null]]);
+            $this->assertSame('Drei', $created[$third]['title']->translated_value);
+
+            try {
+                $service->putBatch($model, 'de', [$third => ['title' => 'Again']], expectedVersions: [$third => ['title' => null]]);
+                $this->fail('A create-only guard must preserve the existing translation.');
+            } catch (BatchTranslationFailed $failure) {
+                $this->assertInstanceOf(TranslationVersionConflict::class, $failure->getPrevious());
+            }
+            $this->assertSame('Drei', $service->find($service->reference($model, $third), 'de', 'title')?->translated_value);
+        }
+    }
+
     /**
      * @return iterable<string, array{string}>
      */
@@ -133,6 +242,34 @@ final class IndexedTranslationFiltersTest extends CIUnitTestCase
         $driver = getenv('TRANSLATABLE_FILTER_DRIVER') ?: 'SQLite3';
 
         yield $driver => [$driver];
+    }
+
+    /**
+     * Drivers whose localized SQL values are verified for each stale policy.
+     *
+     * @return list<string>
+     */
+    private static function localizedPolicies(string $driver): array
+    {
+        return in_array($driver, ['MySQLi', 'Postgre', 'SQLSRV'], true) ? ['fallback', 'use_stale'] : ['use_stale'];
+    }
+
+    private function localizedService(TranslationRepository $repository, Translatable $config, string $policy): TranslationService
+    {
+        $config              = clone $config;
+        $config->stalePolicy = $policy;
+
+        return new TranslationService($repository, $config);
+    }
+
+    /**
+     * @param BaseConnection<mixed, mixed> $db
+     */
+    private function assertFullIdentityLookup(BaseConnection $db, string $sql): void
+    {
+        $plan = (string) $db->query('EXPLAIN FORMAT=JSON ' . $sql)->getRowArray()['EXPLAIN'];
+        $this->assertMatchesRegularExpression('/"used_key_parts":\s*\[[^\]]*"locale"[^\]]*"field_name"/', $plan, $plan);
+        $this->assertStringNotContainsString('"using_filesort": true', $plan, $plan);
     }
 
     #[PreserveGlobalState(false)]

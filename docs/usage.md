@@ -79,7 +79,7 @@ Both filters require the source model and translation storage to use the same sh
 
 ### Query the displayed value
 
-The default repository supports `localizedValue()` on MySQL 8.0.17 or newer via MySQLi, with a shared source and translation connection and UTF-8 text columns. The method returns a CI4 `RawSql` expression for the raw stored field with the same language and freshness decisions as a [localized dataset](reading.md#fallback-and-stale-source-text). Entity getters, HTML rendering and other presentation formatting run separately.
+`localizedValue()` requires a shared source and translation connection and UTF-8 text columns. The method returns a CI4 `RawSql` expression for the raw stored field with the same language and freshness decisions as a [localized dataset](reading.md#fallback-and-stale-source-text). Entity getters, HTML rendering and other presentation formatting run separately.
 
 ```php
 $model = model(\App\Models\ArticleModel::class, false);
@@ -96,15 +96,29 @@ $rows = $model->select('id')
     ->paginate(20);
 ```
 
+Driver support depends on the [stale policy](reading.md#fallback-and-stale-source-text), because the default `fallback` policy recomputes the source fingerprint in SQL:
+
+| Driver | `use_stale` | `fallback` |
+| --- | --- | --- |
+| `MySQLi` | Yes | MySQL 8.0.17 or newer. MariaDB is unsupported. |
+| `Postgre` | Yes | PostgreSQL 11 or newer. |
+| `SQLSRV` | Yes | SQL Server 2019 or newer. |
+| `SQLite3` | Yes | No. SQLite has no built-in SHA-256. |
+| `OCI8` | Yes | No. |
+
+An unsupported combination raises `InvalidTranslation` when the expression is built.
+
 The SQL predicate applies before the count and page limit. The original is returned immediately for the source language. Otherwise the query tries the requested locale and its configured fallbacks in order, skipping the source language. The default policy excludes stale translations. `use_stale` allows them. A stored empty string stops fallback. If all candidates miss, the expression returns the raw original, including `NULL`.
 
 Pass a simple table alias such as `tableAlias: 'a'` when the source is joined as `articles a`. Without an alias, the package uses the source table with the connection's prefix. Include the original key, source language and translatable field in derived tables. Keep result aliases distinct from persisted fields so an edited model retains its original attributes. Choose field names, aliases and sort directions in trusted application code. Keep the `RawSql` object for `select()` and `like()`. For a null check, pass `$text->with("{$text} IS NULL")` to `where()`. To sort without projecting a value, use `orderBy((string) $text, 'ASC', false)`.
 
-The default expression uses `utf8mb4_unicode_ci` for combining translations with originals. Keep source locale values valid and restrict requested target locales to the configured allowlist. Unsupported drivers, separate connections and repositories without the localized-value capability raise `InvalidTranslation`.
+On MySQL the expression converts the original to `utf8mb4` with the `utf8mb4_unicode_ci` collation of the package migration before combining it with translations. Postgre uses the database default collation and SQL Server `DATABASE_DEFAULT`. Sorting and comparison of a localized value use that collation. Keep source locale values valid and restrict requested target locales to the configured allowlist. Unsupported drivers, separate connections and repositories without the localized-value capability raise `InvalidTranslation`.
 
 #### Inspect a large query
 
-Run `EXPLAIN` on the compiled list and count queries with representative data. For an indexed category filter and an integer source ID, an expected plan has a range or reference lookup on the category index, followed by a dependent scalar subquery on `uq_translation` using the source connection, entity type and outer ID. Text keys use `uq_translation_string`. The subquery selects at most one row per source. Ordering by a localized expression can require a filesort, and a leading wildcard search evaluates each candidate. Apply selective indexed source predicates first and check examined rows on production-sized data.
+The expression contains one dependent scalar subquery per candidate locale. Each one compares every column of the typed identity key (`db_connection`, `entity_type`, `entity_id` or `entity_id_string`, `locale`, `field_name`) without a function, so it is a single-row probe of `uq_translation` or `uq_translation_string`, without `ORDER BY` or `LIMIT`. `COALESCE` stops at the first stored candidate. A per-row source language is normalized on the source column only.
+
+Run `EXPLAIN` on the compiled list and count queries with representative data. For an indexed category filter and an integer source ID, an expected plan has a range or reference lookup on the category index, followed by single-row lookups on `uq_translation` that use all five key parts. The predicate on the localized value itself cannot use an index. Ordering by it requires evaluating every candidate row and usually a filesort, and a leading wildcard search evaluates each candidate. The `fallback` policy also hashes the original per evaluated row and candidate. To search translated text, prefer the indexed [`whereTranslation()` and `likeTranslation()` filters](#filter-records-by-stored-translations) and use `localizedValue()` to project or sort an already narrowed set. Apply selective indexed source predicates first and check examined rows on production-sized data.
 
 ### Identifier schema
 

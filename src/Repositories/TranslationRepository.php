@@ -17,7 +17,7 @@ use Maniaba\Translatable\Contracts\GuardedTranslationRepositoryInterface;
 use Maniaba\Translatable\Contracts\LocalizedValueRepositoryInterface;
 use Maniaba\Translatable\Contracts\TranslationFilterRepositoryInterface;
 use Maniaba\Translatable\Database\IdentifierSchema;
-use Maniaba\Translatable\Database\MySQLLocalizedValue;
+use Maniaba\Translatable\Database\LocalizedValueExpression;
 use Maniaba\Translatable\Database\TranslationTransaction;
 use Maniaba\Translatable\Definition\EntityReference;
 use Maniaba\Translatable\Definition\TranslationFilterSource;
@@ -161,8 +161,9 @@ final readonly class TranslationRepository implements BatchTranslationRepository
 
     public function writeBatch(array $translations, array $expectedVersions): array
     {
-        $db = $this->model->db;
-        if ($db->getPlatform() !== 'MySQLi' || $db->transDepth === 0) {
+        $db       = $this->model->db;
+        $platform = $db->getPlatform();
+        if (FilterDriverEnum::tryFrom($platform) === null || $db->transDepth === 0) {
             throw InvalidTranslation::because('batchTranslationStorage');
         }
 
@@ -186,18 +187,32 @@ final readonly class TranslationRepository implements BatchTranslationRepository
                 throw InvalidTranslation::because('mismatchedReference');
             }
 
-            $row                   = [$idColumn => $ref->idForQuery($db->getPlatform())] + $this->storageRow($translation, $now);
+            $row                   = [$idColumn => $ref->idForQuery($platform)] + $this->storageRow($translation, $now);
             $versions[$id][$field] = $row['version'];
+            $key                   = $id . "\0" . $field;
             if (! array_key_exists($field, $expectedVersions[$id] ?? [])) {
-                $upserts[] = $row;
+                $upserts[$key] = $row;
             } elseif ($expectedVersions[$id][$field] === null) {
-                $creates[] = $row;
+                $creates[$key] = $row;
             } else {
                 $row['next_version'] = $row['version'];
                 $row['version']      = $expectedVersions[$id][$field];
-                $updates[]           = $row;
+                $updates[$key]       = $row;
             }
         }
+        if ($creates !== [] && ! FilterDriverEnum::supportsInsertIgnore($platform)) {
+            throw InvalidTranslation::because('insertIfMissingDriver', [$platform]);
+        }
+
+        // Acquire duplicate-key and row locks in one order when concurrent batches overlap.
+        $ordered = static function (array $rows): array {
+            ksort($rows, SORT_STRING);
+
+            return array_values($rows);
+        };
+        $upserts = $ordered($upserts);
+        $creates = $ordered($creates);
+        $updates = $ordered($updates);
 
         $builder   = $this->model->builder();
         $identity  = ['db_connection', 'entity_type', $idColumn, 'locale', 'field_name'];
@@ -254,7 +269,7 @@ final readonly class TranslationRepository implements BatchTranslationRepository
 
     public function insertIfMissing(Translation $translation): ?Translation
     {
-        if (! in_array($this->model->db->getPlatform(), ['MySQLi', 'SQLite3', 'Postgre'], true)) {
+        if (! FilterDriverEnum::supportsInsertIgnore($this->model->db->getPlatform())) {
             throw InvalidTranslation::because('insertIfMissingDriver', [$this->model->db->getPlatform()]);
         }
 
@@ -360,7 +375,7 @@ final readonly class TranslationRepository implements BatchTranslationRepository
             throw InvalidTranslation::because('translationFilterConnection');
         }
 
-        return (new MySQLLocalizedValue($this->model))->expression($source, $field, $locales, $sourceLocale, $sourceLocaleField, $stalePolicy, $tableAlias);
+        return (new LocalizedValueExpression($this->model))->expression($source, $field, $locales, $sourceLocale, $sourceLocaleField, $stalePolicy, $tableAlias);
     }
 
     public function matchingTranslation(TranslationFilterSource $source, string $locale, string $field, ?string $value, ?string $likeSide, bool $negated = false): RawSql

@@ -117,9 +117,9 @@ final class SQLiteTranslationRepositoryTest extends CIUnitTestCase
 
         try {
             $service->localizedValue($source, 'title');
-            $this->fail('The MySQL expression requires a supported driver.');
+            $this->fail('SQLite has no built-in SHA-256 for the fallback freshness check.');
         } catch (InvalidTranslation $exception) {
-            $this->assertSame(lang('Translatable.localizedValueDriver'), $exception->getMessage());
+            $this->assertSame(lang('Translatable.localizedValueDriver', ['SQLite3', 'fallback']), $exception->getMessage());
         }
         $service->put($service->reference($source, '42'), 'de', 'title', 'Titel');
         $service->put($service->reference($source, 'Ž'), 'de', 'title', '100%_! Titel');

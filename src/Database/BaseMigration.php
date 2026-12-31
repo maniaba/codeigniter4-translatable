@@ -12,6 +12,11 @@ use Maniaba\Translatable\Config\Translatable;
 
 abstract class BaseMigration extends Migration
 {
+    /**
+     * @internal Collation of the MySQL translation text, shared with localized SQL values.
+     */
+    public const string MYSQL_TEXT_COLLATION = 'utf8mb4_unicode_ci';
+
     protected readonly string $table;
 
     /**

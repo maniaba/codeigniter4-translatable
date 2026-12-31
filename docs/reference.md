@@ -124,7 +124,7 @@ The built-in repository implements these optional capabilities. Custom implement
 
 | Interface | Capability |
 | --- | --- |
-| `LocalizedValueRepositoryInterface` | SQL display values with the registered source, field, ordered locale list, source language, staleness policy and optional outer alias. |
+| `LocalizedValueRepositoryInterface` | SQL display values with the registered source, field, ordered locale list, source language, staleness policy and optional outer alias. The default repository supports every filter driver with `use_stale`, and MySQLi, Postgre and SQLSRV with `fallback`. |
 | `TranslationFilterRepositoryInterface` | Model SQL filters and `translatable:check-ids`. The service supplies validated `Maniaba\Translatable\Definition\TranslationFilterSource` metadata with the native connection, logical identity, source table and key type. |
 | `ConnectionAwareTranslationRepositoryInterface` | Join the source transaction in `withTranslations()`. Report a shared connection only when translation writes participate in transactions on the exact supplied CI4 instance. |
 | `BatchTranslationRepositoryInterface` | Extends `ConnectionAwareTranslationRepositoryInterface`. Within the service transaction, `writeBatch()` receives a chunk of prepared translations and version guards keyed by canonical ID and field. Enforce guards in the write and return every saved translation by the same keys, or throw on failure. |

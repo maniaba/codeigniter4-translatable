@@ -415,7 +415,17 @@ final readonly class TranslationService
         });
 
         foreach ($rows as $key => $saved) {
-            $this->notifySaved($references[$key], array_values($saved));
+            // Report each guard type with the same kind as put(), putIfMissing() and putMany().
+            $byKind = ['upserted' => [], 'created' => [], 'updated' => []];
+
+            foreach ($saved as $field => $translation) {
+                $kind            = ! array_key_exists($field, $guards[$key]) ? 'upserted' : ($guards[$key][$field] === null ? 'created' : 'updated');
+                $byKind[$kind][] = $translation;
+            }
+
+            foreach ($byKind as $kind => $translations) {
+                $this->notifySaved($references[$key], $translations, TranslationWriteKindEnum::from($kind));
+            }
         }
 
         return $rows;
@@ -662,7 +672,10 @@ final readonly class TranslationService
         $hashes       = [];
 
         foreach (array_keys($fields) as $field) {
-            $hashes[$field] = self::sourceHash($sourceLocale, $this->sourceText($source, $field));
+            $original = $this->sourceText($source, $field);
+            // Report a missing opt-in before comparing a caller's source fingerprint.
+            $definition->assertSourceValue($field, $original);
+            $hashes[$field] = self::sourceHash($sourceLocale, $original);
         }
 
         $idColumns                                       = ['entity_id' => null, 'entity_id_string' => null];
@@ -678,7 +691,6 @@ final readonly class TranslationService
                 if ($target === $sourceLocale) {
                     throw InvalidTranslation::because('sourceLocale');
                 }
-                $definition->assertSourceValue($field, $source[$field]);
 
                 $prepared[] = new Translation([
                     'db_connection' => $reference->dbConnection,
