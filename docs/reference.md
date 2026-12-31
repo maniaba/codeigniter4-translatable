@@ -23,6 +23,7 @@ Import `Maniaba\Translatable\Attributes\Translatable` on the CI4 source model an
 | Argument | Meaning |
 | --- | --- |
 | `fields` | List of original text column names eligible for translation. |
+| `nullableSourceFields` | Distinct names from `fields` that accept translation writes when the stored original is SQL `NULL`. Defaults to `[]`. Declare on the canonical model. |
 | `key` | Stable entity key. Defaults to the source table name. |
 | `sourceLocale` | Fixed language of the originals. Mutually exclusive with `sourceLocaleField`. |
 | `sourceLocaleField` | Persisted column holding the original language per row. |
@@ -104,7 +105,7 @@ Import `TranslationDataset` and `TranslationCoverage` from `Maniaba\Translatable
 
 Locale tags support language, script, region and variant subtags. Underscores are normalized to hyphens and casing is canonicalized. Extensions, private-use tags and extlang forms are outside the supported grammar. The configured lists do not invoke language negotiation or recursively traverse other fallback lists.
 
-`getTranslation()` uses the exact locale. `translated()` and `toLocalizedArray()` try the exact locale, then the configured fallback list, then original values. A request for the source locale uses originals immediately. An empty string is a stored translation. A missing or excluded row returns `null` from exact lookup. The original field can also be `null`. Creating a translation requires present, non-null source text. Provide the source locale through `sourceLocale` or a persisted `sourceLocaleField`.
+`getTranslation()` uses the exact locale. `translated()` and `toLocalizedArray()` try the exact locale, then the configured fallback list, then original values. A request for the source locale uses originals immediately. An empty string is a stored translation. A missing or excluded row returns `null` from exact lookup. The original field can also be `null`. To translate an optional field before the original has text, [declare it in `nullableSourceFields`](writing.md#translate-a-nullable-source-field). Provide the source locale through `sourceLocale` or a persisted `sourceLocaleField`.
 
 `sourceHash()` hashes a JSON tuple of the fingerprint version `v1`, the canonical source locale and the exact raw source text. A source change stales only the rows whose field text or source language changed. A write checks the persisted source before upserting. A concurrent source change after this check can leave a detectable stale row, especially when storage and source are on different connections. When two writes match the same source revision, the last successful translation write wins.
 
