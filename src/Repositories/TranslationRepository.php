@@ -11,8 +11,8 @@ use CodeIgniter\Database\Query;
 use CodeIgniter\Database\RawSql;
 use CodeIgniter\I18n\Time;
 use Error;
+use Maniaba\Translatable\Contracts\BatchTranslationRepositoryInterface;
 use Maniaba\Translatable\Contracts\CommitAwareTranslationRepositoryInterface;
-use Maniaba\Translatable\Contracts\ConnectionAwareTranslationRepositoryInterface;
 use Maniaba\Translatable\Contracts\GuardedTranslationRepositoryInterface;
 use Maniaba\Translatable\Contracts\TranslationFilterRepositoryInterface;
 use Maniaba\Translatable\Database\IdentifierSchema;
@@ -22,12 +22,13 @@ use Maniaba\Translatable\Definition\TranslationFilterSource;
 use Maniaba\Translatable\Entities\Translation;
 use Maniaba\Translatable\Enums\FilterDriverEnum;
 use Maniaba\Translatable\Enums\PrimaryKeyTypeEnum;
+use Maniaba\Translatable\Exceptions\BatchTranslationFailed;
 use Maniaba\Translatable\Exceptions\InvalidTranslation;
 use Maniaba\Translatable\Exceptions\StorageFailure;
 use Maniaba\Translatable\Exceptions\TranslationVersionConflict;
 use Maniaba\Translatable\Models\TranslationModel;
 
-final readonly class TranslationRepository implements CommitAwareTranslationRepositoryInterface, ConnectionAwareTranslationRepositoryInterface, GuardedTranslationRepositoryInterface, TranslationFilterRepositoryInterface
+final readonly class TranslationRepository implements BatchTranslationRepositoryInterface, CommitAwareTranslationRepositoryInterface, GuardedTranslationRepositoryInterface, TranslationFilterRepositoryInterface
 {
     private const array UPDATED_FIELDS = ['translated_value', 'source_locale', 'source_hash', 'version', 'updated_at'];
 
@@ -153,6 +154,99 @@ final readonly class TranslationRepository implements CommitAwareTranslationRepo
         } catch (DatabaseException|Error $e) {
             throw $this->storageFailure($e, $previousQuery);
         }
+    }
+
+    public function writeBatch(array $translations, array $expectedVersions): array
+    {
+        $db = $this->model->db;
+        if ($db->getPlatform() !== 'MySQLi' || $db->transDepth === 0) {
+            throw InvalidTranslation::because('batchTranslationStorage');
+        }
+
+        $reference = $translations[0]->reference();
+        $idColumn  = $reference->primaryKeyType->column();
+        $locale    = $translations[0]->locale;
+        $now       = Time::now()->format('Y-m-d H:i:s.u');
+        $versions  = [];
+        $upserts   = [];
+        $creates   = [];
+        $updates   = [];
+
+        foreach ($translations as $translation) {
+            $ref   = $translation->reference();
+            $id    = $ref->entityId;
+            $field = $translation->field_name;
+            if ($ref->dbConnection !== $reference->dbConnection || $ref->entityType !== $reference->entityType
+                                                                || $ref->primaryKeyType !== $reference->primaryKeyType || $translation->locale !== $locale
+                                                                || isset($versions[$id][$field])
+            ) {
+                throw InvalidTranslation::because('mismatchedReference');
+            }
+
+            $row                   = [$idColumn => $ref->idForQuery($db->getPlatform())] + $this->storageRow($translation, $now);
+            $versions[$id][$field] = $row['version'];
+            if (! array_key_exists($field, $expectedVersions[$id] ?? [])) {
+                $upserts[] = $row;
+            } elseif ($expectedVersions[$id][$field] === null) {
+                $creates[] = $row;
+            } else {
+                $row['next_version'] = $row['version'];
+                $row['version']      = $expectedVersions[$id][$field];
+                $updates[]           = $row;
+            }
+        }
+
+        $builder   = $this->model->builder();
+        $identity  = ['db_connection', 'entity_type', $idColumn, 'locale', 'field_name'];
+        $newValues = ['translated_value', 'source_locale', 'source_hash', 'version' => 'next_version', 'updated_at'];
+
+        try {
+            if (($upserts !== [] && $builder->onConstraint($identity)->updateFields(self::UPDATED_FIELDS)->upsertBatch($upserts) === false)
+                || ($creates !== [] && $builder->ignore()->insertBatch($creates) === false)
+                || ($updates !== [] && $builder->updateFields($newValues)->updateBatch($updates, [...$identity, 'version']) === false)
+                || ! $db->transStatus()
+            ) {
+                throw StorageFailure::because('storageFailure');
+            }
+        } catch (DatabaseException $e) {
+            throw StorageFailure::because('storageFailure', previous: $e);
+        } finally {
+            $builder->resetQuery();
+        }
+
+        $saved = $this->fetchBatch(
+            $reference->dbConnection,
+            $reference->entityType,
+            array_map(strval(...), array_keys($versions)),
+            $locale,
+            array_values(array_unique(array_column($translations, 'field_name'))),
+            $reference->primaryKeyType,
+        );
+        $byId = [];
+
+        foreach ($saved as $translation) {
+            $byId[$translation->entity_id][$translation->field_name] = $translation;
+        }
+
+        // An ignored insertion or failed version predicate leaves a missing or different version.
+        $result = [];
+
+        foreach ($versions as $id => $fields) {
+            foreach ($fields as $field => $version) {
+                $stored = $byId[$id][$field] ?? null;
+                if ($stored === null || $stored->version !== $version) {
+                    $cause = array_key_exists($field, $expectedVersions[$id] ?? [])
+                        ? TranslationVersionConflict::because('translationVersionConflict', [$field, $locale])
+                        : StorageFailure::because('storageFailure');
+
+                    throw BatchTranslationFailed::forRecord((string) $id, [$field], $cause);
+                }
+
+                $result[$id][$field] = $stored;
+            }
+        }
+
+        return $result;
     }
 
     public function insertIfMissing(Translation $translation): ?Translation

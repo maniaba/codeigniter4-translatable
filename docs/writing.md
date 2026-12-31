@@ -127,6 +127,31 @@ A mismatched or removed translation raises `TranslationVersionConflict`. Reload 
 
 Both guards run in the storage statement for one translation and join an existing transaction on the storage connection. The default repository supports create-only writes on MySQLi, SQLite3 and Postgre. With a custom repository, implement `GuardedTranslationRepositoryInterface` to expose these write paths.
 
+## Save multiple records
+
+`putBatch()` is unreleased. The built-in repository requires MySQLi with transactional tables and the same shared CI4 connection for the source and translation storage. Authorize the IDs and fields before calling the service. The service checks the registered source scope, soft deletion, field rules and each row's source language.
+
+```php
+$model = model(ArticleModel::class, false);
+$saved = $translations->putBatch($model, 'en', [
+    42 => ['title' => 'Updated title', 'body' => 'New body'],
+    73 => ['title' => 'First translation'],
+], expectedSourceHashes: [
+    42 => ['title' => $titleHash],
+], expectedVersions: [
+    42 => ['title' => $titleVersion],
+    73 => ['title' => null],
+]);
+
+$nextVersion = $saved[42]['title']->version;
+```
+
+Use the same input ID keys for all three maps. Repeating an integer ID with different padding fails the batch. The returned map uses canonical IDs. A version token requires that exact existing version. An explicit null guard requires a missing translation. Omitting a guard upserts the field. Omitted fields are preserved.
+
+The service reads source snapshots and reloads saved translations once per chunk of up to `batchSize` IDs. The database groups writes by guard type in batches of up to 100 fields. Application validation rules that query a database can add their own queries.
+
+A record failure raises `BatchTranslationFailed` with the canonical `entityId`, the affected `fields` and the original exception in `getPrevious()`. A conflict in the last chunk rolls back earlier chunks in a package-owned transaction. If your application opened the transaction, roll it back on any exception. The package suppresses [events](events.md#transaction-timing) for application-owned transactions.
+
 ## Choose a write path
 
 | Scenario | Write path |

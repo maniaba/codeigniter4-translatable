@@ -23,6 +23,7 @@ use Maniaba\Translatable\Enums\TranslationStatusEnum;
 use Maniaba\Translatable\Enums\TranslationWriteKindEnum;
 use Maniaba\Translatable\Events\TranslationDeleted;
 use Maniaba\Translatable\Events\TranslationSaved;
+use Maniaba\Translatable\Exceptions\BatchTranslationFailed;
 use Maniaba\Translatable\Exceptions\IncompleteProjection;
 use Maniaba\Translatable\Exceptions\InvalidDefinition;
 use Maniaba\Translatable\Exceptions\InvalidTranslation;
@@ -1310,6 +1311,194 @@ final class ManualTranslationTest extends CIUnitTestCase
         } finally {
             Events::removeListener('DBQuery', $listener);
         }
+    }
+
+    public function testPutBatchReadsWritesAndReloadsInBoundedChunks(): void
+    {
+        $this->translations->batchSize = 25;
+        $this->useSharedStorage();
+        $model = new ArticleModel();
+
+        foreach ([1 => 1, 25 => 1, 51 => 3] as $count => $chunks) {
+            $ids     = $this->datasetRows($count);
+            $values  = array_fill_keys($ids, ['title' => 'Title', 'body' => '']);
+            $queries = ['source' => 0, 'write' => 0, 'reload' => 0];
+            $events  = [];
+            $onQuery = static function (Query $query) use (&$queries): void {
+                $sql = $query->getQuery();
+                if (str_starts_with($sql, 'SELECT') && str_contains($sql, 'articles')) {
+                    $queries[str_contains($sql, 'shared_translations') ? 'reload' : 'source']++;
+                } elseif (str_starts_with($sql, 'INSERT') && str_contains($sql, 'shared_translations')) {
+                    $queries['write']++;
+                }
+            };
+            $onSaved = function (TranslationSaved $event) use (&$events, $model): void {
+                $this->assertSame(0, $model->db->transDepth);
+                $events[] = $event->reference->entityId;
+                $this->assertSame(['en' => ['title', 'body']], $event->fieldsByLocale);
+            };
+            Events::on('DBQuery', $onQuery);
+            Events::on(TranslationSaved::name(), $onSaved);
+
+            try {
+                $saved = $this->service->putBatch($model, 'EN', $values);
+            } finally {
+                Events::removeListener('DBQuery', $onQuery);
+                Events::removeListener(TranslationSaved::name(), $onSaved);
+            }
+
+            $this->assertSame(['source' => $chunks, 'write' => $chunks, 'reload' => $chunks], $queries);
+            $this->assertSame($ids, array_keys($saved));
+            $this->assertSame(array_map(strval(...), $ids), $events);
+            $this->assertSame('', $saved[$ids[0]]['body']->translated_value);
+        }
+    }
+
+    public function testPutBatchChecksGuardsAndPreservesOmittedFields(): void
+    {
+        $this->useSharedStorage();
+        $model   = new ArticleModel();
+        [$a, $b] = $this->datasetRows(2);
+        $model->update($b, ['language' => 'de']);
+        $initial = $this->service->putBatch($model, 'en', [$a => ['title' => 'Old', 'body' => 'Keep']]);
+        $title   = $initial[$a]['title'];
+        $saved   = $this->service->putBatch(
+            $model,
+            'en',
+            [$a => ['title' => 'Updated'], $b => ['title' => 'Created', 'body' => 'Body']],
+            [$a => ['title' => $title->source_hash]],
+            [$a => ['title' => $title->version], $b => ['title' => null]],
+        );
+
+        $this->assertSame('Updated', $saved[$a]['title']->translated_value);
+        $this->assertNotSame($title->version, $saved[$a]['title']->version);
+        $this->assertSame('de', $saved[$b]['title']->source_locale);
+        $this->assertSame('Body', $saved[$b]['body']->translated_value);
+        $this->assertSame('Keep', $this->service->find($this->service->reference($model, $a), 'en', 'body')?->translated_value);
+
+        foreach ([null, $title->version] as $guard) {
+            try {
+                $this->service->putBatch($model, 'en', [$a => ['title' => 'Conflict']], expectedVersions: [$a => ['title' => $guard]]);
+                $this->fail('A mismatched translation guard must reject the batch.');
+            } catch (BatchTranslationFailed $error) {
+                $this->assertSame((string) $a, $error->entityId);
+                $this->assertSame(['title'], $error->fields);
+                $this->assertInstanceOf(TranslationVersionConflict::class, $error->getPrevious());
+            }
+        }
+
+        $this->assertSame('Updated', $this->service->find($this->service->reference($model, $a), 'en', 'title')?->translated_value);
+    }
+
+    public function testPutBatchRejectsAConcurrentEditAfterItsSourceRead(): void
+    {
+        $this->useSharedStorage();
+        $model         = new ArticleModel();
+        $id            = $this->sourceRecords();
+        $reference     = $this->service->reference($model, $id);
+        $before        = $this->service->put($reference, 'en', 'title', 'Before');
+        $peer          = clone $this->translations;
+        $peer->DBGroup = 'portal';
+        $other         = new TranslationRepository(new TranslationModel($peer));
+        $this->assertNotSame($model->db, Database::connect('portal'));
+        $changed = false;
+        $writer  = static function (Query $query) use (&$changed, $other, $before): void {
+            if (! $changed && str_contains($query->getQuery(), 'articles')) {
+                $changed                 = true;
+                $draft                   = clone $before;
+                $draft->translated_value = 'Concurrent';
+                $other->updateIfVersion($draft, $before->version);
+            }
+        };
+        Events::on('DBQuery', $writer);
+
+        try {
+            $this->service->putBatch($model, 'en', [$id => ['body' => 'Discard', 'title' => 'Draft']], expectedVersions: [$id => ['title' => $before->version]]);
+            $this->fail('A concurrent edit must not be overwritten.');
+        } catch (BatchTranslationFailed $error) {
+            $this->assertInstanceOf(TranslationVersionConflict::class, $error->getPrevious());
+        } finally {
+            Events::removeListener('DBQuery', $writer);
+        }
+
+        $this->assertTrue($changed);
+        $this->assertSame('Concurrent', $this->service->find($reference, 'en', 'title')?->translated_value);
+        $this->assertNull($this->service->find($reference, 'en', 'body'));
+    }
+
+    public function testPutBatchRollsBackEarlierChunksAndJoinsCallerTransactions(): void
+    {
+        $this->translations->batchSize = 1;
+        $this->useSharedStorage();
+        $model   = new ArticleModel();
+        [$a, $b] = $this->datasetRows(2);
+        $values  = [$a => ['title' => 'New'], $b => ['title' => 'Other']];
+        $first   = $this->service->reference($model, $a);
+        $noEvent = function (): never {
+            $this->fail('A failed or uncommitted batch must stay silent.');
+        };
+        Events::on(TranslationSaved::name(), $noEvent);
+
+        try {
+            try {
+                $this->service->putBatch($model, 'en', $values, [$b => ['title' => str_repeat('a', 64)]]);
+                $this->fail('Expected a source conflict in the last chunk.');
+            } catch (BatchTranslationFailed $error) {
+                $this->assertSame((string) $b, $error->entityId);
+                $this->assertInstanceOf(SourceRevisionConflict::class, $error->getPrevious());
+            }
+            $this->assertNull($this->service->find($first, 'en', 'title'));
+
+            $this->assertTrue($model->db->transBegin());
+
+            try {
+                $this->service->putBatch($model, 'en', $values);
+                $this->assertSame('New', $this->service->find($first, 'en', 'title')?->translated_value);
+
+                try {
+                    $this->service->putBatch($model, 'en', $values, expectedVersions: [$b => ['title' => null]]);
+                    $this->fail('A guarded create cannot overwrite an existing translation.');
+                } catch (BatchTranslationFailed $error) {
+                    $this->assertInstanceOf(TranslationVersionConflict::class, $error->getPrevious());
+                    $this->assertSame(1, $model->db->transDepth);
+                }
+            } finally {
+                $this->assertTrue($model->db->transRollback());
+            }
+        } finally {
+            Events::removeListener(TranslationSaved::name(), $noEvent);
+        }
+
+        $this->assertNull($this->service->find($first, 'en', 'title'));
+    }
+
+    public function testPutBatchRejectsUnscopedInvalidOrDuplicateRecords(): void
+    {
+        $this->useSharedStorage();
+        $model   = new ScopedPortalModel();
+        [$a, $b] = $this->datasetRows(2);
+        $model->update($a, ['language' => 'en']);
+
+        foreach ([
+            [$model, 'de', [$a => ['title' => 'Text'], $b => ['title' => 'Hidden']], $b, SourceNotFound::class],
+            [$model, 'en', [$a => ['body' => 'Original']], $a, InvalidTranslation::class],
+            [$model, 'de', [$a => ['body' => 'One'], '0' . $a => ['body' => 'Two']], $a, InvalidTranslation::class],
+            [new ValidatedArticleModel(), 'de-CH', [$b => ['body' => 'Far too long']], $b, TranslationValidationFailed::class],
+        ] as [$source, $locale, $values, $id, $cause]) {
+            try {
+                $this->service->putBatch($source, $locale, $values);
+                $this->fail('Invalid input must reject the batch.');
+            } catch (BatchTranslationFailed $error) {
+                $this->assertSame((string) $id, $error->entityId);
+                $this->assertInstanceOf($cause, $error->getPrevious());
+            }
+        }
+    }
+
+    public function testPutBatchRejectsSeparateStorage(): void
+    {
+        $this->expectException(InvalidTranslation::class);
+        $this->service->putBatch(new ArticleModel(), 'de', [1 => ['title' => 'Titel']]);
     }
 
     private function useSharedStorage(): void

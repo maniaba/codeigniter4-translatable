@@ -3,6 +3,9 @@
 declare(strict_types=1);
 
 return [
+    'batchRecordFailure'           => 'Translation failed for record {0} ({1}): {2}',
+    'invalidTranslationBatch'      => 'Submit each source ID only once with at least one field. Guards must identify submitted records and fields.',
+    'batchTranslationStorage'      => 'Batch writes require a batch repository on the shared source connection. The default repository supports MySQLi.',
     'storageDriver'                => 'Translation storage requires the MySQLi driver with InnoDB.',
     'storageFailure'               => 'The translation database operation failed.',
     'invalidIdentifier'            => 'Invalid translation identity component: {0}.',

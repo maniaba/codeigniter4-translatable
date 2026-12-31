@@ -60,6 +60,7 @@ Obtain `Maniaba\Translatable\TranslationService` with `service('translatable')`.
 | `listTranslations($reference, $locale = null)` | List of rows for one locale or all locales. Includes stale rows. |
 | `put($reference, $locale, $field, $value, $expectedSourceHash = null, $expectedVersion = null)` | Saved `Translation`. The optional source hash and translation version guard their respective revisions. |
 | `putIfMissing($reference, $locale, $field, $value, $expectedSourceHash = null)` | Inserted translation or `null` if that exact row already exists. |
+| `putBatch($model, $locale, $valuesById, $expectedSourceHashes = [], $expectedVersions = [])` | [Save multiple records](writing.md#save-multiple-records) for one model and locale. Returns saved translations keyed by canonical ID and field. Unreleased. |
 | `putMany($reference, $locale, $values, $expectedSourceHashes = [])` | List of saved rows for a field map in one locale. All rows are saved atomically. |
 | `delete($reference, $locale, $field)` | Boolean indicating whether the stored field was removed. |
 | `deleteLocale($reference, $locale)` | Number of rows removed for the specified locale. |
@@ -123,6 +124,7 @@ The built-in repository implements these optional capabilities. Custom implement
 | --- | --- |
 | `TranslationFilterRepositoryInterface` | Model SQL filters and `translatable:check-ids`. The service supplies validated `Maniaba\Translatable\Definition\TranslationFilterSource` metadata with the native connection, logical identity, source table and key type. |
 | `ConnectionAwareTranslationRepositoryInterface` | Join the source transaction in `withTranslations()`. Report a shared connection only when translation writes participate in transactions on the exact supplied CI4 instance. |
+| `BatchTranslationRepositoryInterface` | Extends `ConnectionAwareTranslationRepositoryInterface`. Within the service transaction, `writeBatch()` receives a chunk of prepared translations and version guards keyed by canonical ID and field. Enforce guards in the write and return every saved translation by the same keys, or throw on failure. |
 | `GuardedTranslationRepositoryInterface` | `putIfMissing()` and version-checked `put()`. Persist a fresh opaque `version` on every successful write so older edits can detect changes. |
 | `CommitAwareTranslationRepositoryInterface` | Dispatch [translation events](events.md) once the store confirms its write committed. |
 
