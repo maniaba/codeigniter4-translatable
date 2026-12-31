@@ -1741,6 +1741,74 @@ final class ManualTranslationTest extends CIUnitTestCase
         $this->assertSame('Neu', $model->find($id)->translated('title', 'de'));
     }
 
+    public function testCopyCurrentTranslationsToIndependentDrafts(): void
+    {
+        $this->translations->stalePolicy = 'use_stale';
+        $this->useSharedStorage();
+        $model                            = model(PortalModel::class, false);
+        $service                          = $this->service;
+        [$first, $second, $draft, $other] = $this->datasetRows(4);
+        $copies                           = [$first => $draft, $second => $other];
+        $source                           = $service->putBatch($model, 'en', [
+            $first  => ['body' => '', 'title' => 'Old'],
+            $second => ['body' => 'Second'],
+        ]);
+        $model->update($first, ['title' => 'Changed']);
+        $rows     = $model->find([$first, $second]);
+        $dataset  = $service->dataset($model, $rows);
+        $count    = 0;
+        $listener = $this->translationSelectListener($count);
+
+        try {
+            $values = $hashes = $versions = [];
+
+            foreach ($rows as $row) {
+                $id          = (int) $row['article_id'];
+                $destination = $copies[$id];
+                $ref         = $service->reference($model, $id);
+
+                foreach (['title', 'body'] as $field) {
+                    if ($dataset->coverage($ref, $field, 'en')->status !== TranslationStatusEnum::Current) {
+                        continue;
+                    }
+                    $values[$destination][$field]   = $dataset->getTranslation($ref, $field, 'en');
+                    $hashes[$destination][$field]   = TranslationService::sourceHash($row['language'], $row[$field]);
+                    $versions[$destination][$field] = null;
+                }
+            }
+            $this->assertSame(1, $count);
+            $this->assertSame([$draft => ['body' => ''], $other => ['body' => 'Second']], $values);
+        } finally {
+            Events::removeListener('DBQuery', $listener);
+        }
+
+        $db = $model->db;
+        $this->assertTrue($db->transBegin());
+
+        try {
+            $saved = $service->putBatch($model, 'en', $values, $hashes, $versions);
+            $this->assertNotSame($source[$first]['body']->version, $saved[$draft]['body']->version);
+            $this->assertSame('', $saved[$draft]['body']->translated_value);
+            $this->assertSame('Second', $saved[$other]['body']->translated_value);
+            $this->assertNull($service->find($service->reference($model, $draft), 'en', 'title'));
+        } finally {
+            $this->assertTrue($db->transRollback());
+        }
+        $this->assertNull($service->find($service->reference($model, $draft), 'en', 'body'));
+
+        $edited = $service->reference($model, $other);
+        $service->put($edited, 'en', 'body', 'Manual revision');
+
+        try {
+            $service->putBatch($model, 'en', $values, $hashes, $versions);
+            $this->fail('A copy retry must preserve an independent edit.');
+        } catch (BatchTranslationFailed $failure) {
+            $this->assertInstanceOf(TranslationVersionConflict::class, $failure->getPrevious());
+        }
+        $this->assertSame('Manual revision', $service->find($edited, 'en', 'body')->translated_value);
+        $this->assertNull($service->find($service->reference($model, $draft), 'en', 'body'));
+    }
+
     public function testChunkCountDeduplicatesIdsAndKeepsSourcesSeparate(): void
     {
         $ids      = $this->datasetRows(1200);
