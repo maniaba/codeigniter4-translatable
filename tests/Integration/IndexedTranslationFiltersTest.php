@@ -94,6 +94,14 @@ final class IndexedTranslationFiltersTest extends CIUnitTestCase
             $this->assertStringContainsString($index, strtolower($this->explain($db, $sql)), $sql);
             $this->assertSame([$id], array_map(strval(...), array_column($query->asArray()->findAll(), 'source_id')));
 
+            if ($driver === 'MySQLi') {
+                $text  = $service->localizedValue($model, 'title', 'de');
+                $query = $model->whereIn($idField, $sourceIds)->like($text, '100!%!_!!');
+                $sql   = $query->builder()->getCompiledSelect(false);
+                $this->assertStringContainsString($index, strtolower($this->explain($db, $sql)), $sql);
+                $this->assertSame([$id], array_map(strval(...), array_column($query->asArray()->findAll(), 'source_id')));
+            }
+
             $this->assertTrue($service->delete($reference, 'de', 'title'));
             // Oracle treats an empty string literal as NULL.
             $storedValue = $driver === 'OCI8' ? 'Stored title' : '';

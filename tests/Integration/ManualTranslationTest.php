@@ -39,6 +39,7 @@ use Maniaba\Translatable\Tests\Support\Article;
 use Maniaba\Translatable\Tests\Support\ArticleModel;
 use Maniaba\Translatable\Tests\Support\ErpModel;
 use Maniaba\Translatable\Tests\Support\InjectedPortalModel;
+use Maniaba\Translatable\Tests\Support\NullableArticleModel;
 use Maniaba\Translatable\Tests\Support\PortalModel;
 use Maniaba\Translatable\Tests\Support\ScopedPortalModel;
 use Maniaba\Translatable\Tests\Support\SearchKeyModel;
@@ -871,6 +872,74 @@ final class ManualTranslationTest extends CIUnitTestCase
         yield 'request locale' => [null, 'en', 'de'];
     }
 
+    public function testNullableSourcePreservesNullAndTracksTheOriginalRevision(): void
+    {
+        $model = model(NullableArticleModel::class, false);
+        $id    = $model->insert(['title' => 'Naslov', 'language' => 'bs', 'body' => null]);
+        $ref   = $this->service->reference($model, $id);
+        $hash  = TranslationService::sourceHash('bs', null);
+        $this->assertSame(['body' => $hash], $this->service->sourceHashes($ref, ['body']));
+        $stored = $this->service->putIfMissing($ref, 'en', 'body', '', $hash);
+        $this->assertSame('', $model->find($id)->translated('body', 'en'));
+        $this->service->put($ref, 'en', 'body', 'Optional note', $hash, $stored->version);
+        $article = $model->find($id);
+        $this->assertNull($article->translated('body', 'bs'));
+        $this->assertSame('Optional note', $article->translated('body', 'en'));
+        $this->assertTrue($this->service->delete($ref, 'en', 'body'));
+        $this->assertNull($model->find($id)->translated('body', 'en'));
+
+        $this->service->putMany($ref, 'en', ['body' => 'Draft', 'title' => 'Title']);
+        $model->update($id, ['body' => 'Napomena']);
+        $article = $model->find($id);
+        $this->assertSame(TranslationStatusEnum::Stale, $article->translationCoverage('body', 'en')->status);
+        $this->assertSame('Napomena', $article->translated('body', 'en'));
+        $this->assertSame('Title', $article->translated('title', 'en'));
+
+        $this->expectException(SourceRevisionConflict::class);
+        $this->service->put($ref, 'en', 'body', 'Late edit', $hash);
+    }
+
+    public function testNullableSourceModelWritesRestoreNullAndRequireASelectedColumn(): void
+    {
+        $model = model(NullableArticleModel::class, false);
+        $id    = $model->withTranslations('en', ['body' => 'Initial'])
+            ->insert(['title' => 'Naslov', 'language' => 'bs', 'body' => null]);
+
+        /** @var Article $article */
+        $article = $model->find($id);
+        $this->assertSame('Initial', $article->translated('body', 'en'));
+        $article->body = 'Changed';
+        $this->assertTrue($model->saveLocalized($article, 'en'));
+        $this->assertNull($article->toRawArray()['body']);
+        $this->assertFalse($article->hasChanged('body'));
+        $this->assertSame('Changed', $article->translated('body', 'en'));
+        $this->assertNull($model->find($id)->body);
+
+        $partial       = $model->select('article_id, language')->find($id);
+        $partial->body = 'Missing from source snapshot';
+        $this->expectException(IncompleteProjection::class);
+        $model->saveLocalized($partial, 'en');
+    }
+
+    public function testNullSourceStillRequiresExplicitOptIn(): void
+    {
+        $model = model(ArticleModel::class, false);
+        $id    = $model->insert(['title' => 'Naslov', 'language' => 'bs', 'body' => null]);
+        $ref   = $this->service->reference($model, $id);
+
+        try {
+            $this->service->putMany($ref, 'en', ['title' => 'Title', 'body' => 'Optional note']);
+            $this->fail('A null source outside the allowlist was translated.');
+        } catch (InvalidTranslation $error) {
+            $this->assertSame(lang('Translatable.invalidSource', ['body']), $error->getMessage());
+            $this->assertSame([], $this->service->listTranslations($ref));
+        }
+        $article       = $model->find($id);
+        $article->body = 'Draft';
+        $this->expectException(InvalidTranslation::class);
+        $model->saveLocalized($article, 'en');
+    }
+
     public function testSaveLocalizedInTheSourceLocaleUsesNativeModelValidationAndSave(): void
     {
         [, $model] = $this->entityIntegration();
@@ -1205,6 +1274,127 @@ final class ManualTranslationTest extends CIUnitTestCase
         yield 'custom repository' => [true];
     }
 
+    public function testLocalizedValueFiltersAndOrdersBeforePagination(): void
+    {
+        $this->useSharedStorage();
+        $model   = new PortalModel();
+        $current = $this->sourceRecords();
+        $stale   = $this->sourceRecords();
+        $missing = $this->sourceRecords();
+        $ids     = [$current, $stale, $missing];
+        $this->service->put($this->service->reference($model, $current), 'en', 'body', 'Windows');
+        $this->service->put($this->service->reference($model, $stale), 'en', 'body', 'Garage');
+        $model->update($stale, ['body' => 'Garaža']);
+        $model->update($missing, ['body' => 'Vrata']);
+        $value = $this->service->localizedValue($model, 'body', 'en');
+
+        foreach (['Garaža', 'Vrata', 'Windows'] as $offset => $expected) {
+            $page = $model->select('article_id')->select($value->with("{$value} AS display_text"))
+                ->whereIn('article_id', $ids)
+                ->orderBy((string) $value, 'ASC', false)
+                ->paginate(1, 'localized', $offset + 1);
+
+            $this->assertSame([$expected], array_column($page, 'display_text'));
+            $this->assertSame(3, $model->pager->getTotal('localized'));
+        }
+
+        $this->assertSame([], $model->whereIn('article_id', $ids)->like($value, 'Garage')->findAll());
+        $this->assertSame([], $model->where('article_id', $current)->like($value, 'Izvorni')->findAll());
+        $page = $model->whereIn('article_id', $ids)->like($value, 'Vrata')->paginate(1, 'localized', 1);
+        $this->assertSame($missing, (int) $page[0]['article_id']);
+        $this->assertSame(1, $model->pager->getTotal('localized'));
+    }
+
+    public function testLocalizedValuePreservesAliasesBoundSearchAndJsonEncoding(): void
+    {
+        $this->useSharedStorage();
+        $model  = new PortalModel();
+        $id     = $this->sourceRecords();
+        $second = $this->sourceRecords();
+        $text   = "Čć 🏠 漢字\t\r\n\"a/b\" \x00\x1F\v\f\u{2028}\u{2029}\\u2028 \\";
+        $model->update([$id, $second], ['language' => 'BS_latn_BA', 'body' => $text]);
+        $this->service->put($this->service->reference($model, $id), 'de-CH', 'body', "100%_! ' :language:");
+        $this->service->put($this->service->reference($model, $second), 'de-CH', 'body', "100ab! ' :language:");
+
+        $builder = $model->db->table('articles localized_row');
+        $aliases = $model->db->aliasedTables;
+        $value   = $this->service->localizedValue($model, 'body', 'DE_ch', 'localized_row');
+        $this->assertSame($aliases, $model->db->aliasedTables);
+        $rows = $builder->select($value->with("{$value} AS display_text"))
+            ->whereIn('localized_row.article_id', [$id, $second])
+            ->where('language', 'BS_latn_BA')
+            ->like($value, "100!%!_!! ' :language:")
+            ->get()->getResultArray();
+
+        $this->assertSame(["100%_! ' :language:"], array_column($rows, 'display_text'));
+    }
+
+    public function testLocalizedValueMatchesDeferredFallbackAndStalePolicies(): void
+    {
+        $this->translations->fallbackLocales = ['de-CH' => ['de', 'en']];
+        $this->translations->defaultLocale   = 'de-CH';
+        $this->useSharedStorage();
+        $model = new PortalModel();
+        $id    = $this->sourceRecords();
+        $ref   = $this->service->reference($model, $id);
+        $this->service->put($ref, 'de-CH', 'body', 'Stale');
+        $model->update($id, ['body' => 'Current']);
+        $this->service->put($ref, 'de', 'body', '');
+        $this->service->put($ref, 'en', 'body', 'Third');
+
+        foreach (['fallback' => '', 'use_stale' => 'Stale'] as $policy => $expected) {
+            $this->translations->stalePolicy = $policy;
+            AppServices::resetSingle('translatable');
+            $service = service('translatable');
+            $value   = $service->localizedValue($model, 'body');
+            $source  = $model->find($id);
+            $this->assertSame($expected, $service->dataset($model, [$source])->localized()[0]['body']);
+            $this->assertSame($expected, $model->select($value->with("{$value} AS display_text"))->find($id)['display_text']);
+        }
+
+        $model->update($id, ['language' => 'DE_ch']);
+        $this->assertSame('Current', $model->select($value->with("{$value} AS display_text"))->find($id)['display_text']);
+    }
+
+    public function testLocalizedValueDistinguishesMissingAndTranslatedNullSource(): void
+    {
+        $this->useSharedStorage();
+        $model = new PortalModel();
+        $id    = $this->sourceRecords();
+        $model->update($id, ['body' => null]);
+        $value = $this->service->localizedValue($model, 'body', 'de');
+        $this->assertNotNull($model->where($value->with("{$value} IS NULL"))->find($id));
+
+        $repository = new TranslationRepository(new TranslationModel($this->translations));
+        $repository->upsertMany([new Translation([
+            'db_connection'    => 'tests',
+            'entity_type'      => 'articles',
+            'entity_id'        => (string) $id,
+            'locale'           => 'de',
+            'field_name'       => 'body',
+            'translated_value' => 'Text',
+            'source_locale'    => 'bs',
+            'source_hash'      => TranslationService::sourceHash('bs', null),
+        ])]);
+        $this->assertSame('Text', $model->select($value->with("{$value} AS display_text"))->find($id)['display_text']);
+        $model->update($id, ['body' => '']);
+        $this->assertSame('', $model->select($value->with("{$value} AS display_text"))->find($id)['display_text']);
+    }
+
+    public function testLocalizedValueRejectsDifferentConnections(): void
+    {
+        $this->expectException(InvalidTranslation::class);
+        $this->expectExceptionMessage(lang('Translatable.translationFilterConnection'));
+        $this->service->localizedValue(new PortalModel(), 'title', 'de');
+    }
+
+    public function testLocalizedValueRejectsSqlInTableAlias(): void
+    {
+        $this->expectException(InvalidTranslation::class);
+        $this->expectExceptionMessage(lang('Translatable.invalidIdentifier', ['tableAlias']));
+        $this->service->localizedValue(new PortalModel(), 'title', 'de', 'article.body');
+    }
+
     public function testWhereTranslationFiltersPrefixedModelsByStoredValueAndSource(): void
     {
         $this->useSharedStorage();
@@ -1509,6 +1699,20 @@ final class ManualTranslationTest extends CIUnitTestCase
         $this->assertTrue($migration->setNamespace('Maniaba\\Translatable')->latest('tests'));
         AppServices::resetSingle('translatable');
         $this->service = service('translatable');
+    }
+
+    public function testBatchAndSqlProjectionRespectOptionalNullSources(): void
+    {
+        $this->useSharedStorage();
+        $model = model(NullableArticleModel::class, false);
+        $id    = $this->sourceRecords();
+        $model->update($id, ['body' => null]);
+        $this->service->putBatch($model, 'en', [$id => ['body' => 'New text']]);
+        $value = $this->service->localizedValue($model, 'body', 'en');
+        $query = static fn (): string => $model->select($value->with("{$value} AS displayed"))->asArray()->find($id)['displayed'];
+        $this->assertSame('New text', $query());
+        $model->update($id, ['body' => 'Izvor']);
+        $this->assertSame('Izvor', $query());
     }
 
     public function testDeferredFallbackStalenessAndRefresh(): void

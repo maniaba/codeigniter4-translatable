@@ -18,9 +18,29 @@ $stored = $translations->putMany($reference, 'fr', [
 ]);
 ```
 
-Each field must be declared on the model and backed by a persisted, non-null text value. The locale must be accepted by the package and differ from the source locale. The translated value must be UTF-8 and fit within `maxValueBytes`. Use an empty string when a translation should intentionally display as blank. To make the field fall back, delete its stored translation.
+Each field must be declared on the model and backed by a persisted text column. By default, writes require a non-null original. The locale must be accepted by the package and differ from the source locale. The translated value must be UTF-8 and fit within `maxValueBytes`. Use an empty string when a translation should intentionally display as blank. To make the field fall back, delete its stored translation.
 
 Submitting the same identity, locale and field updates the existing row. Unmentioned fields and locales keep their values. The returned `Translation` or list of translations includes the source language and fingerprint recorded for each submitted field.
+
+## Translate a nullable source field
+
+An article can have a title in its original language while its optional body is still SQL `NULL`. To let an editor supply an English body first, declare the optional column on the canonical model.
+
+```php
+#[Translatable(
+    fields: ['title', 'body'],
+    sourceLocale: 'bs',
+    nullableSourceFields: ['body'],
+)]
+class ArticleModel extends Model
+{
+    // Existing model configuration.
+}
+```
+
+`put()`, `putIfMissing()`, `putMany()`, `withTranslations()` and `saveLocalized()` can now store translated text for `body` while the original stays null. The original record must exist and pass the source scope checks. For `saveLocalized()`, select the column even when its value is null. After a successful edit the entity retains its null original.
+
+The fingerprint distinguishes null from an empty string. When the author supplies original text, the earlier translation becomes stale. The default read policy then displays the new original until a translator reviews the change. Deleting a translation while the original is still null restores the usual fallback behavior, which can return null.
 
 ## Validate translated fields
 

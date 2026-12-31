@@ -98,6 +98,18 @@ final readonly class EntityDefinition
             throw InvalidDefinition::because('invalidDefinition', [$model::class]);
         }
 
+        if (! array_is_list($attribute->nullableSourceFields)) {
+            throw InvalidDefinition::because('invalidDefinition', [$model::class]);
+        }
+        $nullable = [];
+
+        foreach ($attribute->nullableSourceFields as $field) {
+            if (! in_array($field, $this->fields, true) || isset($nullable[$field])) {
+                throw InvalidDefinition::because('invalidDefinition', [$model::class]);
+            }
+            $nullable[$field] = true;
+        }
+
         $this->assertValidationFields($attribute->validationRules);
         $localeRules = [];
 
@@ -137,6 +149,13 @@ final readonly class EntityDefinition
     {
         if (! in_array($field, $this->fields, true)) {
             throw InvalidTranslation::because('invalidField', [$field]);
+        }
+    }
+
+    public function assertSourceValue(string $field, ?string $value): void
+    {
+        if ($value === null && ! in_array($field, $this->attribute->nullableSourceFields, true)) {
+            throw InvalidTranslation::because('invalidSource', [$field]);
         }
     }
 
