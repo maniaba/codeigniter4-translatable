@@ -303,7 +303,7 @@ final readonly class TranslationRepository implements BatchTranslationRepository
 
     public function insertIfMissing(Translation $translation): ?Translation
     {
-        if (! FilterDriverEnum::supportsInsertIgnore($this->model->db->getPlatform())) {
+        if (FilterDriverEnum::tryFrom($this->model->db->getPlatform()) === null) {
             throw InvalidTranslation::because('insertIfMissingDriver', [$this->model->db->getPlatform()]);
         }
 
@@ -326,8 +326,14 @@ final readonly class TranslationRepository implements BatchTranslationRepository
 
         try {
             $saved = TranslationTransaction::run($db, function () use ($db, $builder, $reference, $translation, $expectedVersion, $row): false|Translation {
-                if ($expectedVersion === null) {
+                if ($expectedVersion === null && FilterDriverEnum::supportsInsertIgnore($db->getPlatform())) {
                     $success = $builder->ignore(true)->insert($row);
+                } elseif ($expectedVersion === null) {
+                    // Without a duplicate-key no-op, read the identity key first. A concurrent insert fails on the unique key.
+                    if ($this->find($reference, $translation->locale, $translation->field_name) !== null) {
+                        return false;
+                    }
+                    $success = $builder->insert($row);
                 } else {
                     $this->model->whereEntityReference($reference)->where([
                         'locale'     => $translation->locale,

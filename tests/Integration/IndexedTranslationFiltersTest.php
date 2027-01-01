@@ -125,12 +125,10 @@ final class IndexedTranslationFiltersTest extends CIUnitTestCase
             $this->assertSame([$id], array_map(strval(...), array_column($missing, 'source_id')));
             $this->assertNull($service->find($reference, 'de', 'title'));
             $this->assertSame($storedValue, $service->find($other, 'de', 'title')?->translated_value);
-            if (in_array($driver, ['MySQLi', 'SQLite3', 'Postgre'], true)) {
-                $created = $service->putIfMissing($reference, 'de', 'title', 'Created');
-                $this->assertSame('Created', $created?->translated_value);
-                $this->assertNull($service->putIfMissing($reference, 'de', 'title', 'Overwrite'));
-                $this->assertSame($created->version, $service->find($reference, 'de', 'title')?->version);
-            }
+            $created = $service->putIfMissing($reference, 'de', 'title', 'Created');
+            $this->assertSame('Created', $created?->translated_value);
+            $this->assertNull($service->putIfMissing($reference, 'de', 'title', 'Overwrite'));
+            $this->assertSame($created->version, $service->find($reference, 'de', 'title')?->version);
             $existing = $service->find($other, 'de', 'title');
             $edited   = $service->put($other, 'de', 'title', 'Edited', expectedVersion: $existing->version);
             $this->assertSame('Edited', $edited->translated_value);
