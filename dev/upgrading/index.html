@@ -783,6 +783,17 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#version-120" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Version 1.2.0
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#version-110" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -916,6 +927,17 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#version-120" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Version 1.2.0
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#version-110" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1040,6 +1062,12 @@
 
 
 <h1 id="upgrading">Upgrading</h1>
+<h2 id="version-120">Version 1.2.0</h2>
+<p>Version 1.2.0 keeps the translation table from 1.1.0, so no migration is needed. Update the Composer package and review the points below.</p>
+<ul>
+<li><strong>Batch ID errors:</strong> <code>putBatch()</code> now validates every source ID, including the driver's integer range, before the first chunk writes. An invalid ID raises <code>BatchTranslationFailed</code> with that ID, and the original <code>InvalidTranslation</code> is its previous exception. Code that catches <code>InvalidTranslation</code> around <code>putBatch()</code> should catch <code>BatchTranslationFailed</code> or the shared <code>TranslationException</code> base class instead.</li>
+<li><strong>Custom repositories:</strong> <code>deleteBatch()</code> needs the new optional <code>BatchTranslationDeletionRepositoryInterface</code>. Without it, the method raises <code>InvalidTranslation</code> with the <code>batchDeletionStorage</code> message and every existing write path keeps working. See the <a href="../reference/#storage-extension">storage extension</a> reference.</li>
+</ul>
 <h2 id="version-110">Version 1.1.0</h2>
 <p>Version 1.1.0 keeps the translation table from 1.0.0, so no migration is needed. Update the Composer package and review the points below.</p>
 <ul>
