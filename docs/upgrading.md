@@ -1,5 +1,13 @@
 # Upgrading
 
+## Version 1.1.0
+
+Version 1.1.0 keeps the translation table from 1.0.0, so no migration is needed. Update the Composer package and review the points below.
+
+- **Null originals:** a write for a field whose original is `NULL` still raises `InvalidTranslation`, but its message is now `nullSource` instead of `invalidSource`. Update any code or tests that match the message text. To translate such a field and keep the original null, declare it in [`nullableSourceFields`](writing.md#translate-a-nullable-source-field).
+- **Custom repositories:** `localizedValue()` and `putBatch()` need the new optional `LocalizedValueRepositoryInterface` and `BatchTranslationRepositoryInterface`. Without them, those two methods raise `InvalidTranslation` and every existing write path keeps working. See the [storage extension](reference.md#storage-extension) reference.
+- **SQL Server and Oracle:** `putIfMissing()` no longer raises `insertIfMissingDriver` on SQLSRV and OCI8. If a concurrent transaction inserts the same translation between the read and the insert, the write raises `StorageFailure` and keeps the existing row. [Protect an existing translation](writing.md#protect-an-existing-translation) describes how to retry.
+
 ## Version 1.0.0
 
 For a new installation, follow the [installation guide](installation.md) to configure storage and run the bundled migration.
