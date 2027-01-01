@@ -783,6 +783,17 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#version-110" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Version 1.1.0
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#version-100" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -905,6 +916,17 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#version-110" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Version 1.1.0
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#version-100" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1018,6 +1040,13 @@
 
 
 <h1 id="upgrading">Upgrading</h1>
+<h2 id="version-110">Version 1.1.0</h2>
+<p>Version 1.1.0 keeps the translation table from 1.0.0, so no migration is needed. Update the Composer package and review the points below.</p>
+<ul>
+<li><strong>Null originals:</strong> a write for a field whose original is <code>NULL</code> still raises <code>InvalidTranslation</code>, but its message is now <code>nullSource</code> instead of <code>invalidSource</code>. Update any code or tests that match the message text. To translate such a field and keep the original null, declare it in <a href="../writing/#translate-a-nullable-source-field"><code>nullableSourceFields</code></a>.</li>
+<li><strong>Custom repositories:</strong> <code>localizedValue()</code> and <code>putBatch()</code> need the new optional <code>LocalizedValueRepositoryInterface</code> and <code>BatchTranslationRepositoryInterface</code>. Without them, those two methods raise <code>InvalidTranslation</code> and every existing write path keeps working. See the <a href="../reference/#storage-extension">storage extension</a> reference.</li>
+<li><strong>SQL Server and Oracle:</strong> <code>putIfMissing()</code> no longer raises <code>insertIfMissingDriver</code> on SQLSRV and OCI8. If a concurrent transaction inserts the same translation between the read and the insert, the write raises <code>StorageFailure</code> and keeps the existing row. <a href="../writing/#protect-an-existing-translation">Protect an existing translation</a> describes how to retry.</li>
+</ul>
 <h2 id="version-100">Version 1.0.0</h2>
 <p>For a new installation, follow the <a href="../installation/">installation guide</a> to configure storage and run the bundled migration.</p>
 <p>If you already use a development build, review the changes below before upgrading. CI4 records applied migrations, so an application that already ran the initial translation migration needs its own migration to bring an older table up to date. Preserve registered source connection identifiers and entity keys across application refactors. If they must change, migrate the stored identities explicitly before serving translations through the new keys.</p>
