@@ -10,6 +10,7 @@ use CodeIgniter\Entity\Entity;
 use CodeIgniter\Events\Events;
 use CodeIgniter\Model;
 use Maniaba\Translatable\Config\Translatable;
+use Maniaba\Translatable\Contracts\BatchTranslationRepositoryInterface;
 use Maniaba\Translatable\Contracts\CommitAwareTranslationRepositoryInterface;
 use Maniaba\Translatable\Contracts\ConnectionAwareTranslationRepositoryInterface;
 use Maniaba\Translatable\Contracts\GuardedTranslationRepositoryInterface;
@@ -26,10 +27,13 @@ use Maniaba\Translatable\Enums\TranslationWriteKindEnum;
 use Maniaba\Translatable\Events\TranslationDeleted;
 use Maniaba\Translatable\Events\TranslationEventInterface;
 use Maniaba\Translatable\Events\TranslationSaved;
+use Maniaba\Translatable\Exceptions\BatchTranslationFailed;
 use Maniaba\Translatable\Exceptions\IncompleteProjection;
 use Maniaba\Translatable\Exceptions\InvalidTranslation;
+use Maniaba\Translatable\Exceptions\SourceNotFound;
 use Maniaba\Translatable\Exceptions\SourceRevisionConflict;
 use Maniaba\Translatable\Exceptions\StorageFailure;
+use Maniaba\Translatable\Exceptions\TranslationException;
 use Maniaba\Translatable\Locale\Locales;
 use Maniaba\Translatable\Reading\TranslationBinding;
 use Maniaba\Translatable\Reading\TranslationDataset;
@@ -315,6 +319,119 @@ final readonly class TranslationService
     }
 
     /**
+     * Write multiple source records for one locale in one shared transaction.
+     *
+     * @param array<array-key, array<string, string>>      $valuesById
+     * @param array<array-key, array<string, string>>      $expectedSourceHashes
+     * @param array<array-key, array<string, string|null>> $expectedVersions
+     *
+     * @return array<array-key, array<string, Translation>>
+     */
+    public function putBatch(Model $model, string $locale, array $valuesById, array $expectedSourceHashes = [], array $expectedVersions = []): array
+    {
+        $definition = $this->registry->forModel($model);
+        $target     = $this->locales->target($locale);
+        $repository = $this->repository;
+        if (! $repository instanceof BatchTranslationRepositoryInterface || ! $repository->usesConnection($model->db)) {
+            throw InvalidTranslation::because('batchTranslationStorage');
+        }
+        if (array_diff_key($expectedSourceHashes + $expectedVersions, $valuesById) !== []) {
+            throw InvalidTranslation::because('invalidTranslationBatch');
+        }
+
+        if ($valuesById === []) {
+            return [];
+        }
+
+        $references  = [];
+        $submissions = [];
+        $guards      = [];
+
+        foreach ($valuesById as $id => $values) {
+            $reference = $definition->reference($id);
+            $key       = $reference->entityId;
+
+            try {
+                if (isset($references[$key]) || ! is_array($values) || $values === []
+                                             || (array_key_exists($id, $expectedSourceHashes) && ! is_array($expectedSourceHashes[$id]))
+                                             || (array_key_exists($id, $expectedVersions) && ! is_array($expectedVersions[$id]))
+                ) {
+                    throw InvalidTranslation::because('invalidTranslationBatch');
+                }
+
+                $references[$key]  = $reference;
+                $submissions[$key] = $this->validateSubmissions($definition, [
+                    $target => ['values' => $values, 'hashes' => $expectedSourceHashes[$id] ?? []],
+                ]);
+                $guards[$key] = $expectedVersions[$id] ?? [];
+
+                foreach ($guards[$key] as $field => $version) {
+                    if (! isset($values[$field]) || ($version !== null && (! is_string($version) || preg_match('/\A[0-9a-f]{32}\z/', $version) !== 1))) {
+                        throw InvalidTranslation::because('invalidTranslationVersion');
+                    }
+                }
+            } catch (TranslationException $e) {
+                throw BatchTranslationFailed::forRecord($key, array_map(strval(...), array_keys((array) $values)), $e);
+            }
+        }
+
+        $rows = TranslationTransaction::run($model->db, function () use ($definition, $references, $submissions, $guards, $target, $repository): array {
+            $rows = [];
+
+            foreach (array_chunk($references, $this->config->batchSize, true) as $chunk) {
+                $fields      = [];
+                $chunkGuards = [];
+
+                foreach (array_keys($chunk) as $key) {
+                    $fields += $submissions[$key][$target]['values'];
+                    $chunkGuards[$key] = $guards[$key];
+                }
+
+                $sources  = $definition->persistedBatch(array_values($chunk), array_keys($fields));
+                $prepared = [];
+
+                foreach ($chunk as $key => $reference) {
+                    $submission = $submissions[$key][$target];
+                    if (! isset($sources[$key])) {
+                        throw BatchTranslationFailed::forRecord($reference->entityId, array_keys($submission['values']), SourceNotFound::because('sourceMissing'));
+                    }
+
+                    // Validate related fields together above. Track the exact field for source conflicts.
+                    foreach ($submission['values'] as $field => $value) {
+                        $change = ['values' => [$field => $value], 'hashes' => $submission['hashes']];
+
+                        try {
+                            $prepared[] = $this->prepareTranslations($definition, $reference, [$target => $change], $sources[$key])[0];
+                        } catch (TranslationException $e) {
+                            throw BatchTranslationFailed::forRecord($reference->entityId, [$field], $e);
+                        }
+                    }
+                }
+
+                $rows += $repository->writeBatch($prepared, $chunkGuards);
+            }
+
+            return $rows;
+        });
+
+        foreach ($rows as $key => $saved) {
+            // Report each guard type with the same kind as put(), putIfMissing() and putMany().
+            $byKind = ['upserted' => [], 'created' => [], 'updated' => []];
+
+            foreach ($saved as $field => $translation) {
+                $kind            = ! array_key_exists($field, $guards[$key]) ? 'upserted' : ($guards[$key][$field] === null ? 'created' : 'updated');
+                $byKind[$kind][] = $translation;
+            }
+
+            foreach ($byKind as $kind => $translations) {
+                $this->notifySaved($references[$key], $translations, TranslationWriteKindEnum::from($kind));
+            }
+        }
+
+        return $rows;
+    }
+
+    /**
      * @param list<Translation> $prepared
      *
      * @return list<Translation>
@@ -539,17 +656,18 @@ final readonly class TranslationService
 
     /**
      * @param array<string, array{values: array<string, string>, hashes: array<string, string>}> $submissions
+     * @param array<string, mixed>|null                                                          $source
      *
      * @return list<Translation>
      */
-    private function prepareTranslations(EntityDefinition $definition, EntityReference $reference, array $submissions): array
+    private function prepareTranslations(EntityDefinition $definition, EntityReference $reference, array $submissions, ?array $source = null): array
     {
         $fields = [];
 
         foreach ($submissions as $submission) {
             $fields += $submission['values'];
         }
-        $source       = $definition->persisted($reference, array_keys($fields));
+        $source ??= $definition->persisted($reference, array_keys($fields));
         $sourceLocale = $definition->localeFor($source);
         $hashes       = [];
 

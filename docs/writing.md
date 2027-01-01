@@ -147,6 +147,33 @@ A mismatched or removed translation raises `TranslationVersionConflict`. Reload 
 
 Both guards run in the storage statement for one translation and join an existing transaction on the storage connection. The default repository supports create-only writes on MySQLi, SQLite3 and Postgre. With a custom repository, implement `GuardedTranslationRepositoryInterface` to expose these write paths.
 
+## Save multiple records
+
+`putBatch()` is unreleased. The built-in repository requires transactional tables and the same shared CI4 connection for the source and translation storage. Unguarded fields work with every driver in the [filter driver list](usage.md#filter-records-by-stored-translations). A version token guard requires MySQLi, SQLite3, Postgre or SQLSRV, because Oracle cannot update the matched version in the `MERGE` that CI4 compiles for `updateBatch()`. A null version guard (create only) works with every filter driver. MySQLi, SQLite3 and Postgre skip an existing row in the insert statement. SQLSRV and OCI8 have no duplicate-key no-op in CI4, so the repository first reads the requested identities through the typed identity index and inserts only the missing rows. On these two drivers a concurrent insert of the same identity between that read and the insert fails the batch with `StorageFailure` instead of `TranslationVersionConflict`; retry the transaction. A single `putIfMissing()` still requires MySQLi, SQLite3 or Postgre. Authorize the IDs and fields before calling the service. The service checks the registered source scope, soft deletion, field rules and each row's source language.
+
+```php
+$model = model(ArticleModel::class, false);
+$saved = $translations->putBatch($model, 'en', [
+    42 => ['title' => 'Updated title', 'body' => 'New body'],
+    73 => ['title' => 'First translation'],
+], expectedSourceHashes: [
+    42 => ['title' => $titleHash],
+], expectedVersions: [
+    42 => ['title' => $titleVersion],
+    73 => ['title' => null],
+]);
+
+$nextVersion = $saved[42]['title']->version;
+```
+
+Use the same input ID keys for all three maps. Repeating an integer ID with different padding fails the batch. The returned map uses canonical IDs. A version token requires that exact existing version. An explicit null guard requires a missing translation. Omitting a guard upserts the field. Omitted fields are preserved.
+
+The service reads source snapshots and reloads saved translations once per chunk of up to `batchSize` IDs. The database groups writes by guard type in batches of up to 100 fields. Within each group the rows are ordered by canonical ID and field, so overlapping batches acquire key locks in the same order. Batches that mix guard types can still deadlock on MySQL InnoDB. The deadlock (error 1213) is available from `StorageFailure::getPrevious()`; roll back and retry the whole batch.
+
+On MySQL a create-only insert uses `INSERT IGNORE`. A row that the database rejects for another reason, such as a violated check constraint, is skipped like a duplicate and reported as `TranslationVersionConflict`. Validate identities and values before the call so a conflict means an existing translation. Application validation rules that query a database can add their own queries.
+
+A record failure raises `BatchTranslationFailed` with the canonical `entityId`, the affected `fields` and the original exception in `getPrevious()`. A conflict in the last chunk rolls back earlier chunks in a package-owned transaction. If your application opened the transaction, roll it back on any exception. The package suppresses [events](events.md#transaction-timing) for application-owned transactions.
+
 ## Choose a write path
 
 | Scenario | Write path |

@@ -11,8 +11,8 @@ use CodeIgniter\Database\Query;
 use CodeIgniter\Database\RawSql;
 use CodeIgniter\I18n\Time;
 use Error;
+use Maniaba\Translatable\Contracts\BatchTranslationRepositoryInterface;
 use Maniaba\Translatable\Contracts\CommitAwareTranslationRepositoryInterface;
-use Maniaba\Translatable\Contracts\ConnectionAwareTranslationRepositoryInterface;
 use Maniaba\Translatable\Contracts\GuardedTranslationRepositoryInterface;
 use Maniaba\Translatable\Contracts\LocalizedValueRepositoryInterface;
 use Maniaba\Translatable\Contracts\TranslationFilterRepositoryInterface;
@@ -25,12 +25,13 @@ use Maniaba\Translatable\Entities\Translation;
 use Maniaba\Translatable\Enums\FilterDriverEnum;
 use Maniaba\Translatable\Enums\PrimaryKeyTypeEnum;
 use Maniaba\Translatable\Enums\StalePolicyEnum;
+use Maniaba\Translatable\Exceptions\BatchTranslationFailed;
 use Maniaba\Translatable\Exceptions\InvalidTranslation;
 use Maniaba\Translatable\Exceptions\StorageFailure;
 use Maniaba\Translatable\Exceptions\TranslationVersionConflict;
 use Maniaba\Translatable\Models\TranslationModel;
 
-final readonly class TranslationRepository implements CommitAwareTranslationRepositoryInterface, ConnectionAwareTranslationRepositoryInterface, GuardedTranslationRepositoryInterface, LocalizedValueRepositoryInterface, TranslationFilterRepositoryInterface
+final readonly class TranslationRepository implements BatchTranslationRepositoryInterface, CommitAwareTranslationRepositoryInterface, GuardedTranslationRepositoryInterface, LocalizedValueRepositoryInterface, TranslationFilterRepositoryInterface
 {
     private const array UPDATED_FIELDS = ['translated_value', 'source_locale', 'source_hash', 'version', 'updated_at'];
 
@@ -158,9 +159,151 @@ final readonly class TranslationRepository implements CommitAwareTranslationRepo
         }
     }
 
+    public function writeBatch(array $translations, array $expectedVersions): array
+    {
+        $db       = $this->model->db;
+        $platform = $db->getPlatform();
+        if (FilterDriverEnum::tryFrom($platform) === null || $db->transDepth === 0) {
+            throw InvalidTranslation::because('batchTranslationStorage');
+        }
+
+        $reference = $translations[0]->reference();
+        $idColumn  = $reference->primaryKeyType->column();
+        $locale    = $translations[0]->locale;
+        $now       = Time::now()->format('Y-m-d H:i:s.u');
+        $versions  = [];
+        $upserts   = [];
+        $creates   = [];
+        $missing   = [];
+        $updates   = [];
+
+        foreach ($translations as $translation) {
+            $ref   = $translation->reference();
+            $id    = $ref->entityId;
+            $field = $translation->field_name;
+            if ($ref->dbConnection !== $reference->dbConnection || $ref->entityType !== $reference->entityType
+                                                                || $ref->primaryKeyType !== $reference->primaryKeyType || $translation->locale !== $locale
+                                                                || isset($versions[$id][$field])
+            ) {
+                throw InvalidTranslation::because('mismatchedReference');
+            }
+
+            $row                   = [$idColumn => $ref->idForQuery($platform)] + $this->storageRow($translation, $now);
+            $versions[$id][$field] = $row['version'];
+            $key                   = $id . "\0" . $field;
+            if (! array_key_exists($field, $expectedVersions[$id] ?? [])) {
+                $upserts[$key] = $row;
+            } elseif ($expectedVersions[$id][$field] === null) {
+                $creates[$key] = $row;
+                $missing[$key] = [(string) $id, $field];
+            } else {
+                $row['next_version'] = $row['version'];
+                $row['version']      = $expectedVersions[$id][$field];
+                $updates[$key]       = $row;
+            }
+        }
+        if ($updates !== [] && ! FilterDriverEnum::supportsVersionedBatchUpdate($platform)) {
+            throw InvalidTranslation::because('batchVersionDriver', [$platform]);
+        }
+
+        if ($creates !== [] && ! FilterDriverEnum::supportsInsertIgnore($platform)) {
+            $creates = array_diff_key($creates, $this->storedIdentities($missing, $reference, $locale));
+        }
+
+        // Acquire duplicate-key and row locks in one order when concurrent batches overlap.
+        $ordered = static function (array $rows): array {
+            ksort($rows, SORT_STRING);
+
+            return array_values($rows);
+        };
+        $upserts = $ordered($upserts);
+        $creates = $ordered($creates);
+        $updates = $ordered($updates);
+
+        $builder   = $this->model->builder();
+        $identity  = ['db_connection', 'entity_type', $idColumn, 'locale', 'field_name'];
+        $newValues = ['translated_value', 'source_locale', 'source_hash', 'version' => 'next_version', 'updated_at'];
+
+        try {
+            if (($upserts !== [] && $builder->onConstraint($identity)->updateFields(self::UPDATED_FIELDS)->upsertBatch($upserts) === false)
+                || ($creates !== [] && $builder->ignore()->insertBatch($creates) === false)
+                || ($updates !== [] && $builder->updateFields($newValues)->updateBatch($updates, [...$identity, 'version']) === false)
+                || ! $db->transStatus()
+            ) {
+                throw StorageFailure::because('storageFailure');
+            }
+        } catch (DatabaseException $e) {
+            throw StorageFailure::because('storageFailure', previous: $e);
+        } finally {
+            $builder->resetQuery();
+        }
+
+        $saved = $this->fetchBatch(
+            $reference->dbConnection,
+            $reference->entityType,
+            array_map(strval(...), array_keys($versions)),
+            $locale,
+            array_values(array_unique(array_column($translations, 'field_name'))),
+            $reference->primaryKeyType,
+        );
+        $byId = [];
+
+        foreach ($saved as $translation) {
+            $byId[$translation->entity_id][$translation->field_name] = $translation;
+        }
+
+        // An ignored insertion or failed version predicate leaves a missing or different version.
+        $result = [];
+
+        foreach ($versions as $id => $fields) {
+            foreach ($fields as $field => $version) {
+                $stored = $byId[$id][$field] ?? null;
+                if ($stored === null || $stored->version !== $version) {
+                    $cause = array_key_exists($field, $expectedVersions[$id] ?? [])
+                        ? TranslationVersionConflict::because('translationVersionConflict', [$field, $locale])
+                        : StorageFailure::because('storageFailure');
+
+                    throw BatchTranslationFailed::forRecord((string) $id, [$field], $cause);
+                }
+
+                $result[$id][$field] = $stored;
+            }
+        }
+
+        return $result;
+    }
+
+    /**
+     * Find the create-only identities that already exist when the driver has no duplicate-key no-op.
+     * The lookup uses the typed identity index, and the later version check reports each one as a conflict.
+     * A concurrent insert of the same identity after this read fails the batch with a storage error.
+     *
+     * @param array<string, array{string, string}> $identities Entity ID and field keyed by batch identity.
+     *
+     * @return array<string, true> The stored batch identities.
+     */
+    private function storedIdentities(array $identities, EntityReference $reference, string $locale): array
+    {
+        $stored = [];
+        $rows   = $this->fetchBatch(
+            $reference->dbConnection,
+            $reference->entityType,
+            array_values(array_unique(array_column($identities, 0))),
+            $locale,
+            array_values(array_unique(array_column($identities, 1))),
+            $reference->primaryKeyType,
+        );
+
+        foreach ($rows as $translation) {
+            $stored[$translation->entity_id . "\0" . $translation->field_name] = true;
+        }
+
+        return $stored;
+    }
+
     public function insertIfMissing(Translation $translation): ?Translation
     {
-        if (! in_array($this->model->db->getPlatform(), ['MySQLi', 'SQLite3', 'Postgre'], true)) {
+        if (! FilterDriverEnum::supportsInsertIgnore($this->model->db->getPlatform())) {
             throw InvalidTranslation::because('insertIfMissingDriver', [$this->model->db->getPlatform()]);
         }
 
