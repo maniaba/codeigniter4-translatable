@@ -220,17 +220,6 @@ final class IndexedTranslationFiltersTest extends CIUnitTestCase
                 $this->assertSame($version, $service->find($service->reference($model, $first), 'de', 'title')?->version);
             }
 
-            if (! FilterDriverEnum::supportsInsertIgnore($driver)) {
-                try {
-                    $service->putBatch($model, 'de', [$third => ['title' => 'Drei']], expectedVersions: [$third => ['title' => null]]);
-                    $this->fail('Create-only batch guards require a supported ignore clause.');
-                } catch (InvalidTranslation $error) {
-                    $this->assertSame(lang('Translatable.insertIfMissingDriver', [$driver]), $error->getMessage());
-                }
-
-                continue;
-            }
-
             $created = $service->putBatch($model, 'de', [$third => ['title' => 'Drei']], expectedVersions: [$third => ['title' => null]]);
             $this->assertSame('Drei', $created[$third]['title']->translated_value);
 
@@ -241,6 +230,19 @@ final class IndexedTranslationFiltersTest extends CIUnitTestCase
                 $this->assertInstanceOf(TranslationVersionConflict::class, $failure->getPrevious());
             }
             $this->assertSame('Drei', $service->find($service->reference($model, $third), 'de', 'title')?->translated_value);
+
+            // An existing identity fails the whole create-only batch, including the missing row.
+            $service->putBatch($model, 'fr', [$second => ['title' => 'Deux']], expectedVersions: [$second => ['title' => null]]);
+
+            try {
+                $service->putBatch($model, 'fr', [$third => ['title' => 'Trois'], $second => ['title' => 'Encore']], expectedVersions: [$third => ['title' => null], $second => ['title' => null]]);
+                $this->fail('A mixed create-only batch must not write the missing row.');
+            } catch (BatchTranslationFailed $failure) {
+                $this->assertSame($second, $failure->entityId);
+                $this->assertInstanceOf(TranslationVersionConflict::class, $failure->getPrevious());
+            }
+            $this->assertNull($service->find($service->reference($model, $third), 'fr', 'title'));
+            $this->assertSame('Deux', $service->find($service->reference($model, $second), 'fr', 'title')?->translated_value);
         }
     }
 

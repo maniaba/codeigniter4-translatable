@@ -174,6 +174,7 @@ final readonly class TranslationRepository implements BatchTranslationRepository
         $versions  = [];
         $upserts   = [];
         $creates   = [];
+        $missing   = [];
         $updates   = [];
 
         foreach ($translations as $translation) {
@@ -194,17 +195,19 @@ final readonly class TranslationRepository implements BatchTranslationRepository
                 $upserts[$key] = $row;
             } elseif ($expectedVersions[$id][$field] === null) {
                 $creates[$key] = $row;
+                $missing[$key] = [(string) $id, $field];
             } else {
                 $row['next_version'] = $row['version'];
                 $row['version']      = $expectedVersions[$id][$field];
                 $updates[$key]       = $row;
             }
         }
-        if ($creates !== [] && ! FilterDriverEnum::supportsInsertIgnore($platform)) {
-            throw InvalidTranslation::because('insertIfMissingDriver', [$platform]);
-        }
         if ($updates !== [] && ! FilterDriverEnum::supportsVersionedBatchUpdate($platform)) {
             throw InvalidTranslation::because('batchVersionDriver', [$platform]);
+        }
+
+        if ($creates !== [] && ! FilterDriverEnum::supportsInsertIgnore($platform)) {
+            $creates = array_diff_key($creates, $this->storedIdentities($missing, $reference, $locale));
         }
 
         // Acquire duplicate-key and row locks in one order when concurrent batches overlap.
@@ -268,6 +271,34 @@ final readonly class TranslationRepository implements BatchTranslationRepository
         }
 
         return $result;
+    }
+
+    /**
+     * Find the create-only identities that already exist when the driver has no duplicate-key no-op.
+     * The lookup uses the typed identity index, and the later version check reports each one as a conflict.
+     * A concurrent insert of the same identity after this read fails the batch with a storage error.
+     *
+     * @param array<string, array{string, string}> $identities Entity ID and field keyed by batch identity.
+     *
+     * @return array<string, true> The stored batch identities.
+     */
+    private function storedIdentities(array $identities, EntityReference $reference, string $locale): array
+    {
+        $stored = [];
+        $rows   = $this->fetchBatch(
+            $reference->dbConnection,
+            $reference->entityType,
+            array_values(array_unique(array_column($identities, 0))),
+            $locale,
+            array_values(array_unique(array_column($identities, 1))),
+            $reference->primaryKeyType,
+        );
+
+        foreach ($rows as $translation) {
+            $stored[$translation->entity_id . "\0" . $translation->field_name] = true;
+        }
+
+        return $stored;
     }
 
     public function insertIfMissing(Translation $translation): ?Translation
