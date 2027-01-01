@@ -30,7 +30,9 @@ final class ModelInitializationTest extends CIUnitTestCase
                 $this->initializeTranslations();
             }
 
-            /** @param array<string, mixed> $event
+            /**
+             * @param array<string, mixed> $event
+             *
              * @return array<string, mixed>
              */
             protected function markInspected(array $event): array

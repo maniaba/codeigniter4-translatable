@@ -198,7 +198,9 @@ final readonly class EntityDefinition
         }
     }
 
-    /** @param list<string> $fields
+    /**
+     * @param list<string> $fields
+     *
      * @return array<string, mixed>
      */
     public function persisted(EntityReference $reference, array $fields): array
