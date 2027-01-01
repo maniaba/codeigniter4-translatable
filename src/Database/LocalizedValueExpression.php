@@ -17,7 +17,7 @@ use Maniaba\Translatable\Models\TranslationModel;
  *
  * Each candidate locale is a separate scalar subquery on the full typed identity
  * key, so every lookup is a single-row unique index probe without ORDER BY or LIMIT.
- * Only the collation of the original and the v1 source fingerprint are dialect specific.
+ * Only the v1 source fingerprint and an optional conversion of the original are dialect specific.
  */
 final readonly class LocalizedValueExpression
 {
@@ -36,6 +36,7 @@ final readonly class LocalizedValueExpression
         ?string $sourceLocaleField,
         StalePolicyEnum $stalePolicy,
         ?string $tableAlias,
+        bool $convertOriginal = false,
     ): RawSql {
         $db       = $source->database;
         $platform = $db->getPlatform();
@@ -58,7 +59,7 @@ final readonly class LocalizedValueExpression
         $language = $sourceLocaleField === null ? null : $outer . $db->escapeIdentifier($sourceLocaleField);
         // A fixed source language is known in PHP, so its candidate is skipped without SQL.
         $candidates = $sourceLocale === null ? $locales : array_values(array_diff($locales, [$sourceLocale]));
-        $original   = self::original($value, $driver);
+        $original   = $convertOriginal ? self::converted($value, $driver) : $value;
         $lookups    = [];
         $aliases    = $db->aliasedTables;
 
@@ -139,9 +140,9 @@ final readonly class LocalizedValueExpression
     }
 
     /**
-     * Make the original combinable with the stored translation text.
+     * Make an original with another character set or collation combinable with the stored translation text.
      */
-    private static function original(string $value, FilterDriverEnum $driver): string
+    private static function converted(string $value, FilterDriverEnum $driver): string
     {
         return match ($driver) {
             FilterDriverEnum::MySQLi                          => "CONVERT({$value} USING utf8mb4) COLLATE " . BaseMigration::MYSQL_TEXT_COLLATION,

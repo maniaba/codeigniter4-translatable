@@ -112,7 +112,13 @@ The SQL predicate applies before the count and page limit. The original is retur
 
 Pass a simple table alias such as `tableAlias: 'a'` when the source is joined as `articles a`. Without an alias, the package uses the source table with the connection's prefix. Include the original key, source language and translatable field in derived tables. Keep result aliases distinct from persisted fields so an edited model retains its original attributes. Choose field names, aliases and sort directions in trusted application code. Keep the `RawSql` object for `select()` and `like()`. For a null check, pass `$text->with("{$text} IS NULL")` to `where()`. To sort without projecting a value, use `orderBy((string) $text, 'ASC', false)`.
 
-On MySQL the expression converts the original to `utf8mb4` with the `utf8mb4_unicode_ci` collation of the package migration before combining it with translations. Postgre uses the database default collation and SQL Server `DATABASE_DEFAULT`. Sorting and comparison of a localized value use that collation. Keep source locale values valid and restrict requested target locales to the configured allowlist. Unsupported drivers, separate connections and repositories without the localized-value capability raise `InvalidTranslation`.
+By default the expression combines the original column with the stored translations as is, without a conversion or `COLLATE`. Sorting and comparison then use the collation the database derives from both columns. This is exact when the source column uses the character set and collation of `translated_value` (`utf8mb4_unicode_ci` with the package migration on MySQL).
+
+If the collations differ, a projection still works, but MySQL rejects a comparison such as `like()` with `Illegal mix of collations`, and Postgre and SQL Server report a collation conflict. For such a column, pass `convertOriginal: true`. On MySQL the original is then converted to `utf8mb4` with the `utf8mb4_unicode_ci` collation, Postgre uses the database default collation and SQL Server `DATABASE_DEFAULT`. The conversion also changes how the original compares and sorts, for example its case and accent sensitivity, so enable it deliberately for that column.
+
+```php
+$text = service('translatable')->localizedValue($model, 'note', 'de', convertOriginal: true);
+``` Keep source locale values valid and restrict requested target locales to the configured allowlist. Unsupported drivers, separate connections and repositories without the localized-value capability raise `InvalidTranslation`.
 
 #### Inspect a large query
 
