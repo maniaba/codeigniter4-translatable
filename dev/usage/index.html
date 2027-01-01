@@ -536,6 +536,34 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#query-the-displayed-value" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Query the displayed value
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Query the displayed value">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#inspect-a-large-query" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Inspect a large query
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#identifier-schema" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -949,6 +977,34 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#query-the-displayed-value" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Query the displayed value
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Query the displayed value">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#inspect-a-large-query" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Inspect a large query
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#identifier-schema" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1090,6 +1146,65 @@
 <p>Use <code>whereHasTranslation('title', 'de')</code> to select records with a stored German title and <code>whereMissingTranslation('title', 'de')</code> to select records without one. Both filter the specified field and exact locale. Empty and stale rows count as present. A source locale ordinarily has no translation row, so include a source-locale predicate if your list should exclude originals already written in the target language. Inspect <a href="../reading/#inspect-translation-coverage">coverage</a> on selected records to distinguish stale and current rows.</p>
 <p>Filters include stored translations from previous source revisions. Fallback and stale display policies apply when you localize the returned records. Use the model's registered source table as the outer <code>FROM</code>.</p>
 <p>Both filters require the source model and translation storage to use the same shared <code>DBGroup</code>. A filter throws <code>InvalidTranslation</code> when the connections differ, even on the same server. The service can still store, retrieve and localize translations across independent database groups. The filter compares the source primary key directly with the indexed ID column selected by the model declaration.</p>
+<h3 id="query-the-displayed-value">Query the displayed value</h3>
+<p><code>localizedValue()</code> requires a shared source and translation connection and UTF-8 text columns. The method returns a CI4 <code>RawSql</code> expression for the raw stored field with the same language and freshness decisions as a <a href="../reading/#fallback-and-stale-source-text">localized dataset</a>. Entity getters, HTML rendering and other presentation formatting run separately.</p>
+<div class="highlight"><pre><span></span><code><span class="x">$model = model(\App\Models\ArticleModel::class, false);</span>
+<span class="x">$text = service('translatable')-&gt;localizedValue($model, 'title', 'de-CH');</span>
+
+<span class="x">// Treat LIKE metacharacters as literal input. CI4 binds and quotes the search value.</span>
+<span class="x">$escape = $model-&gt;db-&gt;likeEscapeChar;</span>
+<span class="x">$match = strtr($needle, [$escape =&gt; $escape . $escape, '%' =&gt; $escape . '%', '_' =&gt; $escape . '_']);</span>
+<span class="x">$rows = $model-&gt;select('id')</span>
+<span class="x">    -&gt;select($text-&gt;with("{$text} AS display_title"))</span>
+<span class="x">    -&gt;like($text, $match)</span>
+<span class="x">    -&gt;orderBy('display_title', 'ASC')</span>
+<span class="x">    -&gt;orderBy('id', 'ASC')</span>
+<span class="x">    -&gt;paginate(20);</span>
+</code></pre></div>
+<p>Driver support depends on the <a href="../reading/#fallback-and-stale-source-text">stale policy</a>, because the default <code>fallback</code> policy recomputes the source fingerprint in SQL:</p>
+<table>
+<thead>
+<tr>
+<th>Driver</th>
+<th><code>use_stale</code></th>
+<th><code>fallback</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>MySQLi</code></td>
+<td>Yes</td>
+<td>MySQL 8.0.17 or newer. MariaDB is unsupported.</td>
+</tr>
+<tr>
+<td><code>Postgre</code></td>
+<td>Yes</td>
+<td>PostgreSQL 11 or newer.</td>
+</tr>
+<tr>
+<td><code>SQLSRV</code></td>
+<td>Yes</td>
+<td>SQL Server 2019 or newer.</td>
+</tr>
+<tr>
+<td><code>SQLite3</code></td>
+<td>Yes</td>
+<td>No. SQLite has no built-in SHA-256.</td>
+</tr>
+<tr>
+<td><code>OCI8</code></td>
+<td>Yes</td>
+<td>No.</td>
+</tr>
+</tbody>
+</table>
+<p>An unsupported combination raises <code>InvalidTranslation</code> when the expression is built.</p>
+<p>The SQL predicate applies before the count and page limit. The original is returned immediately for the source language. Otherwise the query tries the requested locale and its configured fallbacks in order, skipping the source language. The default policy excludes stale translations. <code>use_stale</code> allows them. A stored empty string stops fallback. If all candidates miss, the expression returns the raw original, including <code>NULL</code>.</p>
+<p>Pass a simple table alias such as <code>tableAlias: 'a'</code> when the source is joined as <code>articles a</code>. Without an alias, the package uses the source table with the connection's prefix. Include the original key, source language and translatable field in derived tables. Keep result aliases distinct from persisted fields so an edited model retains its original attributes. Choose field names, aliases and sort directions in trusted application code. Keep the <code>RawSql</code> object for <code>select()</code> and <code>like()</code>. For a null check, pass <code>$text-&gt;with("{$text} IS NULL")</code> to <code>where()</code>. To sort without projecting a value, use <code>orderBy((string) $text, 'ASC', false)</code>.</p>
+<p>On MySQL the expression converts the original to <code>utf8mb4</code> with the <code>utf8mb4_unicode_ci</code> collation of the package migration before combining it with translations. Postgre uses the database default collation and SQL Server <code>DATABASE_DEFAULT</code>. Sorting and comparison of a localized value use that collation. Keep source locale values valid and restrict requested target locales to the configured allowlist. Unsupported drivers, separate connections and repositories without the localized-value capability raise <code>InvalidTranslation</code>.</p>
+<h4 id="inspect-a-large-query">Inspect a large query</h4>
+<p>The expression contains one dependent scalar subquery per candidate locale. Each one compares every column of the typed identity key (<code>db_connection</code>, <code>entity_type</code>, <code>entity_id</code> or <code>entity_id_string</code>, <code>locale</code>, <code>field_name</code>) without a function, so it is a single-row probe of <code>uq_translation</code> or <code>uq_translation_string</code>, without <code>ORDER BY</code> or <code>LIMIT</code>. <code>COALESCE</code> stops at the first stored candidate. A per-row source language is normalized on the source column only.</p>
+<p>Run <code>EXPLAIN</code> on the compiled list and count queries with representative data. For an indexed category filter and an integer source ID, an expected plan has a range or reference lookup on the category index, followed by single-row lookups on <code>uq_translation</code> that use all five key parts. The predicate on the localized value itself cannot use an index. Ordering by it requires evaluating every candidate row and usually a filesort, and a leading wildcard search evaluates each candidate. The <code>fallback</code> policy also hashes the original per evaluated row and candidate. To search translated text, prefer the indexed <a href="#filter-records-by-stored-translations"><code>whereTranslation()</code> and <code>likeTranslation()</code> filters</a> and use <code>localizedValue()</code> to project or sort an already narrowed set. Apply selective indexed source predicates first and check examined rows on production-sized data.</p>
 <h3 id="identifier-schema">Identifier schema</h3>
 <p>Models use integer keys by default, including when <code>$useAutoIncrement</code> is false. Pass a PHP integer or a decimal integer string. The service canonicalizes leading zeros and accepts signed 64-bit integers. MySQLi and OCI8 storage also accept nonnegative integers through <code>18446744073709551615</code>. The source column must be able to store the ID.</p>
 <div class="highlight"><pre><span></span><code><span class="x">use Maniaba\Translatable\Enums\PrimaryKeyTypeEnum;</span>

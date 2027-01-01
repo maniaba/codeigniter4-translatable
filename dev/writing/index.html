@@ -569,6 +569,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#translate-a-nullable-source-field" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Translate a nullable source field
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#validate-translated-fields" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -613,6 +624,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#save-multiple-records" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Save multiple records
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#choose-a-write-path" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -639,6 +661,17 @@
     <span class="md-ellipsis">
       
         Remove stored values
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#copy-current-translations-to-new-records" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Copy current translations to new records
       
     </span>
   </a>
@@ -920,6 +953,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#translate-a-nullable-source-field" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Translate a nullable source field
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#validate-translated-fields" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -964,6 +1008,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#save-multiple-records" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Save multiple records
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#choose-a-write-path" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -990,6 +1045,17 @@
     <span class="md-ellipsis">
       
         Remove stored values
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#copy-current-translations-to-new-records" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Copy current translations to new records
       
     </span>
   </a>
@@ -1035,8 +1101,22 @@
 <span class="x">    'body' =&gt; 'Le contenu de l’article.',</span>
 <span class="x">]);</span>
 </code></pre></div>
-<p>Each field must be declared on the model and backed by a persisted, non-null text value. The locale must be accepted by the package and differ from the source locale. The translated value must be UTF-8 and fit within <code>maxValueBytes</code>. Use an empty string when a translation should intentionally display as blank. To make the field fall back, delete its stored translation.</p>
+<p>Each field must be declared on the model and backed by a persisted text column. By default, writes require a non-null original. The locale must be accepted by the package and differ from the source locale. The translated value must be UTF-8 and fit within <code>maxValueBytes</code>. Use an empty string when a translation should intentionally display as blank. To make the field fall back, delete its stored translation.</p>
 <p>Submitting the same identity, locale and field updates the existing row. Unmentioned fields and locales keep their values. The returned <code>Translation</code> or list of translations includes the source language and fingerprint recorded for each submitted field.</p>
+<h2 id="translate-a-nullable-source-field">Translate a nullable source field</h2>
+<p>An article can have a title in its original language while its optional body is still SQL <code>NULL</code>. To let an editor supply an English body first, declare the optional column on the canonical model.</p>
+<div class="highlight"><pre><span></span><code><span class="x">#[Translatable(</span>
+<span class="x">    fields: ['title', 'body'],</span>
+<span class="x">    sourceLocale: 'bs',</span>
+<span class="x">    nullableSourceFields: ['body'],</span>
+<span class="x">)]</span>
+<span class="x">class ArticleModel extends Model</span>
+<span class="x">{</span>
+<span class="x">    // Existing model configuration.</span>
+<span class="x">}</span>
+</code></pre></div>
+<p><code>put()</code>, <code>putIfMissing()</code>, <code>putMany()</code>, <code>withTranslations()</code> and <code>saveLocalized()</code> can now store translated text for <code>body</code> while the original stays null. The original record must exist and pass the source scope checks. For <code>saveLocalized()</code>, select the column even when its value is null. After a successful edit the entity retains its null original.</p>
+<p>The fingerprint distinguishes null from an empty string. When the author supplies original text, the earlier translation becomes stale. The default read policy then displays the new original until a translator reviews the change. Deleting a translation while the original is still null restores the usual fallback behavior, which can return null.</p>
 <h2 id="validate-translated-fields">Validate translated fields</h2>
 <p>Configure translation rules on the source model's attribute. You can reuse its CI4 model rules, supply general rules for translated fields and override individual fields per target locale.</p>
 <div class="highlight"><pre><span></span><code><span class="x">#[Translatable(</span>
@@ -1111,6 +1191,25 @@
 </code></pre></div>
 <p>A mismatched or removed translation raises <code>TranslationVersionConflict</code>. Reload the stored row and keep the editor's draft available for review. Every successful write replaces the version token, including unguarded writes and writes through the model. Source fingerprint conflicts still raise <code>SourceRevisionConflict</code>.</p>
 <p>Both guards run in the storage statement for one translation and join an existing transaction on the storage connection. The default repository supports create-only writes on MySQLi, SQLite3 and Postgre. With a custom repository, implement <code>GuardedTranslationRepositoryInterface</code> to expose these write paths.</p>
+<h2 id="save-multiple-records">Save multiple records</h2>
+<p><code>putBatch()</code> is unreleased. The built-in repository requires transactional tables and the same shared CI4 connection for the source and translation storage. Unguarded fields work with every driver in the <a href="../usage/#filter-records-by-stored-translations">filter driver list</a>. A version token guard requires MySQLi, SQLite3, Postgre or SQLSRV, because Oracle cannot update the matched version in the <code>MERGE</code> that CI4 compiles for <code>updateBatch()</code>. A null version guard (create only) works with every filter driver. MySQLi, SQLite3 and Postgre skip an existing row in the insert statement. SQLSRV and OCI8 have no duplicate-key no-op in CI4, so the repository first reads the requested identities through the typed identity index and inserts only the missing rows. On these two drivers a concurrent insert of the same identity between that read and the insert fails the batch with <code>StorageFailure</code> instead of <code>TranslationVersionConflict</code>; retry the transaction. A single <code>putIfMissing()</code> still requires MySQLi, SQLite3 or Postgre. Authorize the IDs and fields before calling the service. The service checks the registered source scope, soft deletion, field rules and each row's source language.</p>
+<div class="highlight"><pre><span></span><code><span class="x">$model = model(ArticleModel::class, false);</span>
+<span class="x">$saved = $translations-&gt;putBatch($model, 'en', [</span>
+<span class="x">    42 =&gt; ['title' =&gt; 'Updated title', 'body' =&gt; 'New body'],</span>
+<span class="x">    73 =&gt; ['title' =&gt; 'First translation'],</span>
+<span class="x">], expectedSourceHashes: [</span>
+<span class="x">    42 =&gt; ['title' =&gt; $titleHash],</span>
+<span class="x">], expectedVersions: [</span>
+<span class="x">    42 =&gt; ['title' =&gt; $titleVersion],</span>
+<span class="x">    73 =&gt; ['title' =&gt; null],</span>
+<span class="x">]);</span>
+
+<span class="x">$nextVersion = $saved[42]['title']-&gt;version;</span>
+</code></pre></div>
+<p>Use the same input ID keys for all three maps. Repeating an integer ID with different padding fails the batch. The returned map uses canonical IDs. A version token requires that exact existing version. An explicit null guard requires a missing translation. Omitting a guard upserts the field. Omitted fields are preserved.</p>
+<p>The service reads source snapshots and reloads saved translations once per chunk of up to <code>batchSize</code> IDs. The database groups writes by guard type in batches of up to 100 fields. Within each group the rows are ordered by canonical ID and field, so overlapping batches acquire key locks in the same order. Batches that mix guard types can still deadlock on MySQL InnoDB. The deadlock (error 1213) is available from <code>StorageFailure::getPrevious()</code>; roll back and retry the whole batch.</p>
+<p>On MySQL a create-only insert uses <code>INSERT IGNORE</code>. A row that the database rejects for another reason, such as a violated check constraint, is skipped like a duplicate and reported as <code>TranslationVersionConflict</code>. Validate identities and values before the call so a conflict means an existing translation. Application validation rules that query a database can add their own queries.</p>
+<p>A record failure raises <code>BatchTranslationFailed</code> with the canonical <code>entityId</code>, the affected <code>fields</code> and the original exception in <code>getPrevious()</code>. A conflict in the last chunk rolls back earlier chunks in a package-owned transaction. If your application opened the transaction, roll it back on any exception. The package suppresses <a href="../events/#transaction-timing">events</a> for application-owned transactions.</p>
 <h2 id="choose-a-write-path">Choose a write path</h2>
 <table>
 <thead>
@@ -1157,6 +1256,63 @@
 <p><code>delete()</code> returns whether a row was removed. <code>deleteLocale()</code> returns the number of rows removed in the locale. Both leave the original record in place. The model trait offers <a href="../usage/#delete-translations-through-the-model">equivalent shortcuts</a>.</p>
 <p>Soft deletion retains translations so they can be used again on restore. For a permanent source deletion, keep the reference and call <code>deleteAll($reference)</code> after the source transaction commits. Authorize this cleanup before deleting the source. <code>deleteAll()</code> returns the number of rows affected and can run after the source no longer exists. Purge an old identity before reusing it for a different record.</p>
 <p>If a view already loaded a translation you changed or deleted, <a href="../reading/#refresh-a-dataset-or-rebind-an-entity">refresh its dataset</a> or refetch the originals.</p>
+<h2 id="copy-current-translations-to-new-records">Copy current translations to new records</h2>
+<p>This recipe uses the unreleased <code>putBatch()</code> API with a shared storage
+connection. Its null version guards are create-only writes, which work with every
+filter driver, as described in <a href="#save-multiple-records">batch writes</a>. The application owns authorization, the list of languages,
+and the mapping from existing records to <strong>new, independent</strong> records.
+Moving a record without changing its identity requires no copy.</p>
+<p>Work on one bounded page of IDs at a time and give each page its own
+transaction: start it before creating the destinations of the page and commit
+it after <code>putBatch()</code> succeeds. In this example, <code>$copies</code> maps each authorized
+source ID to one new destination ID. The application has already created the
+destinations of the page with identical raw text and source language. Select
+the actual key, the language column and the fields to copy. Here the article
+model uses an integer key named <code>id</code>, a language column named <code>language</code> and
+an entity return type. With an array return type, use <code>$article</code> directly
+instead of <code>$article-&gt;toRawArray()</code>.</p>
+<div class="highlight"><pre><span></span><code><span class="x">use Maniaba\Translatable\Enums\TranslationStatusEnum;</span>
+<span class="x">use Maniaba\Translatable\TranslationService;</span>
+
+<span class="x">$translations = service('translatable');</span>
+<span class="x">$rows = $articles-&gt;select('id, language, title, body')-&gt;find(array_keys($copies));</span>
+<span class="x">if (count($rows) !== count($copies)) {</span>
+<span class="x">    throw new RuntimeException('A source article is unavailable.');</span>
+<span class="x">}</span>
+<span class="x">$dataset = $translations-&gt;dataset($articles, $rows);</span>
+
+<span class="x">foreach (['en', 'de'] as $locale) {</span>
+<span class="x">    $values = $hashes = $versions = [];</span>
+<span class="x">    foreach ($rows as $article) {</span>
+<span class="x">        $row = $article-&gt;toRawArray();</span>
+<span class="x">        $ref = $translations-&gt;reference($articles, $row['id']);</span>
+<span class="x">        $destination = $copies[$row['id']];</span>
+<span class="x">        foreach (['title', 'body'] as $field) {</span>
+<span class="x">            if ($dataset-&gt;coverage($ref, $field, $locale)-&gt;status !== TranslationStatusEnum::Current) {</span>
+<span class="x">                continue;</span>
+<span class="x">            }</span>
+<span class="x">            $values[$destination][$field] = $dataset-&gt;getTranslation($ref, $field, $locale);</span>
+<span class="x">            $hashes[$destination][$field] = TranslationService::sourceHash($row['language'], $row[$field]);</span>
+<span class="x">            $versions[$destination][$field] = null;</span>
+<span class="x">        }</span>
+<span class="x">    }</span>
+<span class="x">    if ($values !== []) {</span>
+<span class="x">        $translations-&gt;putBatch($articles, $locale, $values, $hashes, $versions);</span>
+<span class="x">    }</span>
+<span class="x">}</span>
+</code></pre></div>
+<p>Coverage checks the exact locale even if the display policy permits stale
+text. Keep an intentionally empty translation. Skip missing translations,
+originals and stale rows. The dataset shares reads across the page for each
+language and any configured fallback candidates.</p>
+<p>The destination hash guard checks its persisted language and text against
+the original snapshot, so the originals need no database lock. A source edit
+after the snapshot leaves each copy consistent with its own destination, and a
+destination edit raises <code>SourceRevisionConflict</code>. The null version guard
+requires a new translation, so a retry cannot overwrite an independent edit.
+Each copy receives its own version. On a conflict or other error, roll back the
+page's transaction. Before retrying, reload the mapping and omit the pages that
+were already committed.</p>
 
 
 

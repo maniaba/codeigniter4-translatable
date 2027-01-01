@@ -890,7 +890,7 @@
 
 
 <h1 id="translation-events">Translation events</h1>
-<p>Subscribe to translation changes with CI4's native <code>Events</code> class. The service sends one typed event per successful operation after translation storage commits. A multi-field or multi-locale batch sends one event.</p>
+<p>Subscribe to translation changes with CI4's native <code>Events</code> class. The service sends one typed event per affected source record after translation storage commits. A multi-field or multi-locale write for one record sends one event. A <a href="../writing/#save-multiple-records">multi-record batch</a> sends its events after the entire batch commits, one per saved ID and guard type: <code>Upserted</code> for unguarded fields, <code>Created</code> for null version guards and <code>Updated</code> for version tokens.</p>
 <table>
 <thead>
 <tr>

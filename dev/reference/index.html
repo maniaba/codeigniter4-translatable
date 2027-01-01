@@ -1117,6 +1117,10 @@
 <td>List of original text column names eligible for translation.</td>
 </tr>
 <tr>
+<td><code>nullableSourceFields</code></td>
+<td>Distinct names from <code>fields</code> that accept translation writes when the stored original is SQL <code>NULL</code>. Defaults to <code>[]</code>. Declare on the canonical model.</td>
+</tr>
+<tr>
 <td><code>key</code></td>
 <td>Stable entity key. Defaults to the source table name.</td>
 </tr>
@@ -1207,6 +1211,10 @@
 <td>Inserted translation or <code>null</code> if that exact row already exists.</td>
 </tr>
 <tr>
+<td><code>putBatch($model, $locale, $valuesById, $expectedSourceHashes = [], $expectedVersions = [])</code></td>
+<td><a href="../writing/#save-multiple-records">Save multiple records</a> for one model and locale. Returns saved translations keyed by canonical ID and field. Unreleased.</td>
+</tr>
+<tr>
 <td><code>putMany($reference, $locale, $values, $expectedSourceHashes = [])</code></td>
 <td>List of saved rows for a field map in one locale. All rows are saved atomically.</td>
 </tr>
@@ -1225,6 +1233,10 @@
 <tr>
 <td><code>dataset($model, $rows)</code></td>
 <td>Deferred dataset for an explicit selection on one model.</td>
+</tr>
+<tr>
+<td><code>localizedValue($model, $field, $locale = null, $tableAlias = null)</code></td>
+<td>CI4 <code>RawSql</code> for the <a href="../usage/#query-the-displayed-value">displayed text</a> on a supported shared connection.</td>
 </tr>
 <tr>
 <td><code>datasetFrom($selections)</code></td>
@@ -1319,7 +1331,7 @@
 </table>
 <h2 id="values-and-freshness">Values and freshness</h2>
 <p>Locale tags support language, script, region and variant subtags. Underscores are normalized to hyphens and casing is canonicalized. Extensions, private-use tags and extlang forms are outside the supported grammar. The configured lists do not invoke language negotiation or recursively traverse other fallback lists.</p>
-<p><code>getTranslation()</code> uses the exact locale. <code>translated()</code> and <code>toLocalizedArray()</code> try the exact locale, then the configured fallback list, then original values. A request for the source locale uses originals immediately. An empty string is a stored translation. A missing or excluded row returns <code>null</code> from exact lookup. The original field can also be <code>null</code>. Creating a translation requires present, non-null source text. Provide the source locale through <code>sourceLocale</code> or a persisted <code>sourceLocaleField</code>.</p>
+<p><code>getTranslation()</code> uses the exact locale. <code>translated()</code> and <code>toLocalizedArray()</code> try the exact locale, then the configured fallback list, then original values. A request for the source locale uses originals immediately. An empty string is a stored translation. A missing or excluded row returns <code>null</code> from exact lookup. The original field can also be <code>null</code>. To translate an optional field before the original has text, <a href="../writing/#translate-a-nullable-source-field">declare it in <code>nullableSourceFields</code></a>. Provide the source locale through <code>sourceLocale</code> or a persisted <code>sourceLocaleField</code>.</p>
 <p><code>sourceHash()</code> hashes a JSON tuple of the fingerprint version <code>v1</code>, the canonical source locale and the exact raw source text. A source change stales only the rows whose field text or source language changed. A write checks the persisted source before upserting. A concurrent source change after this check can leave a detectable stale row, especially when storage and source are on different connections. When two writes match the same source revision, the last successful translation write wins.</p>
 <p>The package joins an existing storage transaction on the same CI4 connection. Its owner commits or rolls back. A package-owned transaction covers the entire <code>putMany()</code> operation. Source updates across different connections have their own transaction boundary.</p>
 <p>On a persisted <code>Translation</code> entity, <code>created_at</code> and <code>updated_at</code> use CI4's standard <code>$dates</code> handling. The repository writes timestamps in the application's timezone with microsecond precision. An upsert preserves <code>created_at</code> and refreshes <code>updated_at</code>. Use <code>toRawArray()</code> for the original database timestamp strings.</p>
@@ -1336,12 +1348,20 @@
 </thead>
 <tbody>
 <tr>
+<td><code>LocalizedValueRepositoryInterface</code></td>
+<td>SQL display values with the registered source, field, ordered locale list, source language, staleness policy and optional outer alias. The default repository supports every filter driver with <code>use_stale</code>, and MySQLi, Postgre and SQLSRV with <code>fallback</code>.</td>
+</tr>
+<tr>
 <td><code>TranslationFilterRepositoryInterface</code></td>
 <td>Model SQL filters and <code>translatable:check-ids</code>. The service supplies validated <code>Maniaba\Translatable\Definition\TranslationFilterSource</code> metadata with the native connection, logical identity, source table and key type.</td>
 </tr>
 <tr>
 <td><code>ConnectionAwareTranslationRepositoryInterface</code></td>
 <td>Join the source transaction in <code>withTranslations()</code>. Report a shared connection only when translation writes participate in transactions on the exact supplied CI4 instance.</td>
+</tr>
+<tr>
+<td><code>BatchTranslationRepositoryInterface</code></td>
+<td>Extends <code>ConnectionAwareTranslationRepositoryInterface</code>. Within the service transaction, <code>writeBatch()</code> receives a chunk of prepared translations and version guards keyed by canonical ID and field. Enforce guards in the write and return every saved translation by the same keys, or throw on failure.</td>
 </tr>
 <tr>
 <td><code>GuardedTranslationRepositoryInterface</code></td>
