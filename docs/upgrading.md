@@ -1,5 +1,12 @@
 # Upgrading
 
+## Version 1.2.0
+
+Version 1.2.0 keeps the translation table from 1.1.0, so no migration is needed. Update the Composer package and review the points below.
+
+- **Batch ID errors:** `putBatch()` now validates every source ID, including the driver's integer range, before the first chunk writes. An invalid ID raises `BatchTranslationFailed` with that ID, and the original `InvalidTranslation` is its previous exception. Code that catches `InvalidTranslation` around `putBatch()` should catch `BatchTranslationFailed` or the shared `TranslationException` base class instead.
+- **Custom repositories:** `deleteBatch()` needs the new optional `BatchTranslationDeletionRepositoryInterface`. Without it, the method raises `InvalidTranslation` with the `batchDeletionStorage` message and every existing write path keeps working. See the [storage extension](reference.md#storage-extension) reference.
+
 ## Version 1.1.0
 
 Version 1.1.0 keeps the translation table from 1.0.0, so no migration is needed. Update the Composer package and review the points below.

@@ -64,7 +64,7 @@ Obtain `Maniaba\Translatable\TranslationService` with `service('translatable')`.
 | `putBatch($model, $locale, $valuesById, $expectedSourceHashes = [], $expectedVersions = [])` | [Save multiple records](writing.md#save-multiple-records) for one model and locale. Returns saved translations keyed by canonical ID and field. Since 1.1.0. |
 | `putMany($reference, $locale, $values, $expectedSourceHashes = [])` | List of saved rows for a field map in one locale. All rows are saved atomically. |
 | `delete($reference, $locale, $field)` | Boolean indicating whether the stored field was removed. |
-| `deleteBatch($model, $locale, $fieldsById, $expectedVersions = [])` | [Remove selected fields from many records](writing.md#remove-selected-fields-from-many-records) in one locale. Returns the removed fields keyed by canonical ID. Unreleased. |
+| `deleteBatch($model, $locale, $fieldsById, $expectedVersions = [])` | [Remove selected fields from many records](writing.md#remove-selected-fields-from-many-records) in one locale. Returns the removed fields keyed by canonical ID. Since 1.2.0. |
 | `deleteLocale($reference, $locale)` | Number of rows removed for the specified locale. |
 | `deleteAll($reference)` | Number of rows removed for the source identity across all locales. |
 | `dataset($model, $rows)` | Deferred dataset for an explicit selection on one model. |
