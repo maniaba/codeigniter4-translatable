@@ -225,7 +225,9 @@ trait UseTranslatableModelTrait
         }
     }
 
-    /** @param array<string, mixed> $event
+    /**
+     * @param array<string, mixed> $event
+     *
      * @return array<string, mixed>
      */
     protected function attachTranslationContext(array $event): array

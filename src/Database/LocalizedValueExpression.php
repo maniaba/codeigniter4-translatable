@@ -54,7 +54,8 @@ final readonly class LocalizedValueExpression
 
         $alias      = strcasecmp($table, 'localized_row') === 0 ? 'localized_translation' : 'localized_row';
         $primaryKey = $outer . $db->escapeIdentifier($source->primaryKey);
-        $language   = $sourceLocaleField === null ? null : self::normalizedLocale($outer . $db->escapeIdentifier($sourceLocaleField), $driver);
+        // A per-row source language column stores canonical tags, so it is compared without functions.
+        $language = $sourceLocaleField === null ? null : $outer . $db->escapeIdentifier($sourceLocaleField);
         // A fixed source language is known in PHP, so its candidate is skipped without SQL.
         $candidates = $sourceLocale === null ? $locales : array_values(array_diff($locales, [$sourceLocale]));
         $original   = self::original($value, $driver);
@@ -68,7 +69,7 @@ final readonly class LocalizedValueExpression
                 // The outer CASE already returns the original for a row in the requested locale.
                 $lookups[] = $language === null || $candidate === $locales[0]
                     ? $lookup
-                    : 'CASE WHEN ' . $language . ' = ' . $db->escape(strtolower($candidate)) . ' THEN NULL ELSE ' . $lookup . ' END';
+                    : 'CASE WHEN ' . $language . ' = ' . $db->escape($candidate) . ' THEN NULL ELSE ' . $lookup . ' END';
             }
         } finally {
             $db->setAliasedTables($aliases);
@@ -79,7 +80,7 @@ final readonly class LocalizedValueExpression
             return new RawSql($resolved);
         }
 
-        return new RawSql('CASE WHEN ' . $language . ' = ' . $db->escape(strtolower($locales[0])) . " THEN {$original} ELSE {$resolved} END");
+        return new RawSql('CASE WHEN ' . $language . ' = ' . $db->escape($locales[0]) . " THEN {$original} ELSE {$resolved} END");
     }
 
     /**
@@ -110,14 +111,9 @@ final readonly class LocalizedValueExpression
             ->where(new RawSql($column($source->primaryKeyType->column()) . " = {$primaryKey}"));
 
         if ($stalePolicy === StalePolicyEnum::Fallback) {
-            if ($sourceLocale !== null) {
-                $storedLocale = $db->escape($sourceLocale);
-            } else {
-                // The stored canonical locale supplies the exact casing hashed by sourceHash().
-                $storedLocale = $column('source_locale');
-                $query->where(new RawSql("LOWER({$storedLocale}) = {$language}"));
-            }
-            $query->where(new RawSql($column('source_hash') . ' = ' . self::fingerprint($storedLocale, $value, $driver)));
+            // The fingerprint covers the source language, so a translation of another original language never matches.
+            $currentLocale = $language ?? $db->escape((string) $sourceLocale);
+            $query->where(new RawSql($column('source_hash') . ' = ' . self::fingerprint($currentLocale, $value, $driver)));
         }
 
         return $query->getCompiledSelect(false);
@@ -152,19 +148,6 @@ final readonly class LocalizedValueExpression
             FilterDriverEnum::Postgre                         => "{$value} COLLATE \"default\"",
             FilterDriverEnum::SQLSRV                          => "{$value} COLLATE DATABASE_DEFAULT",
             FilterDriverEnum::SQLite3, FilterDriverEnum::OCI8 => $value,
-        };
-    }
-
-    /**
-     * Normalize a per-row source language column. The function applies to the source row value only.
-     */
-    private static function normalizedLocale(string $column, FilterDriverEnum $driver): string
-    {
-        return match ($driver) {
-            FilterDriverEnum::MySQLi                          => "LOWER(REPLACE(CONVERT({$column} USING ascii), '_', '-'))",
-            FilterDriverEnum::Postgre                         => "LOWER(REPLACE({$column}, '_', '-')) COLLATE \"C\"",
-            FilterDriverEnum::SQLSRV                          => "LOWER(REPLACE({$column}, '_', '-')) COLLATE DATABASE_DEFAULT",
-            FilterDriverEnum::SQLite3, FilterDriverEnum::OCI8 => "LOWER(REPLACE({$column}, '_', '-'))",
         };
     }
 

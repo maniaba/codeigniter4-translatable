@@ -68,8 +68,11 @@ final class TranslationDataset
 
         try {
             $sourceLocale = $definition->localeFor($row);
-        } catch (InvalidTranslation) {
-            // A partial projection remains usable until that record is localized.
+        } catch (InvalidTranslation $exception) {
+            // A partial projection remains usable until that record is localized. A projected tag must be canonical.
+            if ($definition->sourceLocaleField !== null && is_string($row[$definition->sourceLocaleField] ?? null)) {
+                throw $exception;
+            }
         }
 
         $previous = $this->entries[$key] ?? null;
