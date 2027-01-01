@@ -1223,6 +1223,10 @@
 <td>Boolean indicating whether the stored field was removed.</td>
 </tr>
 <tr>
+<td><code>deleteBatch($model, $locale, $fieldsById, $expectedVersions = [])</code></td>
+<td><a href="../writing/#remove-selected-fields-from-many-records">Remove selected fields from many records</a> in one locale. Returns the removed fields keyed by canonical ID. Unreleased.</td>
+</tr>
+<tr>
 <td><code>deleteLocale($reference, $locale)</code></td>
 <td>Number of rows removed for the specified locale.</td>
 </tr>
@@ -1362,6 +1366,10 @@
 <tr>
 <td><code>BatchTranslationRepositoryInterface</code></td>
 <td>Extends <code>ConnectionAwareTranslationRepositoryInterface</code>. Within the service transaction, <code>writeBatch()</code> receives a chunk of prepared translations and version guards keyed by canonical ID and field. Enforce guards in the write and return every saved translation by the same keys, or throw on failure.</td>
+</tr>
+<tr>
+<td><code>BatchTranslationDeletionRepositoryInterface</code></td>
+<td>Extends <code>ConnectionAwareTranslationRepositoryInterface</code>. Within the service transaction, <code>deleteBatch()</code> receives a chunk of source references, one locale, the fields to remove and the version guards keyed by canonical ID. It returns the removed fields. It never removes a row that changed after its read, and it raises <code>BatchTranslationFailed</code> for a guard conflict.</td>
 </tr>
 <tr>
 <td><code>GuardedTranslationRepositoryInterface</code></td>

@@ -665,6 +665,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Remove stored values">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#remove-selected-fields-from-many-records" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Remove selected fields from many records
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -1049,6 +1066,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Remove stored values">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#remove-selected-fields-from-many-records" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Remove selected fields from many records
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -1254,6 +1288,25 @@
 <span class="x">$removedInFrench = $translations-&gt;deleteLocale($reference, 'fr');</span>
 </code></pre></div>
 <p><code>delete()</code> returns whether a row was removed. <code>deleteLocale()</code> returns the number of rows removed in the locale. Both leave the original record in place. The model trait offers <a href="../usage/#delete-translations-through-the-model">equivalent shortcuts</a>.</p>
+<h3 id="remove-selected-fields-from-many-records">Remove selected fields from many records</h3>
+<p>When an editor clears fields on many records in one locale, pass the source IDs and the fields to remove. Each cleared field shows the original again. Other fields of the record and other locales are preserved.</p>
+<div class="highlight"><pre><span></span><code><span class="x">$model   = model(ArticleModel::class, false);</span>
+<span class="x">$removed = $translations-&gt;deleteBatch($model, 'de', [</span>
+<span class="x">    12 =&gt; ['title'],</span>
+<span class="x">    13 =&gt; ['summary'],</span>
+<span class="x">], expectedVersions: [</span>
+<span class="x">    13 =&gt; ['summary' =&gt; $capturedVersion],</span>
+<span class="x">]);</span>
+<span class="x">// [12 =&gt; ['title'], 13 =&gt; ['summary']]; summary on 12 and title on 13 remain.</span>
+</code></pre></div>
+<p><code>deleteBatch()</code> is unreleased. Like <code>putBatch()</code>, the built-in repository needs the same shared CI4 connection for the source and translation storage, and it works with every driver in the <a href="../usage/#filter-records-by-stored-translations">filter driver list</a>. The service validates every field and the locale, then removes the exact pairs in one transaction. It joins the caller's transaction and leaves commit and rollback to it. Every ID, including the driver's integer range, is validated before the first chunk runs. Each chunk of <code>batchSize</code> records reads the stored rows through the typed identity index. It then claims them with a batch token at the version it read, in statements of at most 200 fields, and deletes the claimed rows by primary key. The source records are not read, so a translation of a deleted source can also be removed.</p>
+<ul>
+<li>A field without a stored translation is skipped and missing from the result. Repeating a batch returns <code>[]</code>.</li>
+<li>A duplicate field, a duplicate source ID such as <code>7</code> and <code>07</code>, or an untranslatable field raises <code>BatchTranslationFailed</code> before any query.</li>
+<li>A version guard removes the field only at the captured version. A different or missing row raises <code>BatchTranslationFailed</code> with <code>TranslationVersionConflict</code>, and the whole batch is rolled back.</li>
+<li>A translation that another transaction changes or removes after the read is never deleted. For a guarded field, the batch raises <code>BatchTranslationFailed</code> with <code>TranslationVersionConflict</code> and that record ID and field. Otherwise it raises <code>StorageFailure</code>. Either way the concurrent edit is preserved. Retry the transaction.</li>
+<li><code>translation.deleted</code> fires once for each removed field after commit, like <code>delete()</code>.</li>
+</ul>
 <p>Soft deletion retains translations so they can be used again on restore. For a permanent source deletion, keep the reference and call <code>deleteAll($reference)</code> after the source transaction commits. Authorize this cleanup before deleting the source. <code>deleteAll()</code> returns the number of rows affected and can run after the source no longer exists. Purge an old identity before reusing it for a different record.</p>
 <p>If a view already loaded a translation you changed or deleted, <a href="../reading/#refresh-a-dataset-or-rebind-an-entity">refresh its dataset</a> or refetch the originals.</p>
 <h2 id="copy-current-translations-to-new-records">Copy current translations to new records</h2>
