@@ -356,6 +356,32 @@ final class IndexedTranslationFiltersTest extends CIUnitTestCase
 
     #[PreserveGlobalState(false)]
     #[RunInSeparateProcess]
+    public function testUpgradeReadsOnlyMetadataAndSkipsAConcurrentEdit(): void
+    {
+        $config = $this->installDatabaseConfig('SQLite3');
+        $db     = Database::connect('indexedFilters');
+        $this->createSchema($db);
+        $repository = new TranslationRepository(new TranslationModel($config));
+        $service    = new TranslationService($repository, $config);
+        $reference  = $service->reference(new IndexedTextSource(), '00042');
+        $db->table('probe_text')->insert(['source_id' => '00042', 'title' => 'Original']);
+        $saved = $service->put($reference, 'de', 'title', 'Titel');
+
+        $rows = $repository->fetchAllLocales($reference->dbConnection, $reference->entityType, ['00042'], ['title'], $reference->primaryKeyType);
+        $this->assertCount(1, $rows);
+        $this->assertSame('00042', $rows[0]->entity_id);
+        $this->assertSame($saved->version, $rows[0]->version);
+        $this->assertArrayNotHasKey('translated_value', $rows[0]->toRawArray());
+
+        $edited = $service->put($reference, 'de', 'title', 'Neuer Titel');
+        $this->assertSame(0, $repository->replaceSourceHashes([['translation' => $rows[0], 'sourceHash' => str_repeat('0', 64)]]));
+        $full = $repository->fetchBatch($reference->dbConnection, $reference->entityType, ['00042'], 'de', ['title'], $reference->primaryKeyType);
+        $this->assertSame($edited->source_hash, $full[0]->source_hash);
+        $this->assertSame('Neuer Titel', $full[0]->translated_value);
+    }
+
+    #[PreserveGlobalState(false)]
+    #[RunInSeparateProcess]
     public function testFailedUpgradeRollsBackThePageAndReportsCommandFailure(): void
     {
         $config = $this->installDatabaseConfig('SQLite3', debug: false);

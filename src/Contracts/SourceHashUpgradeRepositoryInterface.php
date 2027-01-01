@@ -10,7 +10,8 @@ use Maniaba\Translatable\Enums\PrimaryKeyTypeEnum;
 interface SourceHashUpgradeRepositoryInterface extends TranslationRepositoryInterface
 {
     /**
-     * Read the stored fields of these source IDs in every locale.
+     * Read upgrade metadata for the requested fields in every locale. Each row supplies
+     * its id, typed source ID, field_name, source_hash and version. Translation text is optional.
      *
      * @param list<string> $entityIds
      * @param list<string> $fields

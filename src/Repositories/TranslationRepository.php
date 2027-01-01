@@ -116,6 +116,9 @@ final readonly class TranslationRepository implements BatchTranslationDeletionRe
             $identity = ['db_connection' => $dbConnection, 'entity_type' => $entityType];
             if ($locale !== null) {
                 $identity['locale'] = $locale;
+            } else {
+                // The hash upgrade spans every locale and only needs metadata.
+                $this->model->select(['id', $idColumn, 'field_name', 'source_hash', 'version']);
             }
 
             return $this->model->where($identity)
