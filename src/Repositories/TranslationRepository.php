@@ -16,6 +16,7 @@ use Maniaba\Translatable\Contracts\BatchTranslationRepositoryInterface;
 use Maniaba\Translatable\Contracts\CommitAwareTranslationRepositoryInterface;
 use Maniaba\Translatable\Contracts\GuardedTranslationRepositoryInterface;
 use Maniaba\Translatable\Contracts\LocalizedValueRepositoryInterface;
+use Maniaba\Translatable\Contracts\SourceHashUpgradeRepositoryInterface;
 use Maniaba\Translatable\Contracts\TranslationFilterRepositoryInterface;
 use Maniaba\Translatable\Database\IdentifierSchema;
 use Maniaba\Translatable\Database\LocalizedValueExpression;
@@ -32,7 +33,7 @@ use Maniaba\Translatable\Exceptions\StorageFailure;
 use Maniaba\Translatable\Exceptions\TranslationVersionConflict;
 use Maniaba\Translatable\Models\TranslationModel;
 
-final readonly class TranslationRepository implements BatchTranslationDeletionRepositoryInterface, BatchTranslationRepositoryInterface, CommitAwareTranslationRepositoryInterface, GuardedTranslationRepositoryInterface, LocalizedValueRepositoryInterface, TranslationFilterRepositoryInterface
+final readonly class TranslationRepository implements BatchTranslationDeletionRepositoryInterface, BatchTranslationRepositoryInterface, CommitAwareTranslationRepositoryInterface, GuardedTranslationRepositoryInterface, LocalizedValueRepositoryInterface, SourceHashUpgradeRepositoryInterface, TranslationFilterRepositoryInterface
 {
     /**
      * Bound OR predicates and IN lists in batch deletions. Oracle accepts at most 1000 IN values.
@@ -47,6 +48,55 @@ final readonly class TranslationRepository implements BatchTranslationDeletionRe
 
     public function fetchBatch(string $dbConnection, string $entityType, array $entityIds, string $locale, array $fields, PrimaryKeyTypeEnum $primaryKeyType): array
     {
+        return $this->fetch($dbConnection, $entityType, $entityIds, $locale, $fields, $primaryKeyType);
+    }
+
+    public function fetchAllLocales(string $dbConnection, string $entityType, array $entityIds, array $fields, PrimaryKeyTypeEnum $primaryKeyType): array
+    {
+        return $this->fetch($dbConnection, $entityType, $entityIds, null, $fields, $primaryKeyType);
+    }
+
+    public function replaceSourceHashes(array $replacements): int
+    {
+        if ($replacements === []) {
+            return 0;
+        }
+
+        $rows = [];
+
+        foreach ($replacements as $replacement) {
+            $translation = $replacement['translation'];
+            $rows[]      = ['id' => $translation->id, 'version' => $translation->version, 'source_hash' => $replacement['sourceHash']];
+        }
+        usort($rows, static fn (array $a, array $b): int => $a['id'] <=> $b['id']);
+
+        $db            = $this->model->db;
+        $builder       = $this->model->builder();
+        $previousQuery = $db->getLastQuery();
+
+        try {
+            // The version guard skips a row that a write changed after it was read.
+            $affected = $builder->updateFields(['source_hash'])->updateBatch($rows, ['id', 'version']);
+        } catch (DatabaseException|Error $e) {
+            throw $this->storageFailure($e, $previousQuery);
+        } finally {
+            $builder->resetQuery();
+        }
+        if ($affected === false) {
+            throw StorageFailure::because('storageFailure');
+        }
+
+        return $affected;
+    }
+
+    /**
+     * @param list<string> $entityIds
+     * @param list<string> $fields
+     *
+     * @return list<Translation>
+     */
+    private function fetch(string $dbConnection, string $entityType, array $entityIds, ?string $locale, array $fields, PrimaryKeyTypeEnum $primaryKeyType): array
+    {
         if ($entityIds === [] || $fields === []) {
             return [];
         }
@@ -60,7 +110,12 @@ final readonly class TranslationRepository implements BatchTranslationDeletionRe
         $previousQuery = $this->model->db->getLastQuery();
 
         try {
-            return $this->model->where(['db_connection' => $dbConnection, 'entity_type' => $entityType, 'locale' => $locale])
+            $identity = ['db_connection' => $dbConnection, 'entity_type' => $entityType];
+            if ($locale !== null) {
+                $identity['locale'] = $locale;
+            }
+
+            return $this->model->where($identity)
                 ->whereIn($idColumn, $entityIds)
                 ->whereIn('field_name', $fields)
                 ->findAll();

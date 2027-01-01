@@ -57,6 +57,7 @@ Obtain `Maniaba\Translatable\TranslationService` with `service('translatable')`.
 | `reference($model, $id)` | Canonical reference for a known model and ID. Source existence is checked by operations that read the original. |
 | `sourceHashes($reference, $fields)` | Field-to-fingerprint map for the current persisted originals. |
 | `sourceHash($sourceLocale, $sourceValue)` | Static method to compute the hash for a known raw source snapshot. |
+| `upgradeSourceHashes($model)` | Replace the 1.x source hashes of the model's current translations with v2 hashes. Returns the number of upgraded rows. See [Upgrading](upgrading.md#unreleased). |
 | `find($reference, $locale, $field)` | Stored `Translation` or `null`. Includes stale rows. |
 | `listTranslations($reference, $locale = null)` | List of rows for one locale or all locales. Includes stale rows. |
 | `put($reference, $locale, $field, $value, $expectedSourceHash = null, $expectedVersion = null)` | Saved `Translation`. The optional source hash and translation version guard their respective revisions. |
@@ -109,7 +110,7 @@ Locale tags support language, script, region and variant subtags. Underscores ar
 
 `getTranslation()` uses the exact locale. `translated()` and `toLocalizedArray()` try the exact locale, then the configured fallback list, then original values. A request for the source locale uses originals immediately. An empty string is a stored translation. A missing or excluded row returns `null` from exact lookup. The original field can also be `null`. To translate an optional field before the original has text, [declare it in `nullableSourceFields`](writing.md#translate-a-nullable-source-field). Provide the source locale through `sourceLocale` or a persisted `sourceLocaleField`.
 
-`sourceHash()` hashes a JSON tuple of the fingerprint version `v1`, the canonical source locale and the exact raw source text. A source change stales only the rows whose field text or source language changed. A write checks the persisted source before upserting. A concurrent source change after this check can leave a detectable stale row, especially when storage and source are on different connections. When two writes match the same source revision, the last successful translation write wins.
+`sourceHash()` returns the hexadecimal SHA-256 of the v2 fingerprint bytes: `v2`, a NUL byte, the canonical source locale, a NUL byte, and then a NUL byte for SQL `NULL` or the byte `0x01` followed by the exact raw UTF-8 source text. Null and an empty string therefore differ, and quotes, line breaks and Unicode characters are hashed without an encoding step. Hashes written by 1.x use the JSON-based v1 format. [Upgrade them](upgrading.md#unreleased) with `translatable:upgrade-hashes`. A source change stales only the rows whose field text or source language changed. A write checks the persisted source before upserting. A concurrent source change after this check can leave a detectable stale row, especially when storage and source are on different connections. When two writes match the same source revision, the last successful translation write wins.
 
 The package joins an existing storage transaction on the same CI4 connection. Its owner commits or rolls back. A package-owned transaction covers the entire `putMany()` operation. Source updates across different connections have their own transaction boundary.
 
@@ -131,6 +132,7 @@ The built-in repository implements these optional capabilities. Custom implement
 | `BatchTranslationRepositoryInterface` | Extends `ConnectionAwareTranslationRepositoryInterface`. Within the service transaction, `writeBatch()` receives a chunk of prepared translations and version guards keyed by canonical ID and field. Enforce guards in the write and return every saved translation by the same keys, or throw on failure. |
 | `BatchTranslationDeletionRepositoryInterface` | Extends `ConnectionAwareTranslationRepositoryInterface`. Within the service transaction, `deleteBatch()` receives a chunk of source references, one locale, the fields to remove and the version guards keyed by canonical ID. It returns the removed fields. It never removes a row that changed after its read, and it raises `BatchTranslationFailed` for a guard conflict. |
 | `GuardedTranslationRepositoryInterface` | `putIfMissing()` and version-checked `put()`. Persist a fresh opaque `version` on every successful write so older edits can detect changes. |
+| `SourceHashUpgradeRepositoryInterface` | `upgradeSourceHashes()`. `fetchAllLocales()` reads the stored fields of a chunk of source IDs in every locale, and `replaceSourceHashes()` replaces the hash of each row whose `version` is unchanged, without changing its version or value. |
 | `CommitAwareTranslationRepositoryInterface` | Dispatch [translation events](events.md) once the store confirms its write committed. |
 
 ## Exceptions

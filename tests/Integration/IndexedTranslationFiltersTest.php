@@ -7,6 +7,7 @@ namespace Maniaba\Translatable\Tests\Integration;
 use CodeIgniter\Config\Factories;
 use CodeIgniter\Database\BaseConnection;
 use CodeIgniter\Test\CIUnitTestCase;
+use CodeIgniter\Test\Filters\CITestStreamFilter;
 use Config\Database;
 use Config\Services;
 use InvalidArgumentException;
@@ -14,6 +15,7 @@ use Maniaba\Translatable\Config\Translatable;
 use Maniaba\Translatable\Definition\EntityRegistry;
 use Maniaba\Translatable\Enums\FilterDriverEnum;
 use Maniaba\Translatable\Enums\PrimaryKeyTypeEnum;
+use Maniaba\Translatable\Enums\TranslationStatusEnum;
 use Maniaba\Translatable\Exceptions\BatchTranslationFailed;
 use Maniaba\Translatable\Exceptions\InvalidDefinition;
 use Maniaba\Translatable\Exceptions\InvalidTranslation;
@@ -170,6 +172,67 @@ final class IndexedTranslationFiltersTest extends CIUnitTestCase
         // The SQL Server client does not round-trip every control character, so compare with the stored original.
         $this->assertSame($model->asArray()->find(7)['title'], $row['display_title']);
         $this->assertStringEndsWith('end.', $row['display_title']);
+    }
+
+    #[DataProvider('provideFiltersUseTheTypedIdentityIndexes')]
+    #[PreserveGlobalState(false)]
+    #[RunInSeparateProcess]
+    public function testUpgradeReplacesOnlyVerifiedLegacySourceHashes(string $driver): void
+    {
+        $config            = $this->installDatabaseConfig($driver);
+        $config->batchSize = 2;
+        $db                = Database::connect('indexedFilters');
+        $this->createSchema($db);
+        Factories::injectMock('config', Translatable::class, $config);
+        Services::resetSingle('translatable');
+
+        $model     = new IndexedNumberSource();
+        $service   = service('translatable');
+        $originals = [7 => 'Seven "a/b"', 8 => "Eight \u{2028}", 9 => 'Nine', 10 => 'Untranslated'];
+
+        foreach ($originals as $id => $title) {
+            $db->table('probe_num')->insert(['source_id' => $id, 'title' => $title]);
+        }
+
+        foreach ([7, 8, 9] as $id) {
+            $service->put($service->reference($model, $id), 'de', 'title', "Titel {$id}");
+            $service->put($service->reference($model, $id), 'en', 'title', "Title {$id}");
+        }
+
+        // Simulate 1.x storage: each row holds the v1 hash of the original it was translated from.
+        foreach ([7, 8, 9] as $id) {
+            $legacy = hash('sha256', json_encode(['v1', 'bs', $originals[$id]], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+            $db->table('translations')->where('entity_id', $id)->update(['source_hash' => $legacy]);
+        }
+        $version = $service->find($service->reference($model, 7), 'de', 'title')?->version;
+        $db->table('probe_num')->where('source_id', 9)->update(['title' => 'Nine changed']);
+        $rows = static fn (): array => array_map(
+            static fn (int $id): array => ['source_id' => $id, 'title' => (string) $db->table('probe_num')->where('source_id', $id)->get()->getRow()->title],
+            array_keys($originals),
+        );
+        $this->assertSame(TranslationStatusEnum::Stale, $service->dataset($model, $rows())->coverage($service->reference($model, 7), 'title', 'de')->status);
+
+        $this->assertSame(4, $service->upgradeSourceHashes($model));
+        CITestStreamFilter::registration();
+        CITestStreamFilter::addOutputFilter();
+
+        try {
+            command('translatable:upgrade-hashes ' . addslashes(IndexedNumberSource::class));
+            $this->assertStringContainsString(lang('Translatable.sourceHashUpgradePass', [IndexedNumberSource::class, 0]), CITestStreamFilter::$buffer);
+        } finally {
+            CITestStreamFilter::removeOutputFilter();
+        }
+
+        $dataset = $service->dataset($model, $rows());
+
+        foreach ([7 => TranslationStatusEnum::Current, 8 => TranslationStatusEnum::Current, 9 => TranslationStatusEnum::Stale] as $id => $status) {
+            foreach (['de', 'en'] as $locale) {
+                $this->assertSame($status, $dataset->coverage($service->reference($model, $id), 'title', $locale)->status, "{$id} {$locale}");
+            }
+        }
+        $stored = $service->find($service->reference($model, 7), 'de', 'title');
+        $this->assertSame(TranslationService::sourceHash('bs', $originals[7]), $stored?->source_hash);
+        $this->assertSame($version, $stored->version);
     }
 
     #[DataProvider('provideFiltersUseTheTypedIdentityIndexes')]

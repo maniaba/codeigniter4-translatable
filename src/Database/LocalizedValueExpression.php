@@ -17,7 +17,7 @@ use Maniaba\Translatable\Models\TranslationModel;
  *
  * Each candidate locale is a separate scalar subquery on the full typed identity
  * key, so every lookup is a single-row unique index probe without ORDER BY or LIMIT.
- * Only the v1 source fingerprint and an optional conversion of the original are dialect specific.
+ * Only the v2 source fingerprint and an optional conversion of the original are dialect specific.
  */
 final readonly class LocalizedValueExpression
 {
@@ -121,9 +121,8 @@ final readonly class LocalizedValueExpression
     }
 
     /**
-     * MySQL 8.0.17+ supplies JSON_QUOTE and SHA2; MariaDB escapes JSON differently.
-     * PostgreSQL 11+ supplies sha256(). SQL Server 2019+ supplies UTF-8 collations for hashing.
-     * SQLite has no built-in SHA-256, and Oracle needs its own tested JSON escaping.
+     * MySQL 8.0.17+ supplies SHA2. MariaDB is not verified. PostgreSQL 11+ supplies sha256().
+     * SQL Server 2019+ supplies UTF-8 collations for hashing. SQLite has no built-in SHA-256, and Oracle is not verified.
      *
      * @param BaseConnection<mixed, mixed> $db
      */
@@ -153,8 +152,8 @@ final readonly class LocalizedValueExpression
     }
 
     /**
-     * Reproduce TranslationService::sourceHash() for the current original.
-     * PHP JSON_UNESCAPED_UNICODE still escapes U+2028 and U+2029, while the database JSON quoting does not.
+     * Reproduce TranslationService::sourceHash() for the current original: SHA-256 over
+     * "v2", NUL, the canonical locale, NUL, then NUL for SQL NULL or 0x01 followed by the UTF-8 text.
      */
     private static function fingerprint(string $locale, string $value, FilterDriverEnum $driver): string
     {
@@ -167,34 +166,30 @@ final readonly class LocalizedValueExpression
     }
 
     /**
-     * Hex literals avoid SQL backslash handling and leave literal six-character \u2028 sequences unchanged.
+     * Binary arguments make CONCAT return bytes. The conversion supplies UTF-8 bytes for any source character set.
      */
     private static function mysqlFingerprint(string $locale, string $value): string
     {
-        $json = "CAST(JSON_QUOTE(CONVERT({$value} USING utf8mb4)) AS BINARY)";
-        $json = "REPLACE(REPLACE({$json}, 0xE280A8, 0x5C7532303238), 0xE280A9, 0x5C7532303239)";
+        $text = "IF({$value} IS NULL, 0x00, CONCAT(0x01, CAST(CONVERT({$value} USING utf8mb4) AS BINARY)))";
 
-        return "SHA2(CONCAT('[\"v1\",\"', CAST({$locale} AS BINARY), '\",', COALESCE({$json}, 'null'), ']'), 256)";
+        return "SHA2(CONCAT(0x763200, CAST({$locale} AS BINARY), 0x00, {$text}), 256)";
     }
 
     private static function postgreFingerprint(string $locale, string $value): string
     {
-        $json = "TO_JSON(CAST({$value} AS TEXT))::TEXT";
-        $json = "REPLACE(REPLACE({$json}, U&'\\2028', '\\u2028'), U&'\\2029', '\\u2029')";
+        $text = "CASE WHEN {$value} IS NULL THEN DECODE('00', 'hex') ELSE DECODE('01', 'hex') || CONVERT_TO(CAST({$value} AS TEXT), 'UTF8') END";
 
-        return "ENCODE(SHA256(CONVERT_TO('[\"v1\",\"' || {$locale} || '\",' || COALESCE({$json}, 'null') || ']', 'UTF8')), 'hex')";
+        return "ENCODE(SHA256(DECODE('763200', 'hex') || CONVERT_TO(CAST({$locale} AS TEXT), 'UTF8') || DECODE('00', 'hex') || {$text}), 'hex')";
     }
 
     /**
-     * STRING_ESCAPE also escapes a solidus. Every escaped "\/" pair comes from a literal solidus.
-     * A UTF-8 collation converts the JSON text to the bytes hashed by PHP.
+     * A UTF-8 collation converts the Unicode text to the bytes hashed by PHP.
      */
     private static function sqlServerFingerprint(string $locale, string $value): string
     {
-        $json = "REPLACE(STRING_ESCAPE({$value}, 'json'), N'\\/', N'/')";
-        $json = "REPLACE(REPLACE({$json}, NCHAR(8232), N'\\u2028'), NCHAR(8233), N'\\u2029')";
-        $text = "N'[\"v1\",\"' + {$locale} + N'\",' + COALESCE(N'\"' + {$json} + N'\"', N'null') + N']'";
+        $utf8 = static fn (string $text): string => "CAST(CAST(CAST({$text} AS NVARCHAR(MAX)) COLLATE Latin1_General_100_BIN2_UTF8 AS VARCHAR(MAX)) AS VARBINARY(MAX))";
+        $text = "CASE WHEN {$value} IS NULL THEN 0x00 ELSE 0x01 + {$utf8($value)} END";
 
-        return "LOWER(CONVERT(CHAR(64), HASHBYTES('SHA2_256', CAST(({$text}) COLLATE Latin1_General_100_BIN2_UTF8 AS VARCHAR(MAX))), 2))";
+        return "LOWER(CONVERT(CHAR(64), HASHBYTES('SHA2_256', 0x763200 + {$utf8($locale)} + 0x00 + {$text}), 2))";
     }
 }
