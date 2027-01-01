@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Models can opt into translating optional columns with `nullableSourceFields`. The original stays null and later edits to the source text trigger the existing freshness checks. The default write policy is unchanged.
+- A write for a `NULL` original outside `nullableSourceFields` now raises `InvalidTranslation` with the `nullSource` message before any source fingerprint comparison.
+
 ## 1.0.0
 
 The first stable release of CodeIgniter 4 Translatable stores application-supplied translations for many models in one shared table. Original content stays in the source records.
