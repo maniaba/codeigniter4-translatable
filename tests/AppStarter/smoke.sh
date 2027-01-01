@@ -16,10 +16,11 @@ cp "$checkout"/tests/AppStarter/Models/*.php app/Models/
 
 export app_baseURL=https://example.com/
 export database_default_DBDriver=MySQLi
-export database_default_hostname="${TRANSLATABLE_MYSQL_SOCKET:-${TRANSLATABLE_MYSQL_HOST:-127.0.0.1}}"
-export database_default_port="${TRANSLATABLE_MYSQL_PORT:-3306}"
-export database_default_username="${TRANSLATABLE_MYSQL_USER:-root}"
-export database_default_password="${TRANSLATABLE_MYSQL_PASSWORD:-}"
+# Reuse the MySQL server of the CI4 tests group configured for PHPUnit.
+export database_default_hostname="${database_tests_hostname:-127.0.0.1}"
+export database_default_port="${database_tests_port:-3306}"
+export database_default_username="${database_tests_username:-root}"
+export database_default_password="${database_tests_password:-}"
 export database_default_database=translatable_storage
 export database_default_DBPrefix="smoke_$(php -r 'echo bin2hex(random_bytes(4));')_"
 export CI_ENVIRONMENT=development

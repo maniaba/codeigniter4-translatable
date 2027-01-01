@@ -16,6 +16,13 @@
     </testsuites>
     <php>
         <server name="app.baseURL" value="https://example.com/"/>
+        <!-- The MySQL integration suite uses the CI4 tests group. Configure it here, in the environment
+             (database_tests_hostname=...) or in phpunit.xml. Without it, those tests are skipped. -->
+        <!-- <env name="database.tests.DBDriver" value="MySQLi"/> -->
+        <!-- <env name="database.tests.hostname" value="127.0.0.1"/> -->
+        <!-- <env name="database.tests.username" value="root"/> -->
+        <!-- <env name="database.tests.password" value=""/> -->
+        <!-- <env name="database.tests.database" value="translations"/> -->
     </php>
     <source>
         <include><directory>src</directory></include>
