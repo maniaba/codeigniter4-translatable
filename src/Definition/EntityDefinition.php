@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Maniaba\Translatable\Definition;
 
+use CodeIgniter\Database\BaseBuilder;
 use CodeIgniter\Database\BaseConnection;
 use CodeIgniter\Model;
 use Config\Database;
@@ -216,6 +217,37 @@ final readonly class EntityDefinition
      */
     public function persistedBatch(array $references, array $fields): array
     {
+        $driver = $this->db->getPlatform();
+        $ids    = array_map(static fn (EntityReference $ref) => $ref->idForQuery($driver), $references);
+
+        return $this->persistedRows($this->sourceQuery($fields)->whereIn($this->primaryKey, $ids));
+    }
+
+    /**
+     * Read the next page of persisted sources in primary key order.
+     *
+     * @param list<string> $fields
+     * @param int<1, max>  $limit
+     *
+     * @return array<array-key, array<string, mixed>> Rows keyed by canonical ID, in primary key order.
+     */
+    public function persistedPage(array $fields, ?EntityReference $after, int $limit): array
+    {
+        $query = $this->sourceQuery($fields);
+        if ($after !== null) {
+            $query->where($this->primaryKey . ' >', $after->idForQuery($this->db->getPlatform()));
+        }
+
+        return $this->persistedRows($query->orderBy($this->primaryKey, 'ASC')->limit($limit));
+    }
+
+    /**
+     * @param list<string> $fields
+     *
+     * @return BaseBuilder<BaseConnection<mixed, mixed>>
+     */
+    private function sourceQuery(array $fields): BaseBuilder
+    {
         $columns = [$this->primaryKey, ...$fields];
         if ($this->sourceLocaleField !== null) {
             $columns[] = $this->sourceLocaleField;
@@ -232,9 +264,17 @@ final readonly class EntityDefinition
             $query->where($this->deletedField, null);
         }
 
-        $driver = $this->db->getPlatform();
-        $ids    = array_map(static fn (EntityReference $ref) => $ref->idForQuery($driver), $references);
-        $result = $query->select($columns)->whereIn($this->primaryKey, $ids)->get();
+        return $query->select($columns);
+    }
+
+    /**
+     * @param BaseBuilder<BaseConnection<mixed, mixed>> $query
+     *
+     * @return array<array-key, array<string, mixed>>
+     */
+    private function persistedRows(BaseBuilder $query): array
+    {
+        $result = $query->get();
         if ($result === false) {
             throw SourceNotFound::because('sourceReadFailure');
         }

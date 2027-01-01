@@ -2,8 +2,20 @@
 
 ## Unreleased
 
-The translation table is unchanged. Review the points below if you use `localizedValue()`, a custom localized-value repository or `sourceLocaleField`.
+The translation table is unchanged. Every installation must upgrade its stored source hashes. Review the other points below if you use `localizedValue()`, a custom repository or `sourceLocaleField`.
 
+- **Source hash format:** `sourceHash()` now produces the [v2 fingerprint](reference.md#values-and-freshness). A stored 1.x hash never matches it, so until the upgrade every existing translation reads as stale: the `fallback` policy displays originals and `use_stale` still displays the translation. After normalizing any `sourceLocaleField` values (see below) and deploying, run the upgrade once for every translatable model:
+
+    ```sh
+    php spark translatable:upgrade-hashes 'App\Models\ArticleModel' 'App\Models\ProductModel'
+    ```
+
+    The command resolves each model through its registered [source factory](database-layouts.md#bind-a-custom-source) when one is configured. If the factory selects a database at runtime, set the same application context in Spark. In PHP, `upgradeSourceHashes()` accepts a model class name or an instance bound to the registered source connection.
+
+    Each page of hash updates runs in a storage transaction. If an update fails, Spark reports an error and rolls back that page. Previously committed pages stay upgraded. Fix the database error and rerun the command. When the service joins an existing transaction, the caller owns its commit or rollback.
+
+    The command reads the sources in primary key order in chunks of `batchSize` and loads translation metadata across all locales. The built-in repository skips the translation text. For each stored row it computes the 1.x hash of the current original. Only a row whose stored hash matches, and whose `version` is still the one it read, receives the v2 hash of the same original. The version and the translation stay unchanged. A stale translation keeps its 1.x hash and stays stale until a translator saves it again, so the upgrade never marks an outdated translation as current. Translations of sources outside `sourceScope` or soft deleted are skipped and read as stale. Rerunning the command is safe and upgrades 0 rows once everything is done. A hash captured in a form or queued job before the upgrade raises `SourceRevisionConflict` on submission. Recompute it from the reviewed text.
+- **Custom repositories:** `upgradeSourceHashes()` needs the new optional `SourceHashUpgradeRepositoryInterface`. Without it, the method raises `InvalidTranslation` with the `sourceHashUpgradeRepository` message.
 - **Original conversion:** `localizedValue()` uses the original column as is. A source column with the character set and collation of `translated_value` needs no change. For a column with another collation, a comparison such as `like()` now fails with a collation error, so pass `convertOriginal: true` for that column to keep the previous behavior. See [Query the displayed value](usage.md#query-the-displayed-value).
 - **Custom repositories:** an implementation of `LocalizedValueRepositoryInterface` must add the `bool $convertOriginal = false` parameter to `localizedValue()`.
 - **Canonical source languages:** a [per-record source language](database-layouts.md#store-the-source-language-per-record) must now be stored as its canonical tag, such as `en`, `de-CH` or `sr-Latn-RS`. The package no longer normalizes the column in SQL, and it raises `InvalidTranslation` with the `nonCanonicalSourceLocale` message for a row such as `DE_ch`. Normalize the values before upgrading and canonicalize them when your application writes the column.
