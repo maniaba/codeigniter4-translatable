@@ -12,7 +12,7 @@ Check the resolved storage `DBGroup`, `table` and the database group's `DBPrefix
 
 ## Static analysis connects to the translation database
 
-Versions up to 1.2.0 opened the configured storage connection when phpstan-codeigniter ran migrations for its schema, so a cold PHPStan or Rector run without a reachable database could stop with `Unable to connect to the database`. The fix is unreleased. With it, schema discovery skips the package migration without connecting, as described under [Run the migration](installation.md#run-the-migration).
+Versions up to 1.2.0 opened the configured storage connection when phpstan-codeigniter ran migrations for its schema, so a cold PHPStan or Rector run without a reachable database could stop with `Unable to connect to the database`. Upgrade to 1.2.1 or later. Schema discovery then skips the package migration without connecting, as described under [Run the migration](installation.md#run-the-migration).
 
 ## The entity reports that it has no translation context
 
