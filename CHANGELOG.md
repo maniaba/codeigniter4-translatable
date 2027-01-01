@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- The package migration declares its storage group before construction through the `BaseMigration::CONFIGURED_GROUP` placeholder. phpstan-codeigniter schema discovery now skips it instead of opening the configured database, so a cold analysis works without a reachable database. Migrations and rollbacks still run on `Translatable::$DBGroup` or the default group. Closes #34.
+- The package migration now declares a non-null `$DBGroup` default, which its constructor still replaces with the configured group. phpstan-codeigniter schema discovery now skips it instead of opening the configured database, so a cold analysis works without a reachable database. Migrations and rollbacks still run on `Translatable::$DBGroup` or the default group. Closes #34.
 
 ## 1.2.0
 

@@ -5,11 +5,12 @@ declare(strict_types=1);
 namespace Maniaba\Translatable\Tests\Unit;
 
 use CodeIgniter\Config\Factories;
+use CodeIgniter\Database\BaseConnection;
+use CodeIgniter\Database\Forge;
 use CodeIgniter\Test\CIUnitTestCase;
 use Config\Database;
 use Maniaba\Translatable\Config\Translatable;
 use Maniaba\Translatable\Database\BaseMigration;
-use Maniaba\Translatable\Database\Migrations\CreateTranslationsTable;
 use PHPUnit\Framework\Attributes\RequiresPhpExtension;
 use ReflectionClass;
 
@@ -22,8 +23,6 @@ final class MigrationGroupTest extends CIUnitTestCase
     protected function setUp(): void
     {
         parent::setUp();
-        // CI4 loads migrations by path because their timestamped file names are not PSR-4.
-        require_once dirname(__DIR__, 2) . '/src/Database/Migrations/2026-12-18-000001_CreateTranslationsTable.php';
 
         $database = new class () extends Database {
             public array $analysisSqlite;
@@ -44,11 +43,9 @@ final class MigrationGroupTest extends CIUnitTestCase
     /**
      * phpstan-codeigniter skips a migration with a non-null DBGroup default instead of constructing it.
      */
-    public function testTheMigrationGroupIsVisibleBeforeConstruction(): void
+    public function testTheMigrationGroupIsDeclaredBeforeConstruction(): void
     {
-        $defaults = (new ReflectionClass(CreateTranslationsTable::class))->getDefaultProperties();
-
-        $this->assertSame(BaseMigration::CONFIGURED_GROUP, $defaults['DBGroup']);
+        $this->assertSame('default', (new ReflectionClass(BaseMigration::class))->getDefaultProperties()['DBGroup']);
     }
 
     public function testConstructionResolvesTheConfiguredGroupOverAnInjectedForge(): void
@@ -57,19 +54,35 @@ final class MigrationGroupTest extends CIUnitTestCase
         $config->DBGroup = 'storageSqlite';
         Factories::injectMock('config', Translatable::class, $config);
 
-        $migration = new CreateTranslationsTable(Database::forge('analysisSqlite'));
+        $migration = $this->migration(Database::forge('analysisSqlite'));
 
         $this->assertSame('storageSqlite', $migration->getDBGroup());
         $this->assertSame(Database::connect('storageSqlite'), $this->getPrivateProperty($migration, 'db'));
     }
 
-    public function testConstructionFallsBackToTheDefaultGroup(): void
+    public function testConstructionFallsBackToTheConfiguredDefaultGroup(): void
     {
         Factories::injectMock('config', Translatable::class, new Translatable());
 
-        $migration = new CreateTranslationsTable();
+        $migration = $this->migration();
 
         $this->assertSame('analysisSqlite', $migration->getDBGroup());
         $this->assertSame(Database::connect('analysisSqlite'), $this->getPrivateProperty($migration, 'db'));
+    }
+
+    /**
+     * @param Forge<BaseConnection<mixed, mixed>>|null $forge
+     */
+    private function migration(?Forge $forge = null): BaseMigration
+    {
+        return new class ($forge) extends BaseMigration {
+            public function up(): void
+            {
+            }
+
+            public function down(): void
+            {
+            }
+        };
     }
 }
