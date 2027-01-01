@@ -65,7 +65,10 @@ final readonly class LocalizedValueExpression
             foreach ($candidates as $candidate) {
                 $lookup = '(' . $this->lookup($source, $alias, $primaryKey, $field, $candidate, $value, $sourceLocale, $language, $stalePolicy, $driver) . ')';
                 // A per-row source language skips the candidate in that language, as the dataset does.
-                $lookups[] = $language === null ? $lookup : 'CASE WHEN ' . $language . ' = ' . $db->escape(strtolower($candidate)) . ' THEN NULL ELSE ' . $lookup . ' END';
+                // The outer CASE already returns the original for a row in the requested locale.
+                $lookups[] = $language === null || $candidate === $locales[0]
+                    ? $lookup
+                    : 'CASE WHEN ' . $language . ' = ' . $db->escape(strtolower($candidate)) . ' THEN NULL ELSE ' . $lookup . ' END';
             }
         } finally {
             $db->setAliasedTables($aliases);
