@@ -209,8 +209,8 @@ If a view already loaded a translation you changed or deleted, [refresh its data
 ## Copy current translations to new records
 
 This recipe uses the unreleased `putBatch()` API with a shared storage
-connection. Its null version guards are create-only writes, so the driver must
-be MySQLi, SQLite3 or Postgre. The application owns authorization, the list of languages,
+connection. Its null version guards are create-only writes, which work with every
+filter driver, as described in [batch writes](#save-multiple-records). The application owns authorization, the list of languages,
 and the mapping from existing records to **new, independent** records.
 Moving a record without changing its identity requires no copy.
 
