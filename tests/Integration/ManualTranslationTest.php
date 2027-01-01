@@ -92,6 +92,14 @@ final class ManualTranslationTest extends CIUnitTestCase
                 $this->assertTrue($forge->createTable('articles'));
             }
 
+            $forge = Database::forge('tests');
+            $forge->addField([
+                'external_id' => ['type' => 'VARCHAR(128) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_bin'],
+                'title'       => ['type' => 'TEXT CHARACTER SET utf8mb4 COLLATE utf8mb4_bin'],
+            ]);
+            $forge->addPrimaryKey('external_id');
+            $this->assertTrue($forge->createTable('search_articles'));
+
             $this->assertTrue(service('migrations')->setNamespace('Maniaba\\Translatable')->latest('localization'));
         }
     }
@@ -1312,6 +1320,50 @@ final class ManualTranslationTest extends CIUnitTestCase
         $this->assertSame(1, $model->pager->getTotal('localized'));
     }
 
+    public function testLocalizedValueConvertsTheOriginalOnlyOnRequest(): void
+    {
+        $this->useSharedStorage();
+        $model = new PortalModel();
+        $id    = $this->sourceRecords();
+        $model->update($id, ['body' => 'Vrata']);
+        $value = $this->service->localizedValue($model, 'body', 'en');
+        // The fallback fingerprint still converts the original for hashing. The displayed original is not collated.
+        $this->assertStringNotContainsString('COLLATE', (string) $value);
+        $this->assertSame($id, (int) $model->where('article_id', $id)->like($value, 'vrata')->first()['article_id']);
+
+        $db    = $model->db;
+        $table = $db->escapeIdentifiers($db->prefixTable('articles'));
+        $db->query("ALTER TABLE {$table} MODIFY `body` TEXT CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL");
+
+        try {
+            try {
+                $model->where('article_id', $id)->like($value, 'vrata')->first();
+                $this->fail('MySQL must reject mixed collations without a conversion.');
+            } catch (DatabaseException $exception) {
+                $this->assertStringContainsString('Illegal mix of collations', $exception->getMessage());
+            }
+
+            $converted = $this->service->localizedValue($model, 'body', 'en', convertOriginal: true);
+            $this->assertStringContainsString('COLLATE utf8mb4_unicode_ci', (string) $converted);
+            // The failed query leaves its conditions on the model builder, so use a fresh model.
+            $this->assertSame($id, (int) (new PortalModel())->where('article_id', $id)->like($converted, 'vrata')->first()['article_id']);
+        } finally {
+            $db->query("ALTER TABLE {$table} MODIFY `body` TEXT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL");
+        }
+    }
+
+    public function testLocalizedValueConvertsTheOriginalForTheFixedSourceLocale(): void
+    {
+        $this->useSharedStorage();
+        $model = model(SearchKeyModel::class, false);
+        $this->assertTrue($model->builder()->insert(['external_id' => 'fixed', 'title' => 'Vrata']));
+
+        $plain     = $this->service->localizedValue($model, 'title', 'bs');
+        $converted = $this->service->localizedValue($model, 'title', 'bs', convertOriginal: true);
+        $this->assertNull($model->where('external_id', 'fixed')->like($plain, 'vrata')->first());
+        $this->assertSame('Vrata', $model->where('external_id', 'fixed')->like($converted, 'vrata')->first()['title']);
+    }
+
     public function testLocalizedValuePreservesAliasesBoundSearchAndJsonEncoding(): void
     {
         $this->useSharedStorage();
@@ -1473,14 +1525,6 @@ final class ManualTranslationTest extends CIUnitTestCase
     public function testTranslationFiltersKeepTextualPrimaryKeysDistinct(): void
     {
         $this->useSharedStorage();
-        $forge = Database::forge('tests');
-        $forge->addField([
-            'external_id' => ['type' => 'VARCHAR(128) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_bin'],
-            'title'       => ['type' => 'TEXT'],
-        ]);
-        $forge->addPrimaryKey('external_id');
-        $this->assertTrue($forge->createTable('search_articles'));
-
         $model = new SearchKeyModel();
 
         foreach (['42', '00042', '42 ', 'Ž', 'ž'] as $id) {

@@ -139,10 +139,12 @@ final readonly class TranslationService
         return $this->registry->forModel($model)->reference($id);
     }
 
+    /** Build the raw localized field value for a projection, LIKE predicate or sort. */
     /**
-     * Build the raw localized field value for a projection, LIKE predicate or sort.
+     * @param bool $convertOriginal Convert or collate the original like the translation column. Enable it only when the
+     *                              source column's character set or collation differs from the translation column.
      */
-    public function localizedValue(Model $model, string $field, ?string $locale = null, ?string $tableAlias = null): RawSql
+    public function localizedValue(Model $model, string $field, ?string $locale = null, ?string $tableAlias = null, bool $convertOriginal = false): RawSql
     {
         if (! $this->repository instanceof LocalizedValueRepositoryInterface) {
             throw InvalidTranslation::because('localizedValueRepository');
@@ -166,6 +168,7 @@ final readonly class TranslationService
             $definition->sourceLocaleField,
             $this->stalePolicy,
             $tableAlias,
+            $convertOriginal,
         );
     }
 

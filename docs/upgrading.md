@@ -2,8 +2,10 @@
 
 ## Unreleased
 
-The translation table is unchanged. Models with a fixed `sourceLocale` or without `sourceLocaleField` need no action.
+The translation table is unchanged. Review the points below if you use `localizedValue()`, a custom localized-value repository or `sourceLocaleField`.
 
+- **Original conversion:** `localizedValue()` uses the original column as is. A source column with the character set and collation of `translated_value` needs no change. For a column with another collation, a comparison such as `like()` now fails with a collation error, so pass `convertOriginal: true` for that column to keep the previous behavior. See [Query the displayed value](usage.md#query-the-displayed-value).
+- **Custom repositories:** an implementation of `LocalizedValueRepositoryInterface` must add the `bool $convertOriginal = false` parameter to `localizedValue()`.
 - **Canonical source languages:** a [per-record source language](database-layouts.md#store-the-source-language-per-record) must now be stored as its canonical tag, such as `en`, `de-CH` or `sr-Latn-RS`. The package no longer normalizes the column in SQL, and it raises `InvalidTranslation` with the `nonCanonicalSourceLocale` message for a row such as `DE_ch`. Normalize the values before upgrading and canonicalize them when your application writes the column.
 
 List the stored spellings first. `BINARY` keeps a case-insensitive MySQL collation from hiding case differences:

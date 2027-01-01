@@ -13,7 +13,8 @@ interface LocalizedValueRepositoryInterface extends TranslationRepositoryInterfa
     /**
      * Build a scalar expression on the source connection. Exactly one source locale argument is set.
      *
-     * @param non-empty-list<string> $locales Requested locale followed by its ordered fallbacks.
+     * @param non-empty-list<string> $locales         Requested locale followed by its ordered fallbacks.
+     * @param bool                   $convertOriginal Align the original with the translation column's character set and collation.
      */
     public function localizedValue(
         TranslationFilterSource $source,
@@ -23,5 +24,6 @@ interface LocalizedValueRepositoryInterface extends TranslationRepositoryInterfa
         ?string $sourceLocaleField,
         StalePolicyEnum $stalePolicy,
         ?string $tableAlias,
+        bool $convertOriginal = false,
     ): RawSql;
 }

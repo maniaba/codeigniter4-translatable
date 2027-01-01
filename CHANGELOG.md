@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Breaking:** `localizedValue()` no longer converts or collates the original by default. It was wrapped in `CONVERT(... USING utf8mb4) COLLATE utf8mb4_unicode_ci` on MySQL, `COLLATE "default"` on Postgre and `COLLATE DATABASE_DEFAULT` on SQL Server. Pass `convertOriginal: true` for a source column whose character set or collation differs from the translation column. `LocalizedValueRepositoryInterface::localizedValue()` receives the new `bool $convertOriginal` parameter.
 - **Breaking:** a `sourceLocaleField` column must store canonical locale tags such as `de-CH`. `localizedValue()` compares the column directly instead of wrapping it in `LOWER(REPLACE(...))` with a MySQL `ASCII` conversion or a Postgre or SQL Server collation. The `fallback` policy hashes the row's own language instead of comparing it with the stored `source_locale`. A read or write of a row with another spelling raises `InvalidTranslation` with the new `nonCanonicalSourceLocale` message. See [Upgrading](docs/upgrading.md#unreleased) for normalizing existing rows.
 - `localizedValue()` with a per-record source language no longer repeats the requested-locale check inside its `COALESCE`. The outer `CASE` already returns the original for a row in the requested locale, so only fallback locales keep their own skip. Results are unchanged.
 

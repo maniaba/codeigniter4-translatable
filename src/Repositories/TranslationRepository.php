@@ -416,12 +416,13 @@ final readonly class TranslationRepository implements BatchTranslationDeletionRe
         ?string $sourceLocaleField,
         StalePolicyEnum $stalePolicy,
         ?string $tableAlias,
+        bool $convertOriginal = false,
     ): RawSql {
         if (! $this->usesConnection($source->database)) {
             throw InvalidTranslation::because('translationFilterConnection');
         }
 
-        return (new LocalizedValueExpression($this->model))->expression($source, $field, $locales, $sourceLocale, $sourceLocaleField, $stalePolicy, $tableAlias);
+        return (new LocalizedValueExpression($this->model))->expression($source, $field, $locales, $sourceLocale, $sourceLocaleField, $stalePolicy, $tableAlias, $convertOriginal);
     }
 
     public function matchingTranslation(TranslationFilterSource $source, string $locale, string $field, ?string $value, ?string $likeSide, bool $negated = false): RawSql
