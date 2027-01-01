@@ -1,5 +1,35 @@
 # Upgrading
 
+## Unreleased
+
+The translation table is unchanged. Models with a fixed `sourceLocale` or without `sourceLocaleField` need no action.
+
+- **Canonical source languages:** a [per-record source language](database-layouts.md#store-the-source-language-per-record) must now be stored as its canonical tag, such as `en`, `de-CH` or `sr-Latn-RS`. The package no longer normalizes the column in SQL, and it raises `InvalidTranslation` with the `nonCanonicalSourceLocale` message for a row such as `DE_ch`. Normalize the values before upgrading and canonicalize them when your application writes the column.
+
+List the stored spellings first. `BINARY` keeps a case-insensitive MySQL collation from hiding case differences:
+
+```sql
+SELECT DISTINCT BINARY language AS language FROM notes;
+```
+
+One MySQL statement normalizes values that contain only a language and an optional region. Its `WHERE` clause leaves longer tags unchanged:
+
+```sql
+UPDATE notes
+SET language = IF(
+    LOCATE('-', REPLACE(language, '_', '-')) = 0,
+    LOWER(language),
+    CONCAT(
+        LOWER(SUBSTRING_INDEX(REPLACE(language, '_', '-'), '-', 1)),
+        '-',
+        UPPER(SUBSTRING_INDEX(REPLACE(language, '_', '-'), '-', -1))
+    )
+)
+WHERE CHAR_LENGTH(language) - CHAR_LENGTH(REPLACE(REPLACE(language, '_', ''), '-', '')) <= 1;
+```
+
+Update tags with a script or variant, such as `SR_latn_rs`, explicitly from the listed values: `UPDATE notes SET language = 'sr-Latn-RS' WHERE BINARY language = 'SR_latn_rs';`. Run the statements in your own migration, in batches for a large table, and check the result with the first query.
+
 ## Version 1.2.1
 
 Version 1.2.1 keeps the translation table from 1.2.0, so no migration is needed. Update the Composer package.

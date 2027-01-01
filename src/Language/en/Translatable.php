@@ -38,6 +38,7 @@ return [
     'sourceMissing'                => 'The source record does not exist or is outside the registered source scope.',
     'sourceReadFailure'            => 'The source database could not read the registered record.',
     'invalidSource'                => 'The source field {0} must contain UTF-8 text.',
+    'nonCanonicalSourceLocale'     => 'The source locale field {0} contains {1}. Store the canonical tag {2}.',
     'nullSource'                   => 'The source field {0} is NULL. Declare it in nullableSourceFields to translate it.',
     'incompleteProjection'         => 'The source projection is missing its persisted column {0}.',
     'inconsistentProjection'       => 'The dataset contains conflicting source snapshots for the same identity.',

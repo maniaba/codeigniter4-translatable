@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Breaking:** a `sourceLocaleField` column must store canonical locale tags such as `de-CH`. `localizedValue()` compares the column directly instead of wrapping it in `LOWER(REPLACE(...))` with a MySQL `ASCII` conversion or a Postgre or SQL Server collation. The `fallback` policy hashes the row's own language instead of comparing it with the stored `source_locale`. A read or write of a row with another spelling raises `InvalidTranslation` with the new `nonCanonicalSourceLocale` message. See [Upgrading](docs/upgrading.md#unreleased) for normalizing existing rows.
 - `localizedValue()` with a per-record source language no longer repeats the requested-locale check inside its `COALESCE`. The outer `CASE` already returns the original for a row in the requested locale, so only fallback locales keep their own skip. Results are unchanged.
 
 ## 1.2.1

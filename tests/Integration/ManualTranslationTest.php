@@ -1319,7 +1319,7 @@ final class ManualTranslationTest extends CIUnitTestCase
         $id     = $this->sourceRecords();
         $second = $this->sourceRecords();
         $text   = "Čć 🏠 漢字\t\r\n\"a/b\" \x00\x1F\v\f\u{2028}\u{2029}\\u2028 \\";
-        $model->update([$id, $second], ['language' => 'BS_latn_BA', 'body' => $text]);
+        $model->update([$id, $second], ['language' => 'bs-Latn-BA', 'body' => $text]);
         $this->service->put($this->service->reference($model, $id), 'de-CH', 'body', "100%_! ' :language:");
         $this->service->put($this->service->reference($model, $second), 'de-CH', 'body', "100ab! ' :language:");
 
@@ -1329,7 +1329,7 @@ final class ManualTranslationTest extends CIUnitTestCase
         $this->assertSame($aliases, $model->db->aliasedTables);
         $rows = $builder->select($value->with("{$value} AS display_text"))
             ->whereIn('localized_row.article_id', [$id, $second])
-            ->where('language', 'BS_latn_BA')
+            ->where('language', 'bs-Latn-BA')
             ->like($value, "100!%!_!! ' :language:")
             ->get()->getResultArray();
 
@@ -1360,11 +1360,32 @@ final class ManualTranslationTest extends CIUnitTestCase
         }
 
         // Only the outer CASE compares the requested locale; each fallback keeps its own skip.
-        $this->assertSame(1, substr_count((string) $value, "'de-ch'"), (string) $value);
+        $this->assertSame(1, substr_count((string) $value, "'de-CH' THEN"), (string) $value);
         $this->assertSame(2, substr_count((string) $value, 'THEN NULL ELSE'), (string) $value);
 
-        $model->update($id, ['language' => 'DE_ch']);
+        $model->update($id, ['language' => 'de-CH']);
         $this->assertSame('Current', $model->select($value->with("{$value} AS display_text"))->find($id)['display_text']);
+    }
+
+    public function testNonCanonicalSourceLocaleIsRejected(): void
+    {
+        $this->useSharedStorage();
+        $model = new PortalModel();
+        $id    = $this->sourceRecords();
+        $model->update($id, ['language' => 'DE_ch']);
+        $message = lang('Translatable.nonCanonicalSourceLocale', ['language', 'DE_ch', 'de-CH']);
+
+        foreach ([
+            fn (): mixed => $this->service->dataset($model, $model->asArray()->where('article_id', $id)->findAll())->localized('en'),
+            fn (): mixed => $this->service->put($this->service->reference($model, $id), 'en', 'title', 'Title'),
+        ] as $operation) {
+            try {
+                $operation();
+                $this->fail('A non-canonical source locale must be rejected.');
+            } catch (InvalidTranslation $exception) {
+                $this->assertSame($message, $exception->getMessage());
+            }
+        }
     }
 
     public function testLocalizedValueDistinguishesMissingAndTranslatedNullSource(): void

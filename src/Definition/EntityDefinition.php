@@ -260,7 +260,13 @@ final readonly class EntityDefinition
             throw InvalidTranslation::because('invalidSource', [$this->sourceLocaleField]);
         }
 
-        return Locales::canonical($locale);
+        // SQL display values compare the column directly, so the stored tag must already be canonical.
+        $canonical = Locales::canonical($locale);
+        if ($canonical !== $locale) {
+            throw InvalidTranslation::because('nonCanonicalSourceLocale', [$this->sourceLocaleField, $locale, $canonical]);
+        }
+
+        return $canonical;
     }
 
     private function column(mixed $column): string
