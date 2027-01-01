@@ -34,7 +34,7 @@ Events::on(TranslationDeleted::name(), static function (TranslationDeleted $even
 
 `TranslationSaved` provides the registered source reference and a locale-to-fields map in `fieldsByLocale`. Its `kind` is `TranslationWriteKindEnum::Upserted` for ordinary saves, `Created` for a successful `putIfMissing()`, or `Updated` for a successful version-checked `put()`. An upsert batch can contain both newly inserted and updated fields.
 
-`TranslationDeleted` provides the source reference, the requested `locale` and `field`, and `affectedRows`. A null field means the delete covered all fields in the selected locale. A null locale means it covered all locales for that reference. Use the payload to invalidate application caches or audit the affected identity without including translation text in the notification.
+`TranslationDeleted` provides the source reference, the requested `locale` and `field`, and `affectedRows`. `deleteBatch()` triggers one event for each removed field, with `affectedRows` set to 1. A null field means the delete covered all fields in the selected locale. A null locale means it covered all locales for that reference. Use the payload to invalidate application caches or audit the affected identity without including translation text in the notification.
 
 ## Transaction timing
 

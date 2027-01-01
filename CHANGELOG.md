@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- `TranslationService::deleteBatch()` removes selected fields of many records in one locale and one transaction, through the new `BatchTranslationDeletionRepositoryInterface`. Other fields and locales are preserved, and absent fields are skipped. A row changed after its read is never removed, and optional version guards report the conflicting record and field. Statements are bounded to 200 fields. `translation.deleted` fires once per removed field after commit. Closes #30.
+- `putBatch()` validates every source ID, including the driver's integer range, before the first chunk runs. An invalid ID now raises `BatchTranslationFailed` with that ID instead of a plain `InvalidTranslation`.
+
 ## 1.1.0
 
 This release adds nullable source fields, localized SQL values and batch writes, and extends create-only writes to every supported database driver. The translation table schema is unchanged. See [Upgrading](docs/upgrading.md#version-110).
