@@ -356,6 +356,50 @@ final class IndexedTranslationFiltersTest extends CIUnitTestCase
 
     #[PreserveGlobalState(false)]
     #[RunInSeparateProcess]
+    public function testFailedUpgradeRollsBackThePageAndReportsCommandFailure(): void
+    {
+        $config = $this->installDatabaseConfig('SQLite3', debug: false);
+        $db     = Database::connect('indexedFilters');
+        $this->createSchema($db);
+        Factories::injectMock('config', Translatable::class, $config);
+        Services::resetSingle('translatable');
+
+        // CI4 splits updateBatch() after 100 rows. Reject the second statement in the same page.
+        $sources = [];
+        $values  = [];
+
+        foreach (range(1, 101) as $id) {
+            $sources[]   = ['source_id' => $id, 'title' => 'Original'];
+            $values[$id] = ['title' => 'Titel'];
+        }
+        $db->table('probe_num')->insertBatch($sources);
+        service('translatable')->putBatch(new IndexedNumberSource(), 'de', $values);
+        $legacy = hash('sha256', '["v1","bs","Original"]');
+        $this->assertTrue($db->table('translations')->update(['source_hash' => $legacy]));
+        $table = $db->prefixTable('translations');
+        $this->assertTrue($db->query("CREATE TRIGGER reject_hash BEFORE UPDATE OF source_hash ON {$table}
+            WHEN OLD.id = 101 BEGIN SELECT RAISE(ABORT, 'reject hash'); END"));
+
+        CITestStreamFilter::registration();
+        CITestStreamFilter::addErrorFilter();
+        CITestStreamFilter::addOutputFilter();
+
+        try {
+            $status = service('commands')->run('translatable:upgrade-hashes', [IndexedNumberSource::class]);
+            $this->assertSame(EXIT_ERROR, $status);
+            $this->assertStringContainsString(lang('Translatable.storageFailure'), CITestStreamFilter::$buffer);
+        } finally {
+            CITestStreamFilter::removeOutputFilter();
+            CITestStreamFilter::removeErrorFilter();
+        }
+
+        $this->assertSame(101, $db->table('translations')->where('source_hash', $legacy)->countAllResults());
+        $this->assertSame(0, $db->transDepth);
+        $this->assertTrue($db->transStatus());
+    }
+
+    #[PreserveGlobalState(false)]
+    #[RunInSeparateProcess]
     public function testSchemaCheckRejectsAnIncompatibleSourceCollation(): void
     {
         $config = $this->installDatabaseConfig('SQLite3');
@@ -370,7 +414,7 @@ final class IndexedTranslationFiltersTest extends CIUnitTestCase
         $repository->checkIdSchema((new EntityRegistry($config))->forModel($model)->filterSource());
     }
 
-    private function installDatabaseConfig(string $driver): Translatable
+    private function installDatabaseConfig(string $driver, bool $debug = true): Translatable
     {
         $database = new class () extends Database {
             public array $indexedFilters;
@@ -378,7 +422,7 @@ final class IndexedTranslationFiltersTest extends CIUnitTestCase
         $settings = [
             'DBDriver' => $driver,
             'DBPrefix' => 'it' . bin2hex(random_bytes(3)) . '_',
-            'DBDebug'  => true,
+            'DBDebug'  => $debug,
             'charset'  => match ($driver) {
                 'OCI8'   => 'AL32UTF8',
                 'MySQLi' => 'utf8mb4',

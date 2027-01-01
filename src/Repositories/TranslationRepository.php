@@ -76,7 +76,10 @@ final readonly class TranslationRepository implements BatchTranslationDeletionRe
 
         try {
             // The version guard skips a row that a write changed after it was read.
-            $affected = $builder->updateFields(['source_hash'])->updateBatch($rows, ['id', 'version']);
+            $affected = TranslationTransaction::run(
+                $db,
+                static fn () => $builder->updateFields(['source_hash'])->updateBatch($rows, ['id', 'version']),
+            );
         } catch (DatabaseException|Error $e) {
             throw $this->storageFailure($e, $previousQuery);
         } finally {
