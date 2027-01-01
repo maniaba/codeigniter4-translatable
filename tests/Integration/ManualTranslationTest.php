@@ -1359,6 +1359,10 @@ final class ManualTranslationTest extends CIUnitTestCase
             $this->assertSame($expected, $model->select($value->with("{$value} AS display_text"))->find($id)['display_text']);
         }
 
+        // Only the outer CASE compares the requested locale; each fallback keeps its own skip.
+        $this->assertSame(1, substr_count((string) $value, "'de-ch'"), (string) $value);
+        $this->assertSame(2, substr_count((string) $value, 'THEN NULL ELSE'), (string) $value);
+
         $model->update($id, ['language' => 'DE_ch']);
         $this->assertSame('Current', $model->select($value->with("{$value} AS display_text"))->find($id)['display_text']);
     }

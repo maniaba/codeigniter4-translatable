@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `localizedValue()` with a per-record source language no longer repeats the requested-locale check inside its `COALESCE`. The outer `CASE` already returns the original for a row in the requested locale, so only fallback locales keep their own skip. Results are unchanged.
+
 ## 1.2.1
 
 This patch release lets static analysis read the package migration without connecting to the translation database. The translation table schema is unchanged. See [Upgrading](docs/upgrading.md#version-121).
