@@ -63,8 +63,8 @@ final class ManualTranslationTest extends CIUnitTestCase
         parent::setUp();
         AppServices::resetSingle('translatable');
         Events::simulate(false);
-        if (! getenv('TRANSLATABLE_MYSQL_SOCKET') && ! getenv('TRANSLATABLE_MYSQL_HOST')) {
-            $this->markTestSkipped('Set TRANSLATABLE_MYSQL_HOST or TRANSLATABLE_MYSQL_SOCKET for the MySQL integration suite.');
+        if (TestDatabase::mysql() === null) {
+            $this->markTestSkipped(TestDatabase::skipReason());
         }
 
         $initialize = self::$database === null;

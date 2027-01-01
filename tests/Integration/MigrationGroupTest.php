@@ -24,8 +24,8 @@ final class MigrationGroupTest extends CIUnitTestCase
     protected function setUp(): void
     {
         parent::setUp();
-        if (! getenv('TRANSLATABLE_MYSQL_SOCKET') && ! getenv('TRANSLATABLE_MYSQL_HOST')) {
-            $this->markTestSkipped('Set TRANSLATABLE_MYSQL_HOST or TRANSLATABLE_MYSQL_SOCKET for the MySQL integration suite.');
+        if (TestDatabase::mysql() === null) {
+            $this->markTestSkipped(TestDatabase::skipReason());
         }
 
         self::$database ??= new class (new TestDatabase('mg_' . bin2hex(random_bytes(5)) . '_')) extends Database {
