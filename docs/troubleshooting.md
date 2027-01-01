@@ -10,6 +10,10 @@ Use `config('Translatable')` and `service('translatable')` to let CI4 select app
 
 Check the resolved storage `DBGroup`, `table` and the database group's `DBPrefix`. Run the [migration](installation.md#run-the-migration) for that group. A model's source `$DBGroup` can differ from the storage group. If the storage connection uses a driver other than MySQLi, prepare a compatible [application-managed table](database-layouts.md#application-managed-storage).
 
+## Static analysis connects to the translation database
+
+Versions up to 1.2.0 opened the configured storage connection when phpstan-codeigniter ran migrations for its schema, so a cold PHPStan or Rector run without a reachable database could stop with `Unable to connect to the database`. The fix is unreleased. With it, schema discovery skips the package migration without connecting, as described under [Run the migration](installation.md#run-the-migration).
+
 ## The entity reports that it has no translation context
 
 `UnboundEntity` means the entity has no bound dataset. Check that the model has `#[Translatable]`, uses `UseTranslatableModelTrait` and returns an entity that uses `UseTranslatableTrait`. Confirm that the find selected the primary-key column under its actual name. If the model has its own `initialize()`, follow the [trait registration example](usage.md#models-with-a-custom-initialize).
