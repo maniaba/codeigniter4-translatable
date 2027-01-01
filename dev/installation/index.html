@@ -967,6 +967,7 @@
 <div class="highlight"><pre><span></span><code>php<span class="w"> </span>spark<span class="w"> </span>migrate<span class="w"> </span>-g<span class="w"> </span>localization<span class="w"> </span>-n<span class="w"> </span><span class="s1">'Maniaba\Translatable'</span>
 </code></pre></div>
 <p>The package migration creates one shared data table. CI4 tracks migration history in its own migration table. Source tables belong to the application and are created by its own migrations.</p>
+<p>The migration always runs on the configured storage group, even when Spark or another tool passes it a different connection. The class declares <code>$DBGroup = 'default'</code>, and the constructor replaces it with <code>Translatable::$DBGroup</code> or the application's configured default group. Tools that read the declared value without constructing the migration see a migration with its own group. This lets <a href="https://github.com/CodeIgniter/phpstan-codeigniter">phpstan-codeigniter</a> build its SQLite analysis schema without connecting to the storage database. The translation table is then absent from that schema. Application migrations are still analysed as usual.</p>
 <p>Continue with the <a href="../quick-start/">article quick start</a> or add <code>#[Translatable]</code> to an existing <a href="../usage/#model-and-entity-integration">source model</a>.</p>
 
 
