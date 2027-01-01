@@ -1,5 +1,12 @@
 # Upgrading
 
+## Version 1.2.1
+
+Version 1.2.1 keeps the translation table from 1.2.0, so no migration is needed. Update the Composer package.
+
+- **Static analysis:** phpstan-codeigniter schema discovery no longer opens the configured storage connection for the package migration. An analysis-only workaround that bound the translation group to an isolated SQLite connection can be removed. See [Run the migration](installation.md#run-the-migration).
+- **Custom migrations:** an application migration that extends `Maniaba\Translatable\Database\BaseMigration` now declares `$DBGroup = 'default'`. Its constructor still replaces that value with the configured storage group, so migrations and rollbacks run as before.
+
 ## Version 1.2.0
 
 Version 1.2.0 keeps the translation table from 1.1.0, so no migration is needed. Update the Composer package and review the points below.
