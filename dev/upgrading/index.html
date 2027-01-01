@@ -783,6 +783,17 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#unreleased" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Unreleased
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#version-121" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -938,6 +949,17 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#unreleased" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Unreleased
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#version-121" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1084,6 +1106,39 @@
 
 
 <h1 id="upgrading">Upgrading</h1>
+<h2 id="unreleased">Unreleased</h2>
+<p>The translation table is unchanged. Every installation must upgrade its stored source hashes. Review the other points below if you use <code>localizedValue()</code>, a custom repository or <code>sourceLocaleField</code>.</p>
+<ul>
+<li>
+<p><strong>Source hash format:</strong> <code>sourceHash()</code> now produces the <a href="../reference/#values-and-freshness">v2 fingerprint</a>. A stored 1.x hash never matches it, so until the upgrade every existing translation reads as stale: the <code>fallback</code> policy displays originals and <code>use_stale</code> still displays the translation. After normalizing any <code>sourceLocaleField</code> values (see below) and deploying, run the upgrade once for every translatable model:</p>
+<div class="highlight"><pre><span></span><code>php<span class="w"> </span>spark<span class="w"> </span>translatable:upgrade-hashes<span class="w"> </span><span class="s1">'App\Models\ArticleModel'</span><span class="w"> </span><span class="s1">'App\Models\ProductModel'</span>
+</code></pre></div>
+<p>The command resolves each model through its registered <a href="../database-layouts/#bind-a-custom-source">source factory</a> when one is configured. If the factory selects a database at runtime, set the same application context in Spark. In PHP, <code>upgradeSourceHashes()</code> accepts a model class name or an instance bound to the registered source connection.</p>
+<p>Each page of hash updates runs in a storage transaction. If an update fails, Spark reports an error and rolls back that page. Previously committed pages stay upgraded. Fix the database error and rerun the command. When the service joins an existing transaction, the caller owns its commit or rollback.</p>
+<p>The command reads the sources in primary key order in chunks of <code>batchSize</code> and loads translation metadata across all locales. The built-in repository skips the translation text. For each stored row it computes the 1.x hash of the current original. Only a row whose stored hash matches, and whose <code>version</code> is still the one it read, receives the v2 hash of the same original. The version and the translation stay unchanged. A stale translation keeps its 1.x hash and stays stale until a translator saves it again, so the upgrade never marks an outdated translation as current. Translations of sources outside <code>sourceScope</code> or soft deleted are skipped and read as stale. Rerunning the command is safe and upgrades 0 rows once everything is done. A hash captured in a form or queued job before the upgrade raises <code>SourceRevisionConflict</code> on submission. Recompute it from the reviewed text.
+- <strong>Custom repositories:</strong> <code>upgradeSourceHashes()</code> needs the new optional <code>SourceHashUpgradeRepositoryInterface</code>. Without it, the method raises <code>InvalidTranslation</code> with the <code>sourceHashUpgradeRepository</code> message.
+- <strong>Original conversion:</strong> <code>localizedValue()</code> uses the original column as is. A source column with the character set and collation of <code>translated_value</code> needs no change. For a column with another collation, a comparison such as <code>like()</code> now fails with a collation error, so pass <code>convertOriginal: true</code> for that column to keep the previous behavior. See <a href="../usage/#query-the-displayed-value">Query the displayed value</a>.
+- <strong>Custom repositories:</strong> an implementation of <code>LocalizedValueRepositoryInterface</code> must add the <code>bool $convertOriginal = false</code> parameter to <code>localizedValue()</code>.
+- <strong>Canonical source languages:</strong> a <a href="../database-layouts/#store-the-source-language-per-record">per-record source language</a> must now be stored as its canonical tag, such as <code>en</code>, <code>de-CH</code> or <code>sr-Latn-RS</code>. The package no longer normalizes the column in SQL, and it raises <code>InvalidTranslation</code> with the <code>nonCanonicalSourceLocale</code> message for a row such as <code>DE_ch</code>. Normalize the values before upgrading and canonicalize them when your application writes the column.</p>
+</li>
+</ul>
+<p>List the stored spellings first. <code>BINARY</code> keeps a case-insensitive MySQL collation from hiding case differences:</p>
+<div class="highlight"><pre><span></span><code><span class="k">SELECT</span><span class="w"> </span><span class="k">DISTINCT</span><span class="w"> </span><span class="nb">BINARY</span><span class="w"> </span><span class="k">language</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="k">language</span><span class="w"> </span><span class="k">FROM</span><span class="w"> </span><span class="n">notes</span><span class="p">;</span>
+</code></pre></div>
+<p>This MySQL 8 statement normalizes a language with an optional two-letter or three-digit region, such as <code>EN</code>, <code>en_gb</code> or <code>es_419</code>. It leaves script and variant tags such as <code>sr-Latn</code> and <code>sl-rozaj</code> unchanged:</p>
+<div class="highlight"><pre><span></span><code><span class="k">UPDATE</span><span class="w"> </span><span class="n">notes</span>
+<span class="k">SET</span><span class="w"> </span><span class="k">language</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">IF</span><span class="p">(</span>
+<span class="w">    </span><span class="n">LOCATE</span><span class="p">(</span><span class="s1">'-'</span><span class="p">,</span><span class="w"> </span><span class="k">REPLACE</span><span class="p">(</span><span class="k">language</span><span class="p">,</span><span class="w"> </span><span class="s1">'_'</span><span class="p">,</span><span class="w"> </span><span class="s1">'-'</span><span class="p">))</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span>
+<span class="w">    </span><span class="k">LOWER</span><span class="p">(</span><span class="k">language</span><span class="p">),</span>
+<span class="w">    </span><span class="n">CONCAT</span><span class="p">(</span>
+<span class="w">        </span><span class="k">LOWER</span><span class="p">(</span><span class="n">SUBSTRING_INDEX</span><span class="p">(</span><span class="k">REPLACE</span><span class="p">(</span><span class="k">language</span><span class="p">,</span><span class="w"> </span><span class="s1">'_'</span><span class="p">,</span><span class="w"> </span><span class="s1">'-'</span><span class="p">),</span><span class="w"> </span><span class="s1">'-'</span><span class="p">,</span><span class="w"> </span><span class="mi">1</span><span class="p">)),</span>
+<span class="w">        </span><span class="s1">'-'</span><span class="p">,</span>
+<span class="w">        </span><span class="k">UPPER</span><span class="p">(</span><span class="n">SUBSTRING_INDEX</span><span class="p">(</span><span class="k">REPLACE</span><span class="p">(</span><span class="k">language</span><span class="p">,</span><span class="w"> </span><span class="s1">'_'</span><span class="p">,</span><span class="w"> </span><span class="s1">'-'</span><span class="p">),</span><span class="w"> </span><span class="s1">'-'</span><span class="p">,</span><span class="w"> </span><span class="o">-</span><span class="mi">1</span><span class="p">))</span>
+<span class="w">    </span><span class="p">)</span>
+<span class="p">)</span>
+<span class="k">WHERE</span><span class="w"> </span><span class="n">REGEXP_LIKE</span><span class="p">(</span><span class="k">language</span><span class="p">,</span><span class="w"> </span><span class="s1">'^[A-Za-z]{2,8}([-_]([A-Za-z]{2}|[0-9]{3}))?$'</span><span class="p">,</span><span class="w"> </span><span class="s1">'c'</span><span class="p">);</span>
+</code></pre></div>
+<p>Update tags with a script or variant, such as <code>SR_latn_rs</code>, explicitly from the listed values: <code>UPDATE notes SET language = 'sr-Latn-RS' WHERE BINARY language = 'SR_latn_rs';</code>. Run the statements in your own migration, in batches for a large table, and check the result with the first query.</p>
 <h2 id="version-121">Version 1.2.1</h2>
 <p>Version 1.2.1 keeps the translation table from 1.2.0, so no migration is needed. Update the Composer package.</p>
 <ul>
