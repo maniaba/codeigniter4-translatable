@@ -11,6 +11,7 @@ use CodeIgniter\Database\Query;
 use CodeIgniter\Database\RawSql;
 use CodeIgniter\I18n\Time;
 use Error;
+use Maniaba\Translatable\Contracts\BatchTranslationDeletionRepositoryInterface;
 use Maniaba\Translatable\Contracts\BatchTranslationRepositoryInterface;
 use Maniaba\Translatable\Contracts\CommitAwareTranslationRepositoryInterface;
 use Maniaba\Translatable\Contracts\GuardedTranslationRepositoryInterface;
@@ -31,7 +32,7 @@ use Maniaba\Translatable\Exceptions\StorageFailure;
 use Maniaba\Translatable\Exceptions\TranslationVersionConflict;
 use Maniaba\Translatable\Models\TranslationModel;
 
-final readonly class TranslationRepository implements BatchTranslationRepositoryInterface, CommitAwareTranslationRepositoryInterface, GuardedTranslationRepositoryInterface, LocalizedValueRepositoryInterface, TranslationFilterRepositoryInterface
+final readonly class TranslationRepository implements BatchTranslationDeletionRepositoryInterface, BatchTranslationRepositoryInterface, CommitAwareTranslationRepositoryInterface, GuardedTranslationRepositoryInterface, LocalizedValueRepositoryInterface, TranslationFilterRepositoryInterface
 {
     private const array UPDATED_FIELDS = ['translated_value', 'source_locale', 'source_hash', 'version', 'updated_at'];
 
@@ -488,6 +489,83 @@ final readonly class TranslationRepository implements BatchTranslationRepository
 
             throw StorageFailure::because('storageFailure', previous: $e);
         }
+    }
+
+    public function deleteBatch(array $references, string $locale, array $fieldsById, array $expectedVersions): array
+    {
+        $db = $this->model->db;
+        if (FilterDriverEnum::tryFrom($db->getPlatform()) === null || $db->transDepth === 0) {
+            throw InvalidTranslation::because('batchDeletionStorage');
+        }
+
+        $reference = reset($references);
+        $fields    = array_values(array_unique(array_merge(...array_values($fieldsById))));
+        $stored    = [];
+
+        foreach ($this->fetchBatch($reference->dbConnection, $reference->entityType, array_map(strval(...), array_keys($references)), $locale, $fields, $reference->primaryKeyType) as $translation) {
+            $stored[$translation->entity_id][$translation->field_name] = $translation;
+        }
+
+        $unguarded = [];
+        $guarded   = [];
+        $deleted   = [];
+
+        foreach ($fieldsById as $id => $requested) {
+            foreach ($requested as $field) {
+                $row = $stored[$id][$field] ?? null;
+                if (array_key_exists($field, $expectedVersions[$id] ?? [])) {
+                    if ($row === null || $row->version !== $expectedVersions[$id][$field]) {
+                        throw BatchTranslationFailed::forRecord((string) $id, [$field], TranslationVersionConflict::because('translationVersionConflict', [$field, $locale]));
+                    }
+                    $guarded[(string) $row->id] = $row->version;
+                } elseif ($row !== null) {
+                    $unguarded[] = (string) $row->id;
+                }
+                if ($row !== null) {
+                    $deleted[$id][] = $field;
+                }
+            }
+        }
+        if ($deleted === []) {
+            return [];
+        }
+
+        // Delete the rows read above by primary key. Oracle accepts at most 1000 values per IN list.
+        sort($unguarded, SORT_NUMERIC);
+        ksort($guarded, SORT_NUMERIC);
+        $model = $this->model->groupStart();
+
+        foreach (array_chunk($unguarded, 500) as $ids) {
+            $model->orWhereIn('id', $ids);
+        }
+
+        foreach ($guarded as $id => $version) {
+            $model->orGroupStart()->where(['id' => $id, 'version' => $version])->groupEnd();
+        }
+
+        try {
+            if (! $model->groupEnd()->delete() || ! $db->transStatus()) {
+                throw StorageFailure::because('storageFailure');
+            }
+        } catch (DatabaseException $e) {
+            throw StorageFailure::because('storageFailure', previous: $e);
+        } finally {
+            $this->model->builder()->resetQuery();
+        }
+
+        if ($this->model->affectedRows() !== count($unguarded) + count($guarded)) {
+            // A row changed or disappeared after the read. Report a guarded row that is still stored.
+            foreach ($this->fetchBatch($reference->dbConnection, $reference->entityType, array_map(strval(...), array_keys($deleted)), $locale, $fields, $reference->primaryKeyType) as $translation) {
+                $id = $translation->entity_id;
+                if (array_key_exists($translation->field_name, $expectedVersions[$id] ?? [])) {
+                    throw BatchTranslationFailed::forRecord($id, [$translation->field_name], TranslationVersionConflict::because('translationVersionConflict', [$translation->field_name, $locale]));
+                }
+            }
+
+            throw StorageFailure::because('storageFailure');
+        }
+
+        return $deleted;
     }
 
     private function storageFailure(DatabaseException|Error $e, ?Query $previousQuery): StorageFailure

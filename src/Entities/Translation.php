@@ -16,6 +16,7 @@ use Maniaba\Translatable\Enums\PrimaryKeyTypeEnum;
  * @property string|null $entity_id_string
  * @property string      $entity_type
  * @property string      $field_name
+ * @property int|string  $id
  * @property string      $locale
  * @property string      $source_hash
  * @property string      $source_locale

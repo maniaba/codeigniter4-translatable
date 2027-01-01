@@ -1743,6 +1743,240 @@ final class ManualTranslationTest extends CIUnitTestCase
         $this->service->putBatch(new ArticleModel(), 'de', [1 => ['title' => 'Titel']]);
     }
 
+    public function testDeleteBatchRemovesOnlyTheSelectedPairsInBoundedChunks(): void
+    {
+        $this->translations->batchSize = 25;
+        $this->useSharedStorage();
+        $model = new ArticleModel();
+
+        foreach ([1 => 1, 25 => 1, 51 => 3] as $count => $chunks) {
+            $ids = $this->datasetRows($count);
+            $this->service->putBatch($model, 'en', array_fill_keys($ids, ['title' => 'Title', 'body' => 'Body']));
+            $this->service->putBatch($model, 'de', array_fill_keys($ids, ['title' => 'Titel']));
+            // Alternate the cleared field so each record keeps the other one.
+            $selected = [];
+
+            foreach ($ids as $index => $id) {
+                $selected[$id] = [$index % 2 === 0 ? 'title' : 'body'];
+            }
+            $queries = ['read' => 0, 'delete' => 0];
+            $events  = [];
+            $onQuery = static function (Query $query) use (&$queries): void {
+                $sql = $query->getQuery();
+                if (str_contains($sql, 'shared_translations')) {
+                    if (str_starts_with($sql, 'SELECT')) {
+                        $queries['read']++;
+                    } elseif (str_starts_with($sql, 'DELETE')) {
+                        $queries['delete']++;
+                    }
+                }
+            };
+            $onDeleted = function (TranslationDeleted $event) use (&$events, $model): void {
+                $this->assertSame(0, $model->db->transDepth);
+                $events[] = [$event->reference->entityId, $event->locale, $event->field, $event->affectedRows];
+            };
+            Events::on('DBQuery', $onQuery);
+            Events::on(TranslationDeleted::name(), $onDeleted);
+
+            try {
+                $deleted = $this->service->deleteBatch($model, 'EN', $selected);
+            } finally {
+                Events::removeListener('DBQuery', $onQuery);
+                Events::removeListener(TranslationDeleted::name(), $onDeleted);
+            }
+
+            $this->assertSame(['read' => $chunks, 'delete' => $chunks], $queries);
+            $this->assertSame($selected, $deleted);
+            $this->assertSame(array_map(static fn (int $id): array => [(string) $id, 'en', $selected[$id][0], 1], $ids), $events);
+
+            foreach ($ids as $id) {
+                $reference = $this->service->reference($model, $id);
+                $kept      = $selected[$id][0] === 'title' ? 'body' : 'title';
+                $this->assertNull($this->service->find($reference, 'en', $selected[$id][0]));
+                $this->assertNotNull($this->service->find($reference, 'en', $kept));
+                $this->assertSame('Titel', $this->service->find($reference, 'de', 'title')?->translated_value);
+            }
+        }
+    }
+
+    public function testDeleteBatchSkipsAbsentPairsAndKeepsOtherRecords(): void
+    {
+        $this->useSharedStorage();
+        $model   = new ArticleModel();
+        [$a, $b] = $this->datasetRows(2);
+        $this->service->putBatch($model, 'en', [$a => ['title' => 'A title', 'body' => 'A body'], $b => ['title' => 'B title', 'body' => 'B body']]);
+
+        // Clearing title on one record and body on another preserves body on the first and title on the second.
+        $this->assertSame([$a => ['title'], $b => ['body']], $this->service->deleteBatch($model, 'en', [$a => ['title'], $b => ['body']]));
+        $this->assertSame('A body', $this->service->find($this->service->reference($model, $a), 'en', 'body')?->translated_value);
+        $this->assertSame('B title', $this->service->find($this->service->reference($model, $b), 'en', 'title')?->translated_value);
+
+        $deletes = 0;
+        $onQuery = static function (Query $query) use (&$deletes): void {
+            $deletes += (int) str_starts_with($query->getQuery(), 'DELETE');
+        };
+        $noEvent = function (): never {
+            $this->fail('Absent translations must not be reported as deleted.');
+        };
+        Events::on('DBQuery', $onQuery);
+        Events::on(TranslationDeleted::name(), $noEvent);
+
+        try {
+            $this->assertSame([], $this->service->deleteBatch($model, 'en', [$a => ['title'], $b => ['body']]));
+            $this->assertSame([], $this->service->deleteBatch($model, 'en', []));
+        } finally {
+            Events::removeListener('DBQuery', $onQuery);
+            Events::removeListener(TranslationDeleted::name(), $noEvent);
+        }
+        $this->assertSame(0, $deletes);
+
+        // A partial batch reports only the stored pairs.
+        $this->assertSame([$b => ['title']], $this->service->deleteBatch($model, 'en', [$a => ['title'], $b => ['title']]));
+        $this->assertCount(1, $this->service->listTranslations($this->service->reference($model, $a)));
+        $this->assertSame([], $this->service->listTranslations($this->service->reference($model, $b)));
+    }
+
+    public function testDeleteBatchChecksVersionsAndRollsBackEarlierChunks(): void
+    {
+        $this->translations->batchSize = 1;
+        $this->useSharedStorage();
+        $model   = new ArticleModel();
+        [$a, $b] = $this->datasetRows(2);
+        $saved   = $this->service->putBatch($model, 'en', [$a => ['title' => 'A title', 'body' => 'A body'], $b => ['title' => 'B title']]);
+        $first   = $this->service->reference($model, $a);
+        $noEvent = function (): never {
+            $this->fail('A failed or uncommitted batch deletion must stay silent.');
+        };
+        Events::on(TranslationDeleted::name(), $noEvent);
+
+        try {
+            foreach ([$saved[$a]['title']->version, str_repeat('0', 32)] as $version) {
+                try {
+                    // The stale guard is in the last chunk, so the first chunk must be rolled back.
+                    $this->service->deleteBatch($model, 'en', [$a => ['body'], $b => ['title']], [$b => ['title' => $version]]);
+                    $this->fail('A mismatched guard must reject the batch.');
+                } catch (BatchTranslationFailed $error) {
+                    $this->assertSame((string) $b, $error->entityId);
+                    $this->assertSame(['title'], $error->fields);
+                    $this->assertInstanceOf(TranslationVersionConflict::class, $error->getPrevious());
+                }
+                $this->assertSame('A body', $this->service->find($first, 'en', 'body')?->translated_value);
+            }
+
+            try {
+                $this->service->deleteBatch($model, 'de', [$a => ['title']], [$a => ['title' => $saved[$a]['title']->version]]);
+                $this->fail('A guard for an absent translation is a conflict.');
+            } catch (BatchTranslationFailed $error) {
+                $this->assertInstanceOf(TranslationVersionConflict::class, $error->getPrevious());
+            }
+
+            $this->assertTrue($model->db->transBegin());
+
+            try {
+                $this->assertSame([$a => ['title', 'body']], $this->service->deleteBatch($model, 'en', [$a => ['title', 'body']], [$a => ['title' => $saved[$a]['title']->version]]));
+                $this->assertNull($this->service->find($first, 'en', 'title'));
+                $this->assertSame(1, $model->db->transDepth);
+            } finally {
+                $this->assertTrue($model->db->transRollback());
+            }
+        } finally {
+            Events::removeListener(TranslationDeleted::name(), $noEvent);
+        }
+
+        $this->assertSame('A title', $this->service->find($first, 'en', 'title')?->translated_value);
+        $this->assertSame('B title', $this->service->find($this->service->reference($model, $b), 'en', 'title')?->translated_value);
+    }
+
+    public function testDeleteBatchRejectsAConcurrentChangeAfterItsRead(): void
+    {
+        $this->useSharedStorage();
+        $model     = new ArticleModel();
+        $id        = $this->sourceRecords();
+        $reference = $this->service->reference($model, $id);
+        $title     = $this->service->put($reference, 'en', 'title', 'Before');
+        $this->service->put($reference, 'en', 'body', 'Body');
+        $peer          = clone $this->translations;
+        $peer->DBGroup = 'portal';
+        $other         = new TranslationRepository(new TranslationModel($peer));
+
+        foreach ([
+            [['title' => $title->version], static function () use ($other, $title): void {
+                $draft                   = clone $title;
+                $draft->translated_value = 'Concurrent';
+                $other->updateIfVersion($draft, $title->version);
+            }, TranslationVersionConflict::class],
+            [[], static function () use ($other, $reference): void {
+                $other->delete($reference, 'en', 'body');
+            }, StorageFailure::class],
+        ] as [$guards, $change, $expected]) {
+            $changed = false;
+            $writer  = static function (Query $query) use (&$changed, $change): void {
+                if (! $changed && str_starts_with($query->getQuery(), 'SELECT') && str_contains($query->getQuery(), 'shared_translations')) {
+                    $changed = true;
+                    $change();
+                }
+            };
+            Events::on('DBQuery', $writer);
+
+            try {
+                $this->service->deleteBatch($model, 'en', [$id => ['title', 'body']], [$id => $guards]);
+                $this->fail('A concurrent change must reject the batch deletion.');
+            } catch (BatchTranslationFailed $error) {
+                $this->assertSame($expected, $error->getPrevious()::class);
+            } catch (StorageFailure $error) {
+                $this->assertSame($expected, $error::class);
+            } finally {
+                Events::removeListener('DBQuery', $writer);
+            }
+            $this->assertTrue($changed);
+        }
+
+        $this->assertSame('Concurrent', $this->service->find($reference, 'en', 'title')?->translated_value);
+        // The rolled-back deletion leaves the concurrent removal of body in place.
+        $this->assertNull($this->service->find($reference, 'en', 'body'));
+    }
+
+    public function testDeleteBatchRejectsInvalidOrDuplicateSelections(): void
+    {
+        $this->useSharedStorage();
+        $model   = new ArticleModel();
+        [$a, $b] = $this->datasetRows(2);
+        $version = $this->service->put($this->service->reference($model, $a), 'en', 'title', 'Kept')->version;
+
+        foreach ([
+            [[$a => ['title', 'title']], [], InvalidTranslation::class],
+            [[$a => ['title'], '0' . $a => ['body']], [], InvalidTranslation::class],
+            [[$a => ['language']], [], InvalidTranslation::class],
+            [[$a => []], [], InvalidTranslation::class],
+            [[$a => ['title' => 'title']], [], InvalidTranslation::class],
+            [[$a => ['title']], [$a => ['body' => $version]], InvalidTranslation::class],
+            [[$a => ['title']], [$a => ['title' => 'stale']], InvalidTranslation::class],
+        ] as [$fields, $guards, $cause]) {
+            try {
+                $this->service->deleteBatch($model, 'en', $fields, $guards);
+                $this->fail('Invalid input must reject the batch deletion.');
+            } catch (BatchTranslationFailed $error) {
+                $this->assertSame((string) $a, $error->entityId);
+                $this->assertInstanceOf($cause, $error->getPrevious());
+            }
+        }
+
+        try {
+            $this->service->deleteBatch($model, 'en', [$a => ['title']], [$b => ['title' => $version]]);
+            $this->fail('Guards must identify submitted records.');
+        } catch (InvalidTranslation $error) {
+            $this->assertSame(lang('Translatable.invalidTranslationBatch'), $error->getMessage());
+        }
+
+        $this->assertSame('Kept', $this->service->find($this->service->reference($model, $a), 'en', 'title')?->translated_value);
+    }
+
+    public function testDeleteBatchRejectsSeparateStorage(): void
+    {
+        $this->expectExceptionMessage(lang('Translatable.batchDeletionStorage'));
+        $this->service->deleteBatch(new ArticleModel(), 'de', [1 => ['title']]);
+    }
+
     private function useSharedStorage(): void
     {
         $this->translations->DBGroup = 'tests';

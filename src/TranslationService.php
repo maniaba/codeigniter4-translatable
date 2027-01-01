@@ -10,6 +10,7 @@ use CodeIgniter\Entity\Entity;
 use CodeIgniter\Events\Events;
 use CodeIgniter\Model;
 use Maniaba\Translatable\Config\Translatable;
+use Maniaba\Translatable\Contracts\BatchTranslationDeletionRepositoryInterface;
 use Maniaba\Translatable\Contracts\BatchTranslationRepositoryInterface;
 use Maniaba\Translatable\Contracts\CommitAwareTranslationRepositoryInterface;
 use Maniaba\Translatable\Contracts\ConnectionAwareTranslationRepositoryInterface;
@@ -727,6 +728,86 @@ final readonly class TranslationService
         $this->registry->forReference($reference);
 
         return $this->deleteAndNotify($reference);
+    }
+
+    /**
+     * Delete selected fields of many source records for one locale in one shared transaction.
+     * Other fields and locales are preserved. A field without a stored translation is skipped.
+     *
+     * @param array<array-key, list<string>>          $fieldsById
+     * @param array<array-key, array<string, string>> $expectedVersions
+     *
+     * @return array<array-key, list<string>> Deleted fields keyed by canonical ID.
+     */
+    public function deleteBatch(Model $model, string $locale, array $fieldsById, array $expectedVersions = []): array
+    {
+        $definition = $this->registry->forModel($model);
+        $target     = $this->locales->target($locale);
+        $repository = $this->repository;
+        if (! $repository instanceof BatchTranslationDeletionRepositoryInterface || ! $repository->usesConnection($model->db)) {
+            throw InvalidTranslation::because('batchDeletionStorage');
+        }
+        if (array_diff_key($expectedVersions, $fieldsById) !== []) {
+            throw InvalidTranslation::because('invalidTranslationBatch');
+        }
+
+        if ($fieldsById === []) {
+            return [];
+        }
+
+        $references = [];
+        $fields     = [];
+        $guards     = [];
+
+        foreach ($fieldsById as $id => $requested) {
+            $reference = $definition->reference($id);
+            $key       = $reference->entityId;
+            $named     = is_array($requested) ? array_values(array_filter($requested, is_string(...))) : [];
+
+            try {
+                if (isset($references[$key]) || ! is_array($requested) || $requested === [] || ! array_is_list($requested)
+                                             || count($named) !== count($requested) || count(array_unique($named)) !== count($named)
+                                             || (array_key_exists($id, $expectedVersions) && ! is_array($expectedVersions[$id]))
+                ) {
+                    throw InvalidTranslation::because('invalidTranslationBatch');
+                }
+
+                foreach ($named as $field) {
+                    $definition->assertField($field);
+                }
+
+                foreach ($expectedVersions[$id] ?? [] as $field => $version) {
+                    if (! in_array($field, $named, true) || ! is_string($version) || preg_match('/\A[0-9a-f]{32}\z/', $version) !== 1) {
+                        throw InvalidTranslation::because('invalidTranslationVersion');
+                    }
+                }
+            } catch (TranslationException $e) {
+                throw BatchTranslationFailed::forRecord($key, $named, $e);
+            }
+
+            $references[$key] = $reference;
+            $fields[$key]     = $named;
+            $guards[$key]     = $expectedVersions[$id] ?? [];
+        }
+
+        $deleted = TranslationTransaction::run($model->db, function () use ($references, $fields, $guards, $target, $repository): array {
+            $deleted = [];
+
+            foreach (array_chunk($references, $this->config->batchSize, true) as $chunk) {
+                $deleted += $repository->deleteBatch($chunk, $target, array_intersect_key($fields, $chunk), array_intersect_key($guards, $chunk));
+            }
+
+            return $deleted;
+        });
+
+        // Report each deleted field like delete() so listeners never see a locale-wide removal.
+        foreach ($deleted as $key => $removed) {
+            foreach ($removed as $field) {
+                $this->notify(new TranslationDeleted($references[$key], $target, $field, 1));
+            }
+        }
+
+        return $deleted;
     }
 
     private function deleteAndNotify(EntityReference $reference, ?string $locale = null, ?string $field = null): int

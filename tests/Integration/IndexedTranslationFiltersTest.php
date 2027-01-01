@@ -241,6 +241,14 @@ final class IndexedTranslationFiltersTest extends CIUnitTestCase
             }
             $this->assertNull($service->find($service->reference($model, $third), 'fr', 'title'));
             $this->assertSame('Deux', $service->find($service->reference($model, $second), 'fr', 'title')?->translated_value);
+
+            // Batch deletion removes exact pairs through the typed identity and keeps other locales.
+            $this->assertSame([$first => ['title'], $third => ['title']], $service->deleteBatch($model, 'de', [$first => ['title'], $third => ['title']]));
+            $french = $service->find($service->reference($model, $second), 'fr', 'title');
+            $this->assertSame([$second => ['title']], $service->deleteBatch($model, 'fr', [$second => ['title'], $third => ['title']], [$second => ['title' => $french?->version]]));
+            $this->assertNull($service->find($service->reference($model, $first), 'de', 'title'));
+            $this->assertNull($service->find($service->reference($model, $second), 'fr', 'title'));
+            $this->assertSame('Zwei', $service->find($service->reference($model, $second), 'de', 'title')?->translated_value);
         }
     }
 
