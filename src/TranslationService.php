@@ -13,6 +13,7 @@ use Maniaba\Translatable\Config\Translatable;
 use Maniaba\Translatable\Contracts\CommitAwareTranslationRepositoryInterface;
 use Maniaba\Translatable\Contracts\ConnectionAwareTranslationRepositoryInterface;
 use Maniaba\Translatable\Contracts\GuardedTranslationRepositoryInterface;
+use Maniaba\Translatable\Contracts\LocalizedValueRepositoryInterface;
 use Maniaba\Translatable\Contracts\TranslationFilterRepositoryInterface;
 use Maniaba\Translatable\Contracts\TranslationRepositoryInterface;
 use Maniaba\Translatable\Database\TranslationTransaction;
@@ -131,6 +132,36 @@ final readonly class TranslationService
     public function reference(Model $model, int|string $id): EntityReference
     {
         return $this->registry->forModel($model)->reference($id);
+    }
+
+    /**
+     * Build the raw localized field value for a projection, LIKE predicate or sort.
+     */
+    public function localizedValue(Model $model, string $field, ?string $locale = null, ?string $tableAlias = null): RawSql
+    {
+        if (! $this->repository instanceof LocalizedValueRepositoryInterface) {
+            throw InvalidTranslation::because('localizedValueRepository');
+        }
+        if ($tableAlias !== null && preg_match('/\A[a-zA-Z_][a-zA-Z_0-9]{0,63}\z/', $tableAlias) !== 1) {
+            throw InvalidTranslation::because('invalidIdentifier', ['tableAlias']);
+        }
+
+        $definition = $this->registry->forModel($model);
+        $definition->assertField($field);
+        $target = $this->locales->resolve($locale);
+        if ($target !== $definition->sourceLocale) {
+            $this->locales->target($target);
+        }
+
+        return $this->repository->localizedValue(
+            $definition->filterSource(),
+            $field,
+            [$target, ...$this->locales->fallbacks($target)],
+            $definition->sourceLocale,
+            $definition->sourceLocaleField,
+            $this->stalePolicy,
+            $tableAlias,
+        );
     }
 
     /**

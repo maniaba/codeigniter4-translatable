@@ -1280,6 +1280,127 @@ final class ManualTranslationTest extends CIUnitTestCase
         yield 'custom repository' => [true];
     }
 
+    public function testLocalizedValueFiltersAndOrdersBeforePagination(): void
+    {
+        $this->useSharedStorage();
+        $model   = new PortalModel();
+        $current = $this->sourceRecords();
+        $stale   = $this->sourceRecords();
+        $missing = $this->sourceRecords();
+        $ids     = [$current, $stale, $missing];
+        $this->service->put($this->service->reference($model, $current), 'en', 'body', 'Windows');
+        $this->service->put($this->service->reference($model, $stale), 'en', 'body', 'Garage');
+        $model->update($stale, ['body' => 'Garaža']);
+        $model->update($missing, ['body' => 'Vrata']);
+        $value = $this->service->localizedValue($model, 'body', 'en');
+
+        foreach (['Garaža', 'Vrata', 'Windows'] as $offset => $expected) {
+            $page = $model->select('article_id')->select($value->with("{$value} AS display_text"))
+                ->whereIn('article_id', $ids)
+                ->orderBy((string) $value, 'ASC', false)
+                ->paginate(1, 'localized', $offset + 1);
+
+            $this->assertSame([$expected], array_column($page, 'display_text'));
+            $this->assertSame(3, $model->pager->getTotal('localized'));
+        }
+
+        $this->assertSame([], $model->whereIn('article_id', $ids)->like($value, 'Garage')->findAll());
+        $this->assertSame([], $model->where('article_id', $current)->like($value, 'Izvorni')->findAll());
+        $page = $model->whereIn('article_id', $ids)->like($value, 'Vrata')->paginate(1, 'localized', 1);
+        $this->assertSame($missing, (int) $page[0]['article_id']);
+        $this->assertSame(1, $model->pager->getTotal('localized'));
+    }
+
+    public function testLocalizedValuePreservesAliasesBoundSearchAndJsonEncoding(): void
+    {
+        $this->useSharedStorage();
+        $model  = new PortalModel();
+        $id     = $this->sourceRecords();
+        $second = $this->sourceRecords();
+        $text   = "Čć 🏠 漢字\t\r\n\"a/b\" \x00\x1F\v\f\u{2028}\u{2029}\\u2028 \\";
+        $model->update([$id, $second], ['language' => 'BS_latn_BA', 'body' => $text]);
+        $this->service->put($this->service->reference($model, $id), 'de-CH', 'body', "100%_! ' :language:");
+        $this->service->put($this->service->reference($model, $second), 'de-CH', 'body', "100ab! ' :language:");
+
+        $builder = $model->db->table('articles localized_row');
+        $aliases = $model->db->aliasedTables;
+        $value   = $this->service->localizedValue($model, 'body', 'DE_ch', 'localized_row');
+        $this->assertSame($aliases, $model->db->aliasedTables);
+        $rows = $builder->select($value->with("{$value} AS display_text"))
+            ->whereIn('localized_row.article_id', [$id, $second])
+            ->where('language', 'BS_latn_BA')
+            ->like($value, "100!%!_!! ' :language:")
+            ->get()->getResultArray();
+
+        $this->assertSame(["100%_! ' :language:"], array_column($rows, 'display_text'));
+    }
+
+    public function testLocalizedValueMatchesDeferredFallbackAndStalePolicies(): void
+    {
+        $this->translations->fallbackLocales = ['de-CH' => ['de', 'en']];
+        $this->translations->defaultLocale   = 'de-CH';
+        $this->useSharedStorage();
+        $model = new PortalModel();
+        $id    = $this->sourceRecords();
+        $ref   = $this->service->reference($model, $id);
+        $this->service->put($ref, 'de-CH', 'body', 'Stale');
+        $model->update($id, ['body' => 'Current']);
+        $this->service->put($ref, 'de', 'body', '');
+        $this->service->put($ref, 'en', 'body', 'Third');
+
+        foreach (['fallback' => '', 'use_stale' => 'Stale'] as $policy => $expected) {
+            $this->translations->stalePolicy = $policy;
+            AppServices::resetSingle('translatable');
+            $service = service('translatable');
+            $value   = $service->localizedValue($model, 'body');
+            $source  = $model->find($id);
+            $this->assertSame($expected, $service->dataset($model, [$source])->localized()[0]['body']);
+            $this->assertSame($expected, $model->select($value->with("{$value} AS display_text"))->find($id)['display_text']);
+        }
+
+        $model->update($id, ['language' => 'DE_ch']);
+        $this->assertSame('Current', $model->select($value->with("{$value} AS display_text"))->find($id)['display_text']);
+    }
+
+    public function testLocalizedValueDistinguishesMissingAndTranslatedNullSource(): void
+    {
+        $this->useSharedStorage();
+        $model = new PortalModel();
+        $id    = $this->sourceRecords();
+        $model->update($id, ['body' => null]);
+        $value = $this->service->localizedValue($model, 'body', 'de');
+        $this->assertNotNull($model->where($value->with("{$value} IS NULL"))->find($id));
+
+        $repository = new TranslationRepository(new TranslationModel($this->translations));
+        $repository->upsertMany([new Translation([
+            'db_connection'    => 'tests',
+            'entity_type'      => 'articles',
+            'entity_id'        => (string) $id,
+            'locale'           => 'de',
+            'field_name'       => 'body',
+            'translated_value' => 'Text',
+            'source_locale'    => 'bs',
+            'source_hash'      => TranslationService::sourceHash('bs', null),
+        ])]);
+        $this->assertSame('Text', $model->select($value->with("{$value} AS display_text"))->find($id)['display_text']);
+        $model->update($id, ['body' => '']);
+        $this->assertSame('', $model->select($value->with("{$value} AS display_text"))->find($id)['display_text']);
+    }
+
+    public function testLocalizedValueRejectsDifferentConnections(): void
+    {
+        $this->expectException(InvalidTranslation::class);
+        $this->expectExceptionMessage(lang('Translatable.translationFilterConnection'));
+        $this->service->localizedValue(new PortalModel(), 'title', 'de');
+    }
+
+    public function testLocalizedValueRejectsSqlInTableAlias(): void
+    {
+        $this->expectException(InvalidTranslation::class);
+        $this->expectExceptionMessage(lang('Translatable.invalidIdentifier', ['tableAlias']));
+        $this->service->localizedValue(new PortalModel(), 'title', 'de', 'article.body');
+    }
+
     public function testWhereTranslationFiltersPrefixedModelsByStoredValueAndSource(): void
     {
         $this->useSharedStorage();
