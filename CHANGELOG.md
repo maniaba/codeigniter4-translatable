@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 1.1.0
+
+This release adds nullable source fields, localized SQL values and batch writes, and extends create-only writes to every supported database driver. The translation table schema is unchanged. See [Upgrading](docs/upgrading.md#version-110).
 
 - Models can opt into translating optional columns with `nullableSourceFields`. The original stays null and later edits to the source text trigger the existing freshness checks. The default write policy is unchanged.
 - A write for a `NULL` original outside `nullableSourceFields` now raises `InvalidTranslation` with the `nullSource` message before any source fingerprint comparison.

@@ -61,7 +61,7 @@ Obtain `Maniaba\Translatable\TranslationService` with `service('translatable')`.
 | `listTranslations($reference, $locale = null)` | List of rows for one locale or all locales. Includes stale rows. |
 | `put($reference, $locale, $field, $value, $expectedSourceHash = null, $expectedVersion = null)` | Saved `Translation`. The optional source hash and translation version guard their respective revisions. |
 | `putIfMissing($reference, $locale, $field, $value, $expectedSourceHash = null)` | Inserted translation or `null` if that exact row already exists. |
-| `putBatch($model, $locale, $valuesById, $expectedSourceHashes = [], $expectedVersions = [])` | [Save multiple records](writing.md#save-multiple-records) for one model and locale. Returns saved translations keyed by canonical ID and field. Unreleased. |
+| `putBatch($model, $locale, $valuesById, $expectedSourceHashes = [], $expectedVersions = [])` | [Save multiple records](writing.md#save-multiple-records) for one model and locale. Returns saved translations keyed by canonical ID and field. Since 1.1.0. |
 | `putMany($reference, $locale, $values, $expectedSourceHashes = [])` | List of saved rows for a field map in one locale. All rows are saved atomically. |
 | `delete($reference, $locale, $field)` | Boolean indicating whether the stored field was removed. |
 | `deleteLocale($reference, $locale)` | Number of rows removed for the specified locale. |

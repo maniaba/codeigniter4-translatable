@@ -149,7 +149,7 @@ Both guards join an existing transaction on the storage connection. The default 
 
 ## Save multiple records
 
-`putBatch()` is unreleased. The built-in repository requires transactional tables and the same shared CI4 connection for the source and translation storage. Unguarded fields work with every driver in the [filter driver list](usage.md#filter-records-by-stored-translations). A version token guard requires MySQLi, SQLite3, Postgre or SQLSRV, because Oracle cannot update the matched version in the `MERGE` that CI4 compiles for `updateBatch()`. A null version guard (create only) works with every filter driver. MySQLi, SQLite3 and Postgre skip an existing row in the insert statement. SQLSRV and OCI8 have no duplicate-key no-op in CI4, so the repository first reads the requested identities through the typed identity index and inserts only the missing rows. On these two drivers a concurrent insert of the same identity between that read and the insert fails the batch with `StorageFailure` instead of `TranslationVersionConflict`; retry the transaction. Authorize the IDs and fields before calling the service. The service checks the registered source scope, soft deletion, field rules and each row's source language.
+`putBatch()` is available since 1.1.0. The built-in repository requires transactional tables and the same shared CI4 connection for the source and translation storage. Unguarded fields work with every driver in the [filter driver list](usage.md#filter-records-by-stored-translations). A version token guard requires MySQLi, SQLite3, Postgre or SQLSRV, because Oracle cannot update the matched version in the `MERGE` that CI4 compiles for `updateBatch()`. A null version guard (create only) works with every filter driver. MySQLi, SQLite3 and Postgre skip an existing row in the insert statement. SQLSRV and OCI8 have no duplicate-key no-op in CI4, so the repository first reads the requested identities through the typed identity index and inserts only the missing rows. On these two drivers a concurrent insert of the same identity between that read and the insert fails the batch with `StorageFailure` instead of `TranslationVersionConflict`; retry the transaction. Authorize the IDs and fields before calling the service. The service checks the registered source scope, soft deletion, field rules and each row's source language.
 
 ```php
 $model = model(ArticleModel::class, false);
@@ -208,7 +208,7 @@ If a view already loaded a translation you changed or deleted, [refresh its data
 
 ## Copy current translations to new records
 
-This recipe uses the unreleased `putBatch()` API with a shared storage
+This recipe uses the `putBatch()` API, available since 1.1.0, with a shared storage
 connection. Its null version guards are create-only writes, which work with every
 filter driver, as described in [batch writes](#save-multiple-records). The application owns authorization, the list of languages,
 and the mapping from existing records to **new, independent** records.
