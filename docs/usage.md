@@ -114,11 +114,11 @@ Pass a simple table alias such as `tableAlias: 'a'` when the source is joined as
 
 By default the expression combines the original column with the stored translations as is, without a conversion or `COLLATE`. Sorting and comparison then use the collation the database derives from both columns. This is exact when the source column uses the character set and collation of `translated_value` (`utf8mb4_unicode_ci` with the package migration on MySQL).
 
-If the collations differ, a projection still works, but MySQL rejects a comparison such as `like()` with `Illegal mix of collations`, and Postgre and SQL Server report a collation conflict. For such a column, pass `convertOriginal: true`. On MySQL the original is then converted to `utf8mb4` with the `utf8mb4_unicode_ci` collation, Postgre uses the database default collation and SQL Server `DATABASE_DEFAULT`. The conversion also changes how the original compares and sorts, for example its case and accent sensitivity, so enable it deliberately for that column.
+If the collations differ, a projection still works, but MySQL rejects a comparison such as `like()` with `Illegal mix of collations`, and Postgre and SQL Server report a collation conflict. For such a column, pass `convertOriginal: true`. On MySQL the original is then converted to `utf8mb4` with the `utf8mb4_unicode_ci` collation, Postgre uses the database default collation and SQL Server `DATABASE_DEFAULT`. The conversion also changes how the original compares and sorts, for example its case and accent sensitivity, so enable it deliberately for that column. Keep source locale values valid and restrict requested target locales to the configured allowlist. Unsupported drivers, separate connections and repositories without the localized-value capability raise `InvalidTranslation`.
 
 ```php
 $text = service('translatable')->localizedValue($model, 'note', 'de', convertOriginal: true);
-``` Keep source locale values valid and restrict requested target locales to the configured allowlist. Unsupported drivers, separate connections and repositories without the localized-value capability raise `InvalidTranslation`.
+```
 
 #### Inspect a large query
 
