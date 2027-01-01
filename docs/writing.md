@@ -205,3 +205,67 @@ $removedInFrench = $translations->deleteLocale($reference, 'fr');
 Soft deletion retains translations so they can be used again on restore. For a permanent source deletion, keep the reference and call `deleteAll($reference)` after the source transaction commits. Authorize this cleanup before deleting the source. `deleteAll()` returns the number of rows affected and can run after the source no longer exists. Purge an old identity before reusing it for a different record.
 
 If a view already loaded a translation you changed or deleted, [refresh its dataset](reading.md#refresh-a-dataset-or-rebind-an-entity) or refetch the originals.
+
+## Copy current translations to new records
+
+This recipe uses the unreleased `putBatch()` API with a shared storage
+connection. Its null version guards are create-only writes, which work with every
+filter driver, as described in [batch writes](#save-multiple-records). The application owns authorization, the list of languages,
+and the mapping from existing records to **new, independent** records.
+Moving a record without changing its identity requires no copy.
+
+Work on one bounded page of IDs at a time and give each page its own
+transaction: start it before creating the destinations of the page and commit
+it after `putBatch()` succeeds. In this example, `$copies` maps each authorized
+source ID to one new destination ID. The application has already created the
+destinations of the page with identical raw text and source language. Select
+the actual key, the language column and the fields to copy. Here the article
+model uses an integer key named `id`, a language column named `language` and
+an entity return type. With an array return type, use `$article` directly
+instead of `$article->toRawArray()`.
+
+```php
+use Maniaba\Translatable\Enums\TranslationStatusEnum;
+use Maniaba\Translatable\TranslationService;
+
+$translations = service('translatable');
+$rows = $articles->select('id, language, title, body')->find(array_keys($copies));
+if (count($rows) !== count($copies)) {
+    throw new RuntimeException('A source article is unavailable.');
+}
+$dataset = $translations->dataset($articles, $rows);
+
+foreach (['en', 'de'] as $locale) {
+    $values = $hashes = $versions = [];
+    foreach ($rows as $article) {
+        $row = $article->toRawArray();
+        $ref = $translations->reference($articles, $row['id']);
+        $destination = $copies[$row['id']];
+        foreach (['title', 'body'] as $field) {
+            if ($dataset->coverage($ref, $field, $locale)->status !== TranslationStatusEnum::Current) {
+                continue;
+            }
+            $values[$destination][$field] = $dataset->getTranslation($ref, $field, $locale);
+            $hashes[$destination][$field] = TranslationService::sourceHash($row['language'], $row[$field]);
+            $versions[$destination][$field] = null;
+        }
+    }
+    if ($values !== []) {
+        $translations->putBatch($articles, $locale, $values, $hashes, $versions);
+    }
+}
+```
+
+Coverage checks the exact locale even if the display policy permits stale
+text. Keep an intentionally empty translation. Skip missing translations,
+originals and stale rows. The dataset shares reads across the page for each
+language and any configured fallback candidates.
+
+The destination hash guard checks its persisted language and text against
+the original snapshot, so the originals need no database lock. A source edit
+after the snapshot leaves each copy consistent with its own destination, and a
+destination edit raises `SourceRevisionConflict`. The null version guard
+requires a new translation, so a retry cannot overwrite an independent edit.
+Each copy receives its own version. On a conflict or other error, roll back the
+page's transaction. Before retrying, reload the mapping and omit the pages that
+were already committed.
