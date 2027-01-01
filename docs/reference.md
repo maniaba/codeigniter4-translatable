@@ -64,6 +64,7 @@ Obtain `Maniaba\Translatable\TranslationService` with `service('translatable')`.
 | `putBatch($model, $locale, $valuesById, $expectedSourceHashes = [], $expectedVersions = [])` | [Save multiple records](writing.md#save-multiple-records) for one model and locale. Returns saved translations keyed by canonical ID and field. Since 1.1.0. |
 | `putMany($reference, $locale, $values, $expectedSourceHashes = [])` | List of saved rows for a field map in one locale. All rows are saved atomically. |
 | `delete($reference, $locale, $field)` | Boolean indicating whether the stored field was removed. |
+| `deleteBatch($model, $locale, $fieldsById, $expectedVersions = [])` | [Remove selected fields from many records](writing.md#remove-selected-fields-from-many-records) in one locale. Returns the removed fields keyed by canonical ID. Since 1.2.0. |
 | `deleteLocale($reference, $locale)` | Number of rows removed for the specified locale. |
 | `deleteAll($reference)` | Number of rows removed for the source identity across all locales. |
 | `dataset($model, $rows)` | Deferred dataset for an explicit selection on one model. |
@@ -128,6 +129,7 @@ The built-in repository implements these optional capabilities. Custom implement
 | `TranslationFilterRepositoryInterface` | Model SQL filters and `translatable:check-ids`. The service supplies validated `Maniaba\Translatable\Definition\TranslationFilterSource` metadata with the native connection, logical identity, source table and key type. |
 | `ConnectionAwareTranslationRepositoryInterface` | Join the source transaction in `withTranslations()`. Report a shared connection only when translation writes participate in transactions on the exact supplied CI4 instance. |
 | `BatchTranslationRepositoryInterface` | Extends `ConnectionAwareTranslationRepositoryInterface`. Within the service transaction, `writeBatch()` receives a chunk of prepared translations and version guards keyed by canonical ID and field. Enforce guards in the write and return every saved translation by the same keys, or throw on failure. |
+| `BatchTranslationDeletionRepositoryInterface` | Extends `ConnectionAwareTranslationRepositoryInterface`. Within the service transaction, `deleteBatch()` receives a chunk of source references, one locale, the fields to remove and the version guards keyed by canonical ID. It returns the removed fields. It never removes a row that changed after its read, and it raises `BatchTranslationFailed` for a guard conflict. |
 | `GuardedTranslationRepositoryInterface` | `putIfMissing()` and version-checked `put()`. Persist a fresh opaque `version` on every successful write so older edits can detect changes. |
 | `CommitAwareTranslationRepositoryInterface` | Dispatch [translation events](events.md) once the store confirms its write committed. |
 

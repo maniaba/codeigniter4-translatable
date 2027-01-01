@@ -202,6 +202,29 @@ $removedInFrench = $translations->deleteLocale($reference, 'fr');
 
 `delete()` returns whether a row was removed. `deleteLocale()` returns the number of rows removed in the locale. Both leave the original record in place. The model trait offers [equivalent shortcuts](usage.md#delete-translations-through-the-model).
 
+### Remove selected fields from many records
+
+When an editor clears fields on many records in one locale, pass the source IDs and the fields to remove. Each cleared field shows the original again. Other fields of the record and other locales are preserved.
+
+```php
+$model   = model(ArticleModel::class, false);
+$removed = $translations->deleteBatch($model, 'de', [
+    12 => ['title'],
+    13 => ['summary'],
+], expectedVersions: [
+    13 => ['summary' => $capturedVersion],
+]);
+// [12 => ['title'], 13 => ['summary']]; summary on 12 and title on 13 remain.
+```
+
+`deleteBatch()` is available since 1.2.0. Like `putBatch()`, the built-in repository needs the same shared CI4 connection for the source and translation storage, and it works with every driver in the [filter driver list](usage.md#filter-records-by-stored-translations). The service validates every field and the locale, then removes the exact pairs in one transaction. It joins the caller's transaction and leaves commit and rollback to it. Every ID, including the driver's integer range, is validated before the first chunk runs. Each chunk of `batchSize` records reads the stored rows through the typed identity index. It then claims them with a batch token at the version it read, in statements of at most 200 fields, and deletes the claimed rows by primary key. The source records are not read, so a translation of a deleted source can also be removed.
+
+- A field without a stored translation is skipped and missing from the result. Repeating a batch returns `[]`.
+- A duplicate field, a duplicate source ID such as `7` and `07`, or an untranslatable field raises `BatchTranslationFailed` before any query.
+- A version guard removes the field only at the captured version. A different or missing row raises `BatchTranslationFailed` with `TranslationVersionConflict`, and the whole batch is rolled back.
+- A translation that another transaction changes or removes after the read is never deleted. For a guarded field, the batch raises `BatchTranslationFailed` with `TranslationVersionConflict` and that record ID and field. Otherwise it raises `StorageFailure`. Either way the concurrent edit is preserved. Retry the transaction.
+- `translation.deleted` fires once for each removed field after commit, like `delete()`.
+
 Soft deletion retains translations so they can be used again on restore. For a permanent source deletion, keep the reference and call `deleteAll($reference)` after the source transaction commits. Authorize this cleanup before deleting the source. `deleteAll()` returns the number of rows affected and can run after the source no longer exists. Purge an old identity before reusing it for a different record.
 
 If a view already loaded a translation you changed or deleted, [refresh its dataset](reading.md#refresh-a-dataset-or-rebind-an-entity) or refetch the originals.

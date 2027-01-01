@@ -6,6 +6,7 @@ return [
     'batchRecordFailure'           => 'Translation failed for record {0} ({1}): {2}',
     'invalidTranslationBatch'      => 'Submit each source ID only once with at least one field. Guards must identify submitted records and fields.',
     'batchVersionDriver'           => 'Version-guarded batch translation writes are unsupported for the {0} database driver.',
+    'batchDeletionStorage'         => 'Batch deletions require a batch deletion repository with a supported driver on the shared source connection.',
     'batchTranslationStorage'      => 'Batch writes require a batch repository with a supported driver on the shared source connection.',
     'storageDriver'                => 'Translation storage requires the MySQLi driver with InnoDB.',
     'storageFailure'               => 'The translation database operation failed.',

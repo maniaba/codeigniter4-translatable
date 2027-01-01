@@ -11,6 +11,7 @@ use CodeIgniter\Database\Query;
 use CodeIgniter\Database\RawSql;
 use CodeIgniter\I18n\Time;
 use Error;
+use Maniaba\Translatable\Contracts\BatchTranslationDeletionRepositoryInterface;
 use Maniaba\Translatable\Contracts\BatchTranslationRepositoryInterface;
 use Maniaba\Translatable\Contracts\CommitAwareTranslationRepositoryInterface;
 use Maniaba\Translatable\Contracts\GuardedTranslationRepositoryInterface;
@@ -31,8 +32,13 @@ use Maniaba\Translatable\Exceptions\StorageFailure;
 use Maniaba\Translatable\Exceptions\TranslationVersionConflict;
 use Maniaba\Translatable\Models\TranslationModel;
 
-final readonly class TranslationRepository implements BatchTranslationRepositoryInterface, CommitAwareTranslationRepositoryInterface, GuardedTranslationRepositoryInterface, LocalizedValueRepositoryInterface, TranslationFilterRepositoryInterface
+final readonly class TranslationRepository implements BatchTranslationDeletionRepositoryInterface, BatchTranslationRepositoryInterface, CommitAwareTranslationRepositoryInterface, GuardedTranslationRepositoryInterface, LocalizedValueRepositoryInterface, TranslationFilterRepositoryInterface
 {
+    /**
+     * Bound OR predicates and IN lists in batch deletions. Oracle accepts at most 1000 IN values.
+     */
+    private const int DELETE_PAIRS_PER_STATEMENT = 200;
+
     private const array UPDATED_FIELDS = ['translated_value', 'source_locale', 'source_hash', 'version', 'updated_at'];
 
     public function __construct(private TranslationModel $model)
@@ -488,6 +494,125 @@ final readonly class TranslationRepository implements BatchTranslationRepository
 
             throw StorageFailure::because('storageFailure', previous: $e);
         }
+    }
+
+    public function deleteBatch(array $references, string $locale, array $fieldsById, array $expectedVersions): array
+    {
+        $db = $this->model->db;
+        if (FilterDriverEnum::tryFrom($db->getPlatform()) === null || $db->transDepth === 0) {
+            throw InvalidTranslation::because('batchDeletionStorage');
+        }
+
+        $reference = reset($references);
+        $fields    = array_values(array_unique(array_merge(...array_values($fieldsById))));
+        $stored    = [];
+
+        foreach ($this->fetchBatch($reference->dbConnection, $reference->entityType, array_map(strval(...), array_keys($references)), $locale, $fields, $reference->primaryKeyType) as $translation) {
+            $stored[$translation->entity_id][$translation->field_name] = $translation;
+        }
+
+        // Each stored row is removed only at the version read here, so a concurrent edit is never lost.
+        $pairs   = [];
+        $deleted = [];
+
+        foreach ($fieldsById as $id => $requested) {
+            foreach ($requested as $field) {
+                $row     = $stored[$id][$field] ?? null;
+                $guarded = array_key_exists($field, $expectedVersions[$id] ?? []);
+                if ($guarded && $row?->version !== $expectedVersions[$id][$field]) {
+                    throw $this->deletionConflict((string) $id, $field, $locale);
+                }
+                if ($row !== null) {
+                    $pairs[(string) $row->id] = [$row->version, (string) $id, $field, $guarded];
+                    $deleted[$id][]           = $field;
+                }
+            }
+        }
+        if ($pairs === []) {
+            return [];
+        }
+
+        ksort($pairs, SORT_NUMERIC);
+        $claim   = bin2hex(random_bytes(16));
+        $builder = $this->model->builder();
+
+        try {
+            // Claim the rows with a batch token first. The token identifies every row this batch removes,
+            // and bounded statements keep each predicate small enough for SQLite's expression depth.
+            $claimed = 0;
+
+            foreach (array_chunk($pairs, self::DELETE_PAIRS_PER_STATEMENT, true) as $chunk) {
+                $builder->set('version', $claim)->groupStart();
+
+                foreach ($chunk as $id => [$version]) {
+                    $builder->orGroupStart()->where(['id' => (string) $id, 'version' => $version])->groupEnd();
+                }
+                if (! $builder->groupEnd()->update() || ! $db->transStatus()) {
+                    throw StorageFailure::because('storageFailure');
+                }
+                $claimed += $db->affectedRows();
+            }
+
+            $ids = array_map(strval(...), array_keys($pairs));
+            if ($claimed !== count($pairs)) {
+                $this->throwUnclaimed($pairs, $this->claimedIds($ids, $claim), $locale);
+            }
+
+            $builder->where('version', $claim)->groupStart();
+
+            foreach (array_chunk($ids, self::DELETE_PAIRS_PER_STATEMENT) as $chunk) {
+                $builder->orWhereIn('id', $chunk);
+            }
+            if (! $builder->groupEnd()->delete() || ! $db->transStatus() || $db->affectedRows() !== count($pairs)) {
+                throw StorageFailure::because('storageFailure');
+            }
+        } catch (DatabaseException $e) {
+            throw StorageFailure::because('storageFailure', previous: $e);
+        } finally {
+            $builder->resetQuery();
+        }
+
+        return $deleted;
+    }
+
+    /**
+     * @param list<string> $ids
+     *
+     * @return array<string, true>
+     */
+    private function claimedIds(array $ids, string $claim): array
+    {
+        $claimed = [];
+
+        foreach (array_chunk($ids, self::DELETE_PAIRS_PER_STATEMENT) as $chunk) {
+            foreach ($this->model->builder()->select('id')->where('version', $claim)->whereIn('id', $chunk)->get()->getResultArray() as $row) {
+                $claimed[(string) $row['id']] = true;
+            }
+        }
+
+        return $claimed;
+    }
+
+    /**
+     * A row changed or disappeared after the read. Name the first guarded field; an unguarded change needs a retry.
+     *
+     * @param array<string, array{string, string, string, bool}> $pairs
+     * @param array<string, true>                                $claimed
+     */
+    private function throwUnclaimed(array $pairs, array $claimed, string $locale): never
+    {
+        foreach (array_diff_key($pairs, $claimed) as [, $id, $field, $guarded]) {
+            if ($guarded) {
+                throw $this->deletionConflict($id, $field, $locale);
+            }
+        }
+
+        throw StorageFailure::because('storageFailure');
+    }
+
+    private function deletionConflict(string $id, string $field, string $locale): BatchTranslationFailed
+    {
+        return BatchTranslationFailed::forRecord($id, [$field], TranslationVersionConflict::because('translationVersionConflict', [$field, $locale]));
     }
 
     private function storageFailure(DatabaseException|Error $e, ?Query $previousQuery): StorageFailure
