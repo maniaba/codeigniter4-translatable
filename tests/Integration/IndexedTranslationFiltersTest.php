@@ -257,7 +257,8 @@ final class IndexedTranslationFiltersTest extends CIUnitTestCase
      */
     public static function provideFiltersUseTheTypedIdentityIndexes(): iterable
     {
-        $driver = getenv('TRANSLATABLE_FILTER_DRIVER') ?: 'SQLite3';
+        // The CI4 tests group selects the driver through database.tests.*; its default is SQLite in memory.
+        $driver = (new Database())->tests['DBDriver'];
 
         yield $driver => [$driver];
     }
@@ -311,10 +312,9 @@ final class IndexedTranslationFiltersTest extends CIUnitTestCase
         $database = new class () extends Database {
             public array $indexedFilters;
         };
-        $prefix   = 'it' . bin2hex(random_bytes(3)) . '_';
         $settings = [
             'DBDriver' => $driver,
-            'DBPrefix' => $prefix,
+            'DBPrefix' => 'it' . bin2hex(random_bytes(3)) . '_',
             'DBDebug'  => true,
             'charset'  => match ($driver) {
                 'OCI8'   => 'AL32UTF8',
@@ -322,18 +322,13 @@ final class IndexedTranslationFiltersTest extends CIUnitTestCase
                 default  => 'UTF8',
             },
         ];
-        if ($driver !== 'SQLite3') {
-            $settings += [
-                'DSN'      => getenv('TRANSLATABLE_FILTER_DSN') ?: '',
-                'hostname' => getenv('TRANSLATABLE_FILTER_HOST') ?: '127.0.0.1',
-                'port'     => (int) getenv('TRANSLATABLE_FILTER_PORT'),
-                'database' => getenv('TRANSLATABLE_FILTER_DATABASE') ?: 'translations',
-                'username' => getenv('TRANSLATABLE_FILTER_USER') ?: 'root',
-                'password' => getenv('TRANSLATABLE_FILTER_PASSWORD') ?: '',
-                'schema'   => $driver === 'Postgre' ? 'public' : 'dbo',
-            ];
+        if ($driver === 'SQLite3') {
+            $settings['database'] = ':memory:';
+        } else {
+            $settings['schema'] = $driver === 'Postgre' ? 'public' : 'dbo';
         }
-        $database->indexedFilters = array_replace($database->tests, $settings);
+        // CI4 applies database.tests.* from the environment to the tests group of the application config.
+        $database->indexedFilters = array_replace((new Database())->tests, $settings);
         Factories::injectMock('config', Database::class, $database);
 
         $config          = new Translatable();

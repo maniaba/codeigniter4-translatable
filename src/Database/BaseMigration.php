@@ -17,6 +17,17 @@ abstract class BaseMigration extends Migration
      */
     public const string MYSQL_TEXT_COLLATION = 'utf8mb4_unicode_ci';
 
+    /**
+     * The constructor replaces this default with the configured storage group.
+     *
+     * CI4 opens the group connection in the Migration constructor. A non-null default lets tools
+     * that inspect migrations without constructing them, such as phpstan-codeigniter schema
+     * discovery, skip this migration instead of connecting.
+     *
+     * @var string|null
+     */
+    protected $DBGroup = 'default';
+
     protected readonly string $table;
 
     /**

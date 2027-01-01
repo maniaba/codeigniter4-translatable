@@ -32,8 +32,12 @@ jobs:
           --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -ptranslation-tests"
           --health-interval=5s --health-timeout=3s --health-retries=20
     env:
-      TRANSLATABLE_MYSQL_HOST: 127.0.0.1
-      TRANSLATABLE_MYSQL_PASSWORD: translation-tests
+      # CI4 applies database.tests.* to the tests group; shells use underscores instead of dots.
+      database_tests_DBDriver: MySQLi
+      database_tests_hostname: 127.0.0.1
+      database_tests_username: root
+      database_tests_password: translation-tests
+      database_tests_database: translations
     steps:
       - uses: actions/checkout@v7
       - uses: shivammathur/setup-php@v2
@@ -59,19 +63,18 @@ jobs:
             CREATE DATABASE translatable_storage CHARACTER SET utf8mb4;'
       - run: composer test -- --fail-on-skipped
         env:
-          TRANSLATABLE_MYSQL_PORT: ${{ job.services.mysql.ports[3306] }}
-      - name: Check MySQL filter plans
+          database_tests_port: ${{ job.services.mysql.ports[3306] }}
+      - name: Check SQLite filter plans
         if: matrix.php == '8.3'
         run: vendor/bin/phpunit --fail-on-skipped tests/Integration/IndexedTranslationFiltersTest.php
         env:
-          TRANSLATABLE_FILTER_DRIVER: MySQLi
-          TRANSLATABLE_FILTER_PORT: ${{ job.services.mysql.ports[3306] }}
-          TRANSLATABLE_FILTER_PASSWORD: translation-tests
+          database_tests_DBDriver: SQLite3
+          database_tests_database: ':memory:'
       - name: Install in a clean AppStarter application
         if: matrix.php == '8.3' && matrix.dependencies == 'current'
         run: bash tests/AppStarter/smoke.sh
         env:
-          TRANSLATABLE_MYSQL_PORT: ${{ job.services.mysql.ports[3306] }}
+          database_tests_port: ${{ job.services.mysql.ports[3306] }}
 
   indexed-filters:
     runs-on: ubuntu-24.04
@@ -112,9 +115,11 @@ jobs:
           - 1521/tcp
         options: --health-cmd=healthcheck.sh --health-interval=5s --health-timeout=5s --health-retries=30
     env:
-      TRANSLATABLE_FILTER_DRIVER: ${{ matrix.driver }}
-      TRANSLATABLE_FILTER_USER: ${{ matrix.user }}
-      TRANSLATABLE_FILTER_PASSWORD: TranslationFixture5x12
+      database_tests_DBDriver: ${{ matrix.driver }}
+      database_tests_hostname: 127.0.0.1
+      database_tests_username: ${{ matrix.user }}
+      database_tests_password: TranslationFixture5x12
+      database_tests_database: translations
     steps:
       - uses: actions/checkout@v7
       - name: Install the SQL Server ODBC driver
@@ -139,11 +144,11 @@ jobs:
       - name: Create the SQL Server fixture database
         if: matrix.driver == 'SQLSRV'
         run: |
-          docker exec -e SQLCMDPASSWORD="$TRANSLATABLE_FILTER_PASSWORD" "${{ job.services.sqlserver.id }}" \
+          docker exec -e SQLCMDPASSWORD="$database_tests_password" "${{ job.services.sqlserver.id }}" \
             /opt/mssql-tools18/bin/sqlcmd -b -C -S localhost -U sa \
             -Q 'CREATE DATABASE translations COLLATE Latin1_General_100_CS_AS_SC_UTF8;'
       - name: Check schema and filter plans
         run: vendor/bin/phpunit --fail-on-skipped tests/Integration/IndexedTranslationFiltersTest.php
         env:
-          TRANSLATABLE_FILTER_PORT: ${{ job.services.postgres.ports[5432] || job.services.sqlserver.ports[1433] || job.services.oracle.ports[1521] }}
-          TRANSLATABLE_FILTER_DSN: ${{ matrix.driver == 'OCI8' && format('//127.0.0.1:{0}/FREEPDB1', job.services.oracle.ports[1521]) || '' }}
+          database_tests_port: ${{ job.services.postgres.ports[5432] || job.services.sqlserver.ports[1433] || job.services.oracle.ports[1521] }}
+          database_tests_DSN: ${{ matrix.driver == 'OCI8' && format('//127.0.0.1:{0}/FREEPDB1', job.services.oracle.ports[1521]) || '' }}

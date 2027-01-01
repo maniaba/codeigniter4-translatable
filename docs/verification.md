@@ -4,21 +4,24 @@ The CI matrix covers PHP 8.3 through 8.5 with a MySQL 8.4 service, two source da
 
 The indexed filter matrix runs through CI4 on MySQL, SQLite, PostgreSQL 16, SQL Server 2025 and Oracle Database 23 Free. It checks the key schema, reads and writes both identifier types and verifies the chosen translation index in the query plans for equality and LIKE filters. PostgreSQL, SQL Server, Oracle and SQLite use application-managed fixture schemas.
 
+The integration tests use the CI4 `tests` database group. As CI4 documents for [testing databases](https://codeigniter4.github.io/userguide/testing/database.html), configure it with `database.tests.*` values in a local `phpunit.xml` or in the environment, where shells use underscores instead of dots. The suite has no variables of its own.
+
 ```sh
-TRANSLATABLE_MYSQL_HOST=127.0.0.1 TRANSLATABLE_MYSQL_USER=root composer test -- --fail-on-skipped
+database_tests_DBDriver=MySQLi database_tests_hostname=127.0.0.1 database_tests_username=root \
+  database_tests_database=translations composer test -- --fail-on-skipped
 ```
 
-Use `TRANSLATABLE_MYSQL_SOCKET` instead of host for a local socket. Set `TRANSLATABLE_MYSQL_PORT` and `TRANSLATABLE_MYSQL_PASSWORD` as needed. The same environment runs the package discovery, migration, Registrar and config-cache smoke test with `bash tests/AppStarter/smoke.sh`.
+The MySQL tests derive their source and storage groups from this connection and use the `translatable_portal`, `translatable_erp`, `translatable_storage` and `translations` databases. Use a socket path as `hostname` for a local socket, and set `port` and `password` as needed. Without a MySQLi `tests` group, the MySQL tests are skipped. The same environment runs the package discovery, migration, Registrar and config-cache smoke test with `bash tests/AppStarter/smoke.sh`.
 
-Run the index-plan integration test with the matching PHP extension and a disposable database. Omit the driver setting to use SQLite in memory.
+The index-plan integration test runs on the driver of the `tests` group, with SQLite in memory by default. Use the matching PHP extension and a disposable database.
 
 ```sh
-TRANSLATABLE_FILTER_DRIVER=Postgre TRANSLATABLE_FILTER_USER=postgres \
-  TRANSLATABLE_FILTER_PASSWORD=fixture TRANSLATABLE_FILTER_PORT=5432 \
+database_tests_DBDriver=Postgre database_tests_username=postgres database_tests_password=fixture \
+  database_tests_port=5432 database_tests_database=translations \
   vendor/bin/phpunit tests/Integration/IndexedTranslationFiltersTest.php
 ```
 
-The database name defaults to `translations`. Set `TRANSLATABLE_FILTER_DATABASE` to override it or `TRANSLATABLE_FILTER_DSN` for an Oracle connect string. The SQL Server fixture account needs permission to create tables and inspect execution plans.
+Set `database_tests_DSN` for an Oracle connect string. The SQL Server fixture account needs permission to create tables and inspect execution plans.
 
 With 500 identities per chunk, the tests assert zero translation SELECTs for original-only access, one for 100 records in one locale, and three for 1,200 records. Negative results share the same cache. Additional source groups and required fallback locales load separately. The concurrent write test submits overlapping field maps using independent PHP processes and confirms that the final rows match a complete submission.
 
