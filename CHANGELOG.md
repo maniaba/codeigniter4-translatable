@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.1.0
+
+This release adds nullable source fields, localized SQL values and batch writes, and extends create-only writes to every supported database driver. The translation table schema is unchanged. See [Upgrading](docs/upgrading.md#version-110).
+
+- Models can opt into translating optional columns with `nullableSourceFields`. The original stays null and later edits to the source text trigger the existing freshness checks. The default write policy is unchanged.
+- A write for a `NULL` original outside `nullableSourceFields` now raises `InvalidTranslation` with the `nullSource` message before any source fingerprint comparison.
+- `TranslationService::localizedValue()` returns a `RawSql` display value for projections, predicates and ordering through the new `LocalizedValueRepositoryInterface`. The default repository builds a portable expression for every filter driver with `use_stale`, and for MySQLi, Postgre and SQLSRV with `fallback`. Each candidate locale is a single-row lookup on the typed identity index.
+- `TranslationService::putBatch()` writes one locale for many records of a model in one transaction with per-field source and version guards, through the new `BatchTranslationRepositoryInterface`. A failed record raises `BatchTranslationFailed` with its ID and fields. The default repository supports unguarded fields on every filter driver, version guards on every driver except OCI8, and create-only guards on every filter driver. Events report `Upserted`, `Created` and `Updated` per guard type.
+- `putIfMissing()` now works on SQLSRV and OCI8, like create-only `putBatch()` guards. Without a CI4 duplicate-key no-op, the default repository looks up the identity key first and inserts only a missing row. A concurrent insert of the same identity raises `StorageFailure`.
+
 ## 1.0.0
 
 The first stable release of CodeIgniter 4 Translatable stores application-supplied translations for many models in one shared table. Original content stays in the source records.

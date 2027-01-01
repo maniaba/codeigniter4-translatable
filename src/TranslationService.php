@@ -10,9 +10,11 @@ use CodeIgniter\Entity\Entity;
 use CodeIgniter\Events\Events;
 use CodeIgniter\Model;
 use Maniaba\Translatable\Config\Translatable;
+use Maniaba\Translatable\Contracts\BatchTranslationRepositoryInterface;
 use Maniaba\Translatable\Contracts\CommitAwareTranslationRepositoryInterface;
 use Maniaba\Translatable\Contracts\ConnectionAwareTranslationRepositoryInterface;
 use Maniaba\Translatable\Contracts\GuardedTranslationRepositoryInterface;
+use Maniaba\Translatable\Contracts\LocalizedValueRepositoryInterface;
 use Maniaba\Translatable\Contracts\TranslationFilterRepositoryInterface;
 use Maniaba\Translatable\Contracts\TranslationRepositoryInterface;
 use Maniaba\Translatable\Database\TranslationTransaction;
@@ -25,10 +27,13 @@ use Maniaba\Translatable\Enums\TranslationWriteKindEnum;
 use Maniaba\Translatable\Events\TranslationDeleted;
 use Maniaba\Translatable\Events\TranslationEventInterface;
 use Maniaba\Translatable\Events\TranslationSaved;
+use Maniaba\Translatable\Exceptions\BatchTranslationFailed;
 use Maniaba\Translatable\Exceptions\IncompleteProjection;
 use Maniaba\Translatable\Exceptions\InvalidTranslation;
+use Maniaba\Translatable\Exceptions\SourceNotFound;
 use Maniaba\Translatable\Exceptions\SourceRevisionConflict;
 use Maniaba\Translatable\Exceptions\StorageFailure;
+use Maniaba\Translatable\Exceptions\TranslationException;
 use Maniaba\Translatable\Locale\Locales;
 use Maniaba\Translatable\Reading\TranslationBinding;
 use Maniaba\Translatable\Reading\TranslationDataset;
@@ -131,6 +136,36 @@ final readonly class TranslationService
     public function reference(Model $model, int|string $id): EntityReference
     {
         return $this->registry->forModel($model)->reference($id);
+    }
+
+    /**
+     * Build the raw localized field value for a projection, LIKE predicate or sort.
+     */
+    public function localizedValue(Model $model, string $field, ?string $locale = null, ?string $tableAlias = null): RawSql
+    {
+        if (! $this->repository instanceof LocalizedValueRepositoryInterface) {
+            throw InvalidTranslation::because('localizedValueRepository');
+        }
+        if ($tableAlias !== null && preg_match('/\A[a-zA-Z_][a-zA-Z_0-9]{0,63}\z/', $tableAlias) !== 1) {
+            throw InvalidTranslation::because('invalidIdentifier', ['tableAlias']);
+        }
+
+        $definition = $this->registry->forModel($model);
+        $definition->assertField($field);
+        $target = $this->locales->resolve($locale);
+        if ($target !== $definition->sourceLocale) {
+            $this->locales->target($target);
+        }
+
+        return $this->repository->localizedValue(
+            $definition->filterSource(),
+            $field,
+            [$target, ...$this->locales->fallbacks($target)],
+            $definition->sourceLocale,
+            $definition->sourceLocaleField,
+            $this->stalePolicy,
+            $tableAlias,
+        );
     }
 
     /**
@@ -284,6 +319,119 @@ final readonly class TranslationService
     }
 
     /**
+     * Write multiple source records for one locale in one shared transaction.
+     *
+     * @param array<array-key, array<string, string>>      $valuesById
+     * @param array<array-key, array<string, string>>      $expectedSourceHashes
+     * @param array<array-key, array<string, string|null>> $expectedVersions
+     *
+     * @return array<array-key, array<string, Translation>>
+     */
+    public function putBatch(Model $model, string $locale, array $valuesById, array $expectedSourceHashes = [], array $expectedVersions = []): array
+    {
+        $definition = $this->registry->forModel($model);
+        $target     = $this->locales->target($locale);
+        $repository = $this->repository;
+        if (! $repository instanceof BatchTranslationRepositoryInterface || ! $repository->usesConnection($model->db)) {
+            throw InvalidTranslation::because('batchTranslationStorage');
+        }
+        if (array_diff_key($expectedSourceHashes + $expectedVersions, $valuesById) !== []) {
+            throw InvalidTranslation::because('invalidTranslationBatch');
+        }
+
+        if ($valuesById === []) {
+            return [];
+        }
+
+        $references  = [];
+        $submissions = [];
+        $guards      = [];
+
+        foreach ($valuesById as $id => $values) {
+            $reference = $definition->reference($id);
+            $key       = $reference->entityId;
+
+            try {
+                if (isset($references[$key]) || ! is_array($values) || $values === []
+                                             || (array_key_exists($id, $expectedSourceHashes) && ! is_array($expectedSourceHashes[$id]))
+                                             || (array_key_exists($id, $expectedVersions) && ! is_array($expectedVersions[$id]))
+                ) {
+                    throw InvalidTranslation::because('invalidTranslationBatch');
+                }
+
+                $references[$key]  = $reference;
+                $submissions[$key] = $this->validateSubmissions($definition, [
+                    $target => ['values' => $values, 'hashes' => $expectedSourceHashes[$id] ?? []],
+                ]);
+                $guards[$key] = $expectedVersions[$id] ?? [];
+
+                foreach ($guards[$key] as $field => $version) {
+                    if (! isset($values[$field]) || ($version !== null && (! is_string($version) || preg_match('/\A[0-9a-f]{32}\z/', $version) !== 1))) {
+                        throw InvalidTranslation::because('invalidTranslationVersion');
+                    }
+                }
+            } catch (TranslationException $e) {
+                throw BatchTranslationFailed::forRecord($key, array_map(strval(...), array_keys((array) $values)), $e);
+            }
+        }
+
+        $rows = TranslationTransaction::run($model->db, function () use ($definition, $references, $submissions, $guards, $target, $repository): array {
+            $rows = [];
+
+            foreach (array_chunk($references, $this->config->batchSize, true) as $chunk) {
+                $fields      = [];
+                $chunkGuards = [];
+
+                foreach (array_keys($chunk) as $key) {
+                    $fields += $submissions[$key][$target]['values'];
+                    $chunkGuards[$key] = $guards[$key];
+                }
+
+                $sources  = $definition->persistedBatch(array_values($chunk), array_keys($fields));
+                $prepared = [];
+
+                foreach ($chunk as $key => $reference) {
+                    $submission = $submissions[$key][$target];
+                    if (! isset($sources[$key])) {
+                        throw BatchTranslationFailed::forRecord($reference->entityId, array_keys($submission['values']), SourceNotFound::because('sourceMissing'));
+                    }
+
+                    // Validate related fields together above. Track the exact field for source conflicts.
+                    foreach ($submission['values'] as $field => $value) {
+                        $change = ['values' => [$field => $value], 'hashes' => $submission['hashes']];
+
+                        try {
+                            $prepared[] = $this->prepareTranslations($definition, $reference, [$target => $change], $sources[$key])[0];
+                        } catch (TranslationException $e) {
+                            throw BatchTranslationFailed::forRecord($reference->entityId, [$field], $e);
+                        }
+                    }
+                }
+
+                $rows += $repository->writeBatch($prepared, $chunkGuards);
+            }
+
+            return $rows;
+        });
+
+        foreach ($rows as $key => $saved) {
+            // Report each guard type with the same kind as put(), putIfMissing() and putMany().
+            $byKind = ['upserted' => [], 'created' => [], 'updated' => []];
+
+            foreach ($saved as $field => $translation) {
+                $kind            = ! array_key_exists($field, $guards[$key]) ? 'upserted' : ($guards[$key][$field] === null ? 'created' : 'updated');
+                $byKind[$kind][] = $translation;
+            }
+
+            foreach ($byKind as $kind => $translations) {
+                $this->notifySaved($references[$key], $translations, TranslationWriteKindEnum::from($kind));
+            }
+        }
+
+        return $rows;
+    }
+
+    /**
      * @param list<Translation> $prepared
      *
      * @return list<Translation>
@@ -356,7 +504,7 @@ final readonly class TranslationService
      * @param array<string, mixed> $row
      * @param array<string, mixed> $changes
      *
-     * @return array<string, string>|null Null delegates a source-locale edit to the native model.
+     * @return array<string, string|null>|null Null delegates a source-locale edit to the native model.
      */
     public function writeLocalizedEntity(Model $model, TranslationBinding $binding, array $row, array $changes, ?string $locale): ?array
     {
@@ -400,10 +548,8 @@ final readonly class TranslationService
         $hashes    = [];
 
         foreach (array_intersect_key($changes, $fields) as $field => $value) {
-            if (! array_key_exists($field, $snapshot['values'])) {
-                throw IncompleteProjection::because('incompleteProjection', [$field]);
-            }
-            $original = $this->sourceText($snapshot['values'], $field) ?? throw InvalidTranslation::because('invalidSource', [$field]);
+            $original = $this->sourceText($snapshot['values'], $field);
+            $definition->assertSourceValue($field, $original);
             if (! is_string($value)) {
                 throw InvalidTranslation::because('invalidValue', [$field]);
             }
@@ -510,22 +656,26 @@ final readonly class TranslationService
 
     /**
      * @param array<string, array{values: array<string, string>, hashes: array<string, string>}> $submissions
+     * @param array<string, mixed>|null                                                          $source
      *
      * @return list<Translation>
      */
-    private function prepareTranslations(EntityDefinition $definition, EntityReference $reference, array $submissions): array
+    private function prepareTranslations(EntityDefinition $definition, EntityReference $reference, array $submissions, ?array $source = null): array
     {
         $fields = [];
 
         foreach ($submissions as $submission) {
             $fields += $submission['values'];
         }
-        $source       = $definition->persisted($reference, array_keys($fields));
+        $source ??= $definition->persisted($reference, array_keys($fields));
         $sourceLocale = $definition->localeFor($source);
         $hashes       = [];
 
         foreach (array_keys($fields) as $field) {
-            $hashes[$field] = self::sourceHash($sourceLocale, $this->sourceText($source, $field));
+            $original = $this->sourceText($source, $field);
+            // Report a missing opt-in before comparing a caller's source fingerprint.
+            $definition->assertSourceValue($field, $original);
+            $hashes[$field] = self::sourceHash($sourceLocale, $original);
         }
 
         $idColumns                                       = ['entity_id' => null, 'entity_id_string' => null];
@@ -540,9 +690,6 @@ final readonly class TranslationService
                 }
                 if ($target === $sourceLocale) {
                     throw InvalidTranslation::because('sourceLocale');
-                }
-                if ($source[$field] === null) {
-                    throw InvalidTranslation::because('invalidSource', [$field]);
                 }
 
                 $prepared[] = new Translation([
@@ -597,6 +744,9 @@ final readonly class TranslationService
      */
     private function sourceText(array $source, string $field): ?string
     {
+        if (! array_key_exists($field, $source)) {
+            throw IncompleteProjection::because('incompleteProjection', [$field]);
+        }
         $value = $source[$field];
         if ($value !== null && (! is_string($value) || ! mb_check_encoding($value, 'UTF-8'))) {
             throw InvalidTranslation::because('invalidSource', [$field]);

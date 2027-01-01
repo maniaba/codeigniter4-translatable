@@ -18,9 +18,29 @@ $stored = $translations->putMany($reference, 'fr', [
 ]);
 ```
 
-Each field must be declared on the model and backed by a persisted, non-null text value. The locale must be accepted by the package and differ from the source locale. The translated value must be UTF-8 and fit within `maxValueBytes`. Use an empty string when a translation should intentionally display as blank. To make the field fall back, delete its stored translation.
+Each field must be declared on the model and backed by a persisted text column. By default, writes require a non-null original. The locale must be accepted by the package and differ from the source locale. The translated value must be UTF-8 and fit within `maxValueBytes`. Use an empty string when a translation should intentionally display as blank. To make the field fall back, delete its stored translation.
 
 Submitting the same identity, locale and field updates the existing row. Unmentioned fields and locales keep their values. The returned `Translation` or list of translations includes the source language and fingerprint recorded for each submitted field.
+
+## Translate a nullable source field
+
+An article can have a title in its original language while its optional body is still SQL `NULL`. To let an editor supply an English body first, declare the optional column on the canonical model.
+
+```php
+#[Translatable(
+    fields: ['title', 'body'],
+    sourceLocale: 'bs',
+    nullableSourceFields: ['body'],
+)]
+class ArticleModel extends Model
+{
+    // Existing model configuration.
+}
+```
+
+`put()`, `putIfMissing()`, `putMany()`, `withTranslations()` and `saveLocalized()` can now store translated text for `body` while the original stays null. The original record must exist and pass the source scope checks. For `saveLocalized()`, select the column even when its value is null. After a successful edit the entity retains its null original.
+
+The fingerprint distinguishes null from an empty string. When the author supplies original text, the earlier translation becomes stale. The default read policy then displays the new original until a translator reviews the change. Deleting a translation while the original is still null restores the usual fallback behavior, which can return null.
 
 ## Validate translated fields
 
@@ -125,7 +145,34 @@ $updated = $translations->put(
 
 A mismatched or removed translation raises `TranslationVersionConflict`. Reload the stored row and keep the editor's draft available for review. Every successful write replaces the version token, including unguarded writes and writes through the model. Source fingerprint conflicts still raise `SourceRevisionConflict`.
 
-Both guards run in the storage statement for one translation and join an existing transaction on the storage connection. The default repository supports create-only writes on MySQLi, SQLite3 and Postgre. With a custom repository, implement `GuardedTranslationRepositoryInterface` to expose these write paths.
+Both guards join an existing transaction on the storage connection. The default repository supports create-only writes on every driver in the [filter driver list](usage.md#filter-records-by-stored-translations). MySQLi, SQLite3 and Postgre skip an existing row in the insert statement. SQLSRV and OCI8 have no duplicate-key no-op in CI4, so the repository first looks up the exact identity key and inserts only when the row is missing. On these two drivers a concurrent insert of the same identity between that read and the insert raises `StorageFailure` instead of returning `null`; the unique key still preserves the existing row, so retry the write. The version guard always runs in the update statement. With a custom repository, implement `GuardedTranslationRepositoryInterface` to expose these write paths.
+
+## Save multiple records
+
+`putBatch()` is available since 1.1.0. The built-in repository requires transactional tables and the same shared CI4 connection for the source and translation storage. Unguarded fields work with every driver in the [filter driver list](usage.md#filter-records-by-stored-translations). A version token guard requires MySQLi, SQLite3, Postgre or SQLSRV, because Oracle cannot update the matched version in the `MERGE` that CI4 compiles for `updateBatch()`. A null version guard (create only) works with every filter driver. MySQLi, SQLite3 and Postgre skip an existing row in the insert statement. SQLSRV and OCI8 have no duplicate-key no-op in CI4, so the repository first reads the requested identities through the typed identity index and inserts only the missing rows. On these two drivers a concurrent insert of the same identity between that read and the insert fails the batch with `StorageFailure` instead of `TranslationVersionConflict`; retry the transaction. Authorize the IDs and fields before calling the service. The service checks the registered source scope, soft deletion, field rules and each row's source language.
+
+```php
+$model = model(ArticleModel::class, false);
+$saved = $translations->putBatch($model, 'en', [
+    42 => ['title' => 'Updated title', 'body' => 'New body'],
+    73 => ['title' => 'First translation'],
+], expectedSourceHashes: [
+    42 => ['title' => $titleHash],
+], expectedVersions: [
+    42 => ['title' => $titleVersion],
+    73 => ['title' => null],
+]);
+
+$nextVersion = $saved[42]['title']->version;
+```
+
+Use the same input ID keys for all three maps. Repeating an integer ID with different padding fails the batch. The returned map uses canonical IDs. A version token requires that exact existing version. An explicit null guard requires a missing translation. Omitting a guard upserts the field. Omitted fields are preserved.
+
+The service reads source snapshots and reloads saved translations once per chunk of up to `batchSize` IDs. The database groups writes by guard type in batches of up to 100 fields. Within each group the rows are ordered by canonical ID and field, so overlapping batches acquire key locks in the same order. Batches that mix guard types can still deadlock on MySQL InnoDB. The deadlock (error 1213) is available from `StorageFailure::getPrevious()`; roll back and retry the whole batch.
+
+On MySQL a create-only insert uses `INSERT IGNORE`. A row that the database rejects for another reason, such as a violated check constraint, is skipped like a duplicate and reported as `TranslationVersionConflict`. Validate identities and values before the call so a conflict means an existing translation. Application validation rules that query a database can add their own queries.
+
+A record failure raises `BatchTranslationFailed` with the canonical `entityId`, the affected `fields` and the original exception in `getPrevious()`. A conflict in the last chunk rolls back earlier chunks in a package-owned transaction. If your application opened the transaction, roll it back on any exception. The package suppresses [events](events.md#transaction-timing) for application-owned transactions.
 
 ## Choose a write path
 
@@ -158,3 +205,67 @@ $removedInFrench = $translations->deleteLocale($reference, 'fr');
 Soft deletion retains translations so they can be used again on restore. For a permanent source deletion, keep the reference and call `deleteAll($reference)` after the source transaction commits. Authorize this cleanup before deleting the source. `deleteAll()` returns the number of rows affected and can run after the source no longer exists. Purge an old identity before reusing it for a different record.
 
 If a view already loaded a translation you changed or deleted, [refresh its dataset](reading.md#refresh-a-dataset-or-rebind-an-entity) or refetch the originals.
+
+## Copy current translations to new records
+
+This recipe uses the `putBatch()` API, available since 1.1.0, with a shared storage
+connection. Its null version guards are create-only writes, which work with every
+filter driver, as described in [batch writes](#save-multiple-records). The application owns authorization, the list of languages,
+and the mapping from existing records to **new, independent** records.
+Moving a record without changing its identity requires no copy.
+
+Work on one bounded page of IDs at a time and give each page its own
+transaction: start it before creating the destinations of the page and commit
+it after `putBatch()` succeeds. In this example, `$copies` maps each authorized
+source ID to one new destination ID. The application has already created the
+destinations of the page with identical raw text and source language. Select
+the actual key, the language column and the fields to copy. Here the article
+model uses an integer key named `id`, a language column named `language` and
+an entity return type. With an array return type, use `$article` directly
+instead of `$article->toRawArray()`.
+
+```php
+use Maniaba\Translatable\Enums\TranslationStatusEnum;
+use Maniaba\Translatable\TranslationService;
+
+$translations = service('translatable');
+$rows = $articles->select('id, language, title, body')->find(array_keys($copies));
+if (count($rows) !== count($copies)) {
+    throw new RuntimeException('A source article is unavailable.');
+}
+$dataset = $translations->dataset($articles, $rows);
+
+foreach (['en', 'de'] as $locale) {
+    $values = $hashes = $versions = [];
+    foreach ($rows as $article) {
+        $row = $article->toRawArray();
+        $ref = $translations->reference($articles, $row['id']);
+        $destination = $copies[$row['id']];
+        foreach (['title', 'body'] as $field) {
+            if ($dataset->coverage($ref, $field, $locale)->status !== TranslationStatusEnum::Current) {
+                continue;
+            }
+            $values[$destination][$field] = $dataset->getTranslation($ref, $field, $locale);
+            $hashes[$destination][$field] = TranslationService::sourceHash($row['language'], $row[$field]);
+            $versions[$destination][$field] = null;
+        }
+    }
+    if ($values !== []) {
+        $translations->putBatch($articles, $locale, $values, $hashes, $versions);
+    }
+}
+```
+
+Coverage checks the exact locale even if the display policy permits stale
+text. Keep an intentionally empty translation. Skip missing translations,
+originals and stale rows. The dataset shares reads across the page for each
+language and any configured fallback candidates.
+
+The destination hash guard checks its persisted language and text against
+the original snapshot, so the originals need no database lock. A source edit
+after the snapshot leaves each copy consistent with its own destination, and a
+destination edit raises `SourceRevisionConflict`. The null version guard
+requires a new translation, so a retry cannot overwrite an independent edit.
+Each copy receives its own version. On a conflict or other error, roll back the
+page's transaction. Before retrying, reload the mapping and omit the pages that
+were already committed.

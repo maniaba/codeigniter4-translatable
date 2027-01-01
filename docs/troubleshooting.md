@@ -22,7 +22,7 @@ Include the real primary key, all original fields being localized and the row's 
 
 ## A manual save fails before storing translations
 
-Check the reference's original through its registered model and confirmed source scope. A missing or soft-deleted record, or one outside `sourceScope`, causes `SourceNotFound` during source verification. A write requires a present, non-null original, an allowed target locale different from the original language and a declared field. See [Editing and importing](writing.md#add-or-update-a-translation) for the validation rules.
+Check the reference's original through its registered model and confirmed source scope. A missing or soft-deleted record, or one outside `sourceScope`, causes `SourceNotFound` during source verification. A write requires a declared field and an allowed target locale different from the original language. If the source column contains SQL `NULL`, check the canonical model's [`nullableSourceFields` declaration](writing.md#translate-a-nullable-source-field).
 
 For `SourceRevisionConflict`, reload the original and review the revised text before resubmitting. Preserve the old fingerprint when reporting why an import item failed. A new fingerprint belongs with the newly reviewed source text.
 

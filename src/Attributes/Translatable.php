@@ -21,6 +21,7 @@ final readonly class Translatable
      * @param array{class-string, string}|string|null           $sourceScope
      * @param array<string, FieldValidationRule>                $validationRules
      * @param array<string, array<string, FieldValidationRule>> $localeValidationRules
+     * @param list<string>                                      $nullableSourceFields
      */
     public function __construct(
         public ?string $key = null,
@@ -35,6 +36,7 @@ final readonly class Translatable
         public bool $useModelValidationRules = false,
         public array $validationRules = [],
         public array $localeValidationRules = [],
+        public array $nullableSourceFields = [],
     ) {
     }
 }

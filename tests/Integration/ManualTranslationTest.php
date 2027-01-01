@@ -23,6 +23,7 @@ use Maniaba\Translatable\Enums\TranslationStatusEnum;
 use Maniaba\Translatable\Enums\TranslationWriteKindEnum;
 use Maniaba\Translatable\Events\TranslationDeleted;
 use Maniaba\Translatable\Events\TranslationSaved;
+use Maniaba\Translatable\Exceptions\BatchTranslationFailed;
 use Maniaba\Translatable\Exceptions\IncompleteProjection;
 use Maniaba\Translatable\Exceptions\InvalidDefinition;
 use Maniaba\Translatable\Exceptions\InvalidTranslation;
@@ -38,6 +39,7 @@ use Maniaba\Translatable\Tests\Support\Article;
 use Maniaba\Translatable\Tests\Support\ArticleModel;
 use Maniaba\Translatable\Tests\Support\ErpModel;
 use Maniaba\Translatable\Tests\Support\InjectedPortalModel;
+use Maniaba\Translatable\Tests\Support\NullableArticleModel;
 use Maniaba\Translatable\Tests\Support\PortalModel;
 use Maniaba\Translatable\Tests\Support\ScopedPortalModel;
 use Maniaba\Translatable\Tests\Support\SearchKeyModel;
@@ -870,6 +872,81 @@ final class ManualTranslationTest extends CIUnitTestCase
         yield 'request locale' => [null, 'en', 'de'];
     }
 
+    public function testNullableSourcePreservesNullAndTracksTheOriginalRevision(): void
+    {
+        $model = model(NullableArticleModel::class, false);
+        $id    = $model->insert(['title' => 'Naslov', 'language' => 'bs', 'body' => null]);
+        $ref   = $this->service->reference($model, $id);
+        $hash  = TranslationService::sourceHash('bs', null);
+        $this->assertSame(['body' => $hash], $this->service->sourceHashes($ref, ['body']));
+        $stored = $this->service->putIfMissing($ref, 'en', 'body', '', $hash);
+        $this->assertSame('', $model->find($id)->translated('body', 'en'));
+        $this->service->put($ref, 'en', 'body', 'Optional note', $hash, $stored->version);
+        $article = $model->find($id);
+        $this->assertNull($article->translated('body', 'bs'));
+        $this->assertSame('Optional note', $article->translated('body', 'en'));
+        $this->assertTrue($this->service->delete($ref, 'en', 'body'));
+        $this->assertNull($model->find($id)->translated('body', 'en'));
+
+        $this->service->putMany($ref, 'en', ['body' => 'Draft', 'title' => 'Title']);
+        $model->update($id, ['body' => 'Napomena']);
+        $article = $model->find($id);
+        $this->assertSame(TranslationStatusEnum::Stale, $article->translationCoverage('body', 'en')->status);
+        $this->assertSame('Napomena', $article->translated('body', 'en'));
+        $this->assertSame('Title', $article->translated('title', 'en'));
+
+        $this->expectException(SourceRevisionConflict::class);
+        $this->service->put($ref, 'en', 'body', 'Late edit', $hash);
+    }
+
+    public function testNullableSourceModelWritesRestoreNullAndRequireASelectedColumn(): void
+    {
+        $model = model(NullableArticleModel::class, false);
+        $id    = $model->withTranslations('en', ['body' => 'Initial'])
+            ->insert(['title' => 'Naslov', 'language' => 'bs', 'body' => null]);
+
+        /** @var Article $article */
+        $article = $model->find($id);
+        $this->assertSame('Initial', $article->translated('body', 'en'));
+        $article->body = 'Changed';
+        $this->assertTrue($model->saveLocalized($article, 'en'));
+        $this->assertNull($article->toRawArray()['body']);
+        $this->assertFalse($article->hasChanged('body'));
+        $this->assertSame('Changed', $article->translated('body', 'en'));
+        $this->assertNull($model->find($id)->body);
+
+        $partial       = $model->select('article_id, language')->find($id);
+        $partial->body = 'Missing from source snapshot';
+        $this->expectException(IncompleteProjection::class);
+        $model->saveLocalized($partial, 'en');
+    }
+
+    public function testNullSourceStillRequiresExplicitOptIn(): void
+    {
+        $model = model(ArticleModel::class, false);
+        $id    = $model->insert(['title' => 'Naslov', 'language' => 'bs', 'body' => null]);
+        $ref   = $this->service->reference($model, $id);
+
+        try {
+            $this->service->putMany($ref, 'en', ['title' => 'Title', 'body' => 'Optional note']);
+            $this->fail('A null source outside the allowlist was translated.');
+        } catch (InvalidTranslation $error) {
+            $this->assertSame(lang('Translatable.nullSource', ['body']), $error->getMessage());
+            $this->assertSame([], $this->service->listTranslations($ref));
+        }
+
+        try {
+            $this->service->putMany($ref, 'en', ['body' => 'Optional note'], ['body' => TranslationService::sourceHash('bs', 'Older text')]);
+            $this->fail('A stale fingerprint hid the missing nullable declaration.');
+        } catch (InvalidTranslation $error) {
+            $this->assertSame(lang('Translatable.nullSource', ['body']), $error->getMessage());
+        }
+        $article       = $model->find($id);
+        $article->body = 'Draft';
+        $this->expectException(InvalidTranslation::class);
+        $model->saveLocalized($article, 'en');
+    }
+
     public function testSaveLocalizedInTheSourceLocaleUsesNativeModelValidationAndSave(): void
     {
         [, $model] = $this->entityIntegration();
@@ -1204,6 +1281,127 @@ final class ManualTranslationTest extends CIUnitTestCase
         yield 'custom repository' => [true];
     }
 
+    public function testLocalizedValueFiltersAndOrdersBeforePagination(): void
+    {
+        $this->useSharedStorage();
+        $model   = new PortalModel();
+        $current = $this->sourceRecords();
+        $stale   = $this->sourceRecords();
+        $missing = $this->sourceRecords();
+        $ids     = [$current, $stale, $missing];
+        $this->service->put($this->service->reference($model, $current), 'en', 'body', 'Windows');
+        $this->service->put($this->service->reference($model, $stale), 'en', 'body', 'Garage');
+        $model->update($stale, ['body' => 'Garaža']);
+        $model->update($missing, ['body' => 'Vrata']);
+        $value = $this->service->localizedValue($model, 'body', 'en');
+
+        foreach (['Garaža', 'Vrata', 'Windows'] as $offset => $expected) {
+            $page = $model->select('article_id')->select($value->with("{$value} AS display_text"))
+                ->whereIn('article_id', $ids)
+                ->orderBy((string) $value, 'ASC', false)
+                ->paginate(1, 'localized', $offset + 1);
+
+            $this->assertSame([$expected], array_column($page, 'display_text'));
+            $this->assertSame(3, $model->pager->getTotal('localized'));
+        }
+
+        $this->assertSame([], $model->whereIn('article_id', $ids)->like($value, 'Garage')->findAll());
+        $this->assertSame([], $model->where('article_id', $current)->like($value, 'Izvorni')->findAll());
+        $page = $model->whereIn('article_id', $ids)->like($value, 'Vrata')->paginate(1, 'localized', 1);
+        $this->assertSame($missing, (int) $page[0]['article_id']);
+        $this->assertSame(1, $model->pager->getTotal('localized'));
+    }
+
+    public function testLocalizedValuePreservesAliasesBoundSearchAndJsonEncoding(): void
+    {
+        $this->useSharedStorage();
+        $model  = new PortalModel();
+        $id     = $this->sourceRecords();
+        $second = $this->sourceRecords();
+        $text   = "Čć 🏠 漢字\t\r\n\"a/b\" \x00\x1F\v\f\u{2028}\u{2029}\\u2028 \\";
+        $model->update([$id, $second], ['language' => 'BS_latn_BA', 'body' => $text]);
+        $this->service->put($this->service->reference($model, $id), 'de-CH', 'body', "100%_! ' :language:");
+        $this->service->put($this->service->reference($model, $second), 'de-CH', 'body', "100ab! ' :language:");
+
+        $builder = $model->db->table('articles localized_row');
+        $aliases = $model->db->aliasedTables;
+        $value   = $this->service->localizedValue($model, 'body', 'DE_ch', 'localized_row');
+        $this->assertSame($aliases, $model->db->aliasedTables);
+        $rows = $builder->select($value->with("{$value} AS display_text"))
+            ->whereIn('localized_row.article_id', [$id, $second])
+            ->where('language', 'BS_latn_BA')
+            ->like($value, "100!%!_!! ' :language:")
+            ->get()->getResultArray();
+
+        $this->assertSame(["100%_! ' :language:"], array_column($rows, 'display_text'));
+    }
+
+    public function testLocalizedValueMatchesDeferredFallbackAndStalePolicies(): void
+    {
+        $this->translations->fallbackLocales = ['de-CH' => ['de', 'en']];
+        $this->translations->defaultLocale   = 'de-CH';
+        $this->useSharedStorage();
+        $model = new PortalModel();
+        $id    = $this->sourceRecords();
+        $ref   = $this->service->reference($model, $id);
+        $this->service->put($ref, 'de-CH', 'body', 'Stale');
+        $model->update($id, ['body' => 'Current']);
+        $this->service->put($ref, 'de', 'body', '');
+        $this->service->put($ref, 'en', 'body', 'Third');
+
+        foreach (['fallback' => '', 'use_stale' => 'Stale'] as $policy => $expected) {
+            $this->translations->stalePolicy = $policy;
+            AppServices::resetSingle('translatable');
+            $service = service('translatable');
+            $value   = $service->localizedValue($model, 'body');
+            $source  = $model->find($id);
+            $this->assertSame($expected, $service->dataset($model, [$source])->localized()[0]['body']);
+            $this->assertSame($expected, $model->select($value->with("{$value} AS display_text"))->find($id)['display_text']);
+        }
+
+        $model->update($id, ['language' => 'DE_ch']);
+        $this->assertSame('Current', $model->select($value->with("{$value} AS display_text"))->find($id)['display_text']);
+    }
+
+    public function testLocalizedValueDistinguishesMissingAndTranslatedNullSource(): void
+    {
+        $this->useSharedStorage();
+        $model = new PortalModel();
+        $id    = $this->sourceRecords();
+        $model->update($id, ['body' => null]);
+        $value = $this->service->localizedValue($model, 'body', 'de');
+        $this->assertNotNull($model->where($value->with("{$value} IS NULL"))->find($id));
+
+        $repository = new TranslationRepository(new TranslationModel($this->translations));
+        $repository->upsertMany([new Translation([
+            'db_connection'    => 'tests',
+            'entity_type'      => 'articles',
+            'entity_id'        => (string) $id,
+            'locale'           => 'de',
+            'field_name'       => 'body',
+            'translated_value' => 'Text',
+            'source_locale'    => 'bs',
+            'source_hash'      => TranslationService::sourceHash('bs', null),
+        ])]);
+        $this->assertSame('Text', $model->select($value->with("{$value} AS display_text"))->find($id)['display_text']);
+        $model->update($id, ['body' => '']);
+        $this->assertSame('', $model->select($value->with("{$value} AS display_text"))->find($id)['display_text']);
+    }
+
+    public function testLocalizedValueRejectsDifferentConnections(): void
+    {
+        $this->expectException(InvalidTranslation::class);
+        $this->expectExceptionMessage(lang('Translatable.translationFilterConnection'));
+        $this->service->localizedValue(new PortalModel(), 'title', 'de');
+    }
+
+    public function testLocalizedValueRejectsSqlInTableAlias(): void
+    {
+        $this->expectException(InvalidTranslation::class);
+        $this->expectExceptionMessage(lang('Translatable.invalidIdentifier', ['tableAlias']));
+        $this->service->localizedValue(new PortalModel(), 'title', 'de', 'article.body');
+    }
+
     public function testWhereTranslationFiltersPrefixedModelsByStoredValueAndSource(): void
     {
         $this->useSharedStorage();
@@ -1312,6 +1510,239 @@ final class ManualTranslationTest extends CIUnitTestCase
         }
     }
 
+    public function testPutBatchReadsWritesAndReloadsInBoundedChunks(): void
+    {
+        $this->translations->batchSize = 25;
+        $this->useSharedStorage();
+        $model = new ArticleModel();
+
+        foreach ([1 => 1, 25 => 1, 51 => 3] as $count => $chunks) {
+            $ids     = $this->datasetRows($count);
+            $values  = array_fill_keys($ids, ['title' => 'Title', 'body' => '']);
+            $queries = ['source' => 0, 'write' => 0, 'reload' => 0];
+            $events  = [];
+            $onQuery = static function (Query $query) use (&$queries): void {
+                $sql = $query->getQuery();
+                if (str_starts_with($sql, 'SELECT') && str_contains($sql, 'articles')) {
+                    $queries[str_contains($sql, 'shared_translations') ? 'reload' : 'source']++;
+                } elseif (str_starts_with($sql, 'INSERT') && str_contains($sql, 'shared_translations')) {
+                    $queries['write']++;
+                }
+            };
+            $onSaved = function (TranslationSaved $event) use (&$events, $model): void {
+                $this->assertSame(0, $model->db->transDepth);
+                $events[] = $event->reference->entityId;
+                $this->assertSame(['en' => ['title', 'body']], $event->fieldsByLocale);
+            };
+            Events::on('DBQuery', $onQuery);
+            Events::on(TranslationSaved::name(), $onSaved);
+
+            try {
+                $saved = $this->service->putBatch($model, 'EN', $values);
+            } finally {
+                Events::removeListener('DBQuery', $onQuery);
+                Events::removeListener(TranslationSaved::name(), $onSaved);
+            }
+
+            $this->assertSame(['source' => $chunks, 'write' => $chunks, 'reload' => $chunks], $queries);
+            $this->assertSame($ids, array_keys($saved));
+            $this->assertSame(array_map(strval(...), $ids), $events);
+            $this->assertSame('', $saved[$ids[0]]['body']->translated_value);
+        }
+    }
+
+    public function testPutBatchChecksGuardsAndPreservesOmittedFields(): void
+    {
+        $this->useSharedStorage();
+        $model   = new ArticleModel();
+        [$a, $b] = $this->datasetRows(2);
+        $model->update($b, ['language' => 'de']);
+        $initial = $this->service->putBatch($model, 'en', [$a => ['title' => 'Old', 'body' => 'Keep']]);
+        $title   = $initial[$a]['title'];
+        $events  = [];
+        $onSaved = static function (TranslationSaved $event) use (&$events): void {
+            $events[] = [$event->reference->entityId, $event->kind, $event->fieldsByLocale];
+        };
+        Events::on(TranslationSaved::name(), $onSaved);
+
+        try {
+            $saved = $this->service->putBatch(
+                $model,
+                'en',
+                [$a => ['title' => 'Updated'], $b => ['title' => 'Created', 'body' => 'Body']],
+                [$a => ['title' => $title->source_hash]],
+                [$a => ['title' => $title->version], $b => ['title' => null]],
+            );
+        } finally {
+            Events::removeListener(TranslationSaved::name(), $onSaved);
+        }
+
+        $this->assertSame([
+            [(string) $a, TranslationWriteKindEnum::Updated, ['en' => ['title']]],
+            [(string) $b, TranslationWriteKindEnum::Upserted, ['en' => ['body']]],
+            [(string) $b, TranslationWriteKindEnum::Created, ['en' => ['title']]],
+        ], $events);
+
+        $this->assertSame('Updated', $saved[$a]['title']->translated_value);
+        $this->assertNotSame($title->version, $saved[$a]['title']->version);
+        $this->assertSame('de', $saved[$b]['title']->source_locale);
+        $this->assertSame('Body', $saved[$b]['body']->translated_value);
+        $this->assertSame('Keep', $this->service->find($this->service->reference($model, $a), 'en', 'body')?->translated_value);
+
+        foreach ([null, $title->version] as $guard) {
+            try {
+                $this->service->putBatch($model, 'en', [$a => ['title' => 'Conflict']], expectedVersions: [$a => ['title' => $guard]]);
+                $this->fail('A mismatched translation guard must reject the batch.');
+            } catch (BatchTranslationFailed $error) {
+                $this->assertSame((string) $a, $error->entityId);
+                $this->assertSame(['title'], $error->fields);
+                $this->assertInstanceOf(TranslationVersionConflict::class, $error->getPrevious());
+            }
+        }
+
+        $this->assertSame('Updated', $this->service->find($this->service->reference($model, $a), 'en', 'title')?->translated_value);
+    }
+
+    public function testPutBatchRejectsAConcurrentEditAfterItsSourceRead(): void
+    {
+        $this->useSharedStorage();
+        $model         = new ArticleModel();
+        $id            = $this->sourceRecords();
+        $reference     = $this->service->reference($model, $id);
+        $before        = $this->service->put($reference, 'en', 'title', 'Before');
+        $peer          = clone $this->translations;
+        $peer->DBGroup = 'portal';
+        $other         = new TranslationRepository(new TranslationModel($peer));
+        $this->assertNotSame($model->db, Database::connect('portal'));
+        $changed = false;
+        $writer  = static function (Query $query) use (&$changed, $other, $before): void {
+            if (! $changed && str_contains($query->getQuery(), 'articles')) {
+                $changed                 = true;
+                $draft                   = clone $before;
+                $draft->translated_value = 'Concurrent';
+                $other->updateIfVersion($draft, $before->version);
+            }
+        };
+        Events::on('DBQuery', $writer);
+
+        try {
+            $this->service->putBatch($model, 'en', [$id => ['body' => 'Discard', 'title' => 'Draft']], expectedVersions: [$id => ['title' => $before->version]]);
+            $this->fail('A concurrent edit must not be overwritten.');
+        } catch (BatchTranslationFailed $error) {
+            $this->assertInstanceOf(TranslationVersionConflict::class, $error->getPrevious());
+        } finally {
+            Events::removeListener('DBQuery', $writer);
+        }
+
+        $this->assertTrue($changed);
+        $this->assertSame('Concurrent', $this->service->find($reference, 'en', 'title')?->translated_value);
+        $this->assertNull($this->service->find($reference, 'en', 'body'));
+    }
+
+    public function testPutBatchRollsBackEarlierChunksAndJoinsCallerTransactions(): void
+    {
+        $this->translations->batchSize = 1;
+        $this->useSharedStorage();
+        $model   = new ArticleModel();
+        [$a, $b] = $this->datasetRows(2);
+        $values  = [$a => ['title' => 'New'], $b => ['title' => 'Other']];
+        $first   = $this->service->reference($model, $a);
+        $noEvent = function (): never {
+            $this->fail('A failed or uncommitted batch must stay silent.');
+        };
+        Events::on(TranslationSaved::name(), $noEvent);
+
+        try {
+            try {
+                $this->service->putBatch($model, 'en', $values, [$b => ['title' => str_repeat('a', 64)]]);
+                $this->fail('Expected a source conflict in the last chunk.');
+            } catch (BatchTranslationFailed $error) {
+                $this->assertSame((string) $b, $error->entityId);
+                $this->assertInstanceOf(SourceRevisionConflict::class, $error->getPrevious());
+            }
+            $this->assertNull($this->service->find($first, 'en', 'title'));
+
+            $this->assertTrue($model->db->transBegin());
+
+            try {
+                $this->service->putBatch($model, 'en', $values);
+                $this->assertSame('New', $this->service->find($first, 'en', 'title')?->translated_value);
+
+                try {
+                    $this->service->putBatch($model, 'en', $values, expectedVersions: [$b => ['title' => null]]);
+                    $this->fail('A guarded create cannot overwrite an existing translation.');
+                } catch (BatchTranslationFailed $error) {
+                    $this->assertInstanceOf(TranslationVersionConflict::class, $error->getPrevious());
+                    $this->assertSame(1, $model->db->transDepth);
+                }
+            } finally {
+                $this->assertTrue($model->db->transRollback());
+            }
+        } finally {
+            Events::removeListener(TranslationSaved::name(), $noEvent);
+        }
+
+        $this->assertNull($this->service->find($first, 'en', 'title'));
+    }
+
+    public function testPutBatchRejectsUnscopedInvalidOrDuplicateRecords(): void
+    {
+        $this->useSharedStorage();
+        $model   = new ScopedPortalModel();
+        [$a, $b] = $this->datasetRows(2);
+        $model->update($a, ['language' => 'en']);
+
+        foreach ([
+            [$model, 'de', [$a => ['title' => 'Text'], $b => ['title' => 'Hidden']], $b, SourceNotFound::class],
+            [$model, 'en', [$a => ['body' => 'Original']], $a, InvalidTranslation::class],
+            [$model, 'de', [$a => ['body' => 'One'], '0' . $a => ['body' => 'Two']], $a, InvalidTranslation::class],
+            [new ValidatedArticleModel(), 'de-CH', [$b => ['body' => 'Far too long']], $b, TranslationValidationFailed::class],
+        ] as [$source, $locale, $values, $id, $cause]) {
+            try {
+                $this->service->putBatch($source, $locale, $values);
+                $this->fail('Invalid input must reject the batch.');
+            } catch (BatchTranslationFailed $error) {
+                $this->assertSame((string) $id, $error->entityId);
+                $this->assertInstanceOf($cause, $error->getPrevious());
+            }
+        }
+    }
+
+    public function testPutBatchWritesRowsInIdentityOrder(): void
+    {
+        $this->useSharedStorage();
+        $model   = new ArticleModel();
+        [$a, $b] = $this->datasetRows(2);
+        $writes  = [];
+        $onQuery = static function (Query $query) use (&$writes): void {
+            if (str_starts_with($query->getQuery(), 'INSERT') && str_contains($query->getQuery(), 'shared_translations')) {
+                $writes[] = $query->getQuery();
+            }
+        };
+        Events::on('DBQuery', $onQuery);
+
+        try {
+            $this->service->putBatch($model, 'en', [$b => ['title' => 'B title', 'body' => 'B body'], $a => ['title' => 'A title']]);
+        } finally {
+            Events::removeListener('DBQuery', $onQuery);
+        }
+
+        // Overlapping batches lock duplicate keys in the same order regardless of the caller's order.
+        $this->assertCount(1, $writes);
+        $expected = ["{$a}\0title" => 'A title', "{$b}\0body" => 'B body', "{$b}\0title" => 'B title'];
+        ksort($expected, SORT_STRING);
+        $positions = array_map(static fn (string $value): int => (int) strpos($writes[0], "'{$value}'"), $expected);
+        $sorted    = $positions;
+        sort($sorted);
+        $this->assertSame($sorted, array_values($positions), $writes[0]);
+    }
+
+    public function testPutBatchRejectsSeparateStorage(): void
+    {
+        $this->expectException(InvalidTranslation::class);
+        $this->service->putBatch(new ArticleModel(), 'de', [1 => ['title' => 'Titel']]);
+    }
+
     private function useSharedStorage(): void
     {
         $this->translations->DBGroup = 'tests';
@@ -1320,6 +1751,20 @@ final class ManualTranslationTest extends CIUnitTestCase
         $this->assertTrue($migration->setNamespace('Maniaba\\Translatable')->latest('tests'));
         AppServices::resetSingle('translatable');
         $this->service = service('translatable');
+    }
+
+    public function testBatchAndSqlProjectionRespectOptionalNullSources(): void
+    {
+        $this->useSharedStorage();
+        $model = model(NullableArticleModel::class, false);
+        $id    = $this->sourceRecords();
+        $model->update($id, ['body' => null]);
+        $this->service->putBatch($model, 'en', [$id => ['body' => 'New text']]);
+        $value = $this->service->localizedValue($model, 'body', 'en');
+        $query = static fn (): string => $model->select($value->with("{$value} AS displayed"))->asArray()->find($id)['displayed'];
+        $this->assertSame('New text', $query());
+        $model->update($id, ['body' => 'Izvor']);
+        $this->assertSame('Izvor', $query());
     }
 
     public function testDeferredFallbackStalenessAndRefresh(): void
@@ -1346,6 +1791,86 @@ final class ManualTranslationTest extends CIUnitTestCase
         $this->entityIntegration();
         $model->update($id, ['language' => 'hr']);
         $this->assertSame('Neu', $model->find($id)->translated('title', 'de'));
+    }
+
+    public function testCopyCurrentTranslationsToIndependentDrafts(): void
+    {
+        $this->translations->stalePolicy = 'use_stale';
+        $this->useSharedStorage();
+        $model                            = model(PortalModel::class, false);
+        $service                          = $this->service;
+        [$first, $second, $draft, $other] = $this->datasetRows(4);
+        $copies                           = [$first => $draft, $second => $other];
+        $source                           = $service->putBatch($model, 'en', [
+            $first  => ['body' => '', 'title' => 'Old'],
+            $second => ['body' => 'Second'],
+        ]);
+        $model->update($first, ['title' => 'Changed']);
+        $rows     = $model->find([$first, $second]);
+        $dataset  = $service->dataset($model, $rows);
+        $count    = 0;
+        $listener = $this->translationSelectListener($count);
+
+        try {
+            $values = $hashes = $versions = [];
+
+            foreach ($rows as $row) {
+                $id          = (int) $row['article_id'];
+                $destination = $copies[$id];
+                $ref         = $service->reference($model, $id);
+
+                foreach (['title', 'body'] as $field) {
+                    if ($dataset->coverage($ref, $field, 'en')->status !== TranslationStatusEnum::Current) {
+                        continue;
+                    }
+                    $values[$destination][$field]   = $dataset->getTranslation($ref, $field, 'en');
+                    $hashes[$destination][$field]   = TranslationService::sourceHash($row['language'], $row[$field]);
+                    $versions[$destination][$field] = null;
+                }
+            }
+            $this->assertSame(1, $count);
+            $this->assertSame([$draft => ['body' => ''], $other => ['body' => 'Second']], $values);
+        } finally {
+            Events::removeListener('DBQuery', $listener);
+        }
+
+        $db = $model->db;
+        $this->assertTrue($db->transBegin());
+
+        try {
+            $saved = $service->putBatch($model, 'en', $values, $hashes, $versions);
+            $this->assertNotSame($source[$first]['body']->version, $saved[$draft]['body']->version);
+            $this->assertSame('', $saved[$draft]['body']->translated_value);
+            $this->assertSame('Second', $saved[$other]['body']->translated_value);
+            $this->assertNull($service->find($service->reference($model, $draft), 'en', 'title'));
+        } finally {
+            $this->assertTrue($db->transRollback());
+        }
+        $this->assertNull($service->find($service->reference($model, $draft), 'en', 'body'));
+
+        $edited = $service->reference($model, $other);
+        $service->put($edited, 'en', 'body', 'Manual revision');
+
+        try {
+            $service->putBatch($model, 'en', $values, $hashes, $versions);
+            $this->fail('A copy retry must preserve an independent edit.');
+        } catch (BatchTranslationFailed $failure) {
+            $this->assertInstanceOf(TranslationVersionConflict::class, $failure->getPrevious());
+        }
+        $this->assertSame('Manual revision', $service->find($edited, 'en', 'body')->translated_value);
+        $this->assertNull($service->find($service->reference($model, $draft), 'en', 'body'));
+
+        // The destination fingerprint protects the copy without locking the originals.
+        $model->update($draft, ['body' => 'Edited destination']);
+
+        try {
+            $service->putBatch($model, 'en', [$draft => $values[$draft]], [$draft => $hashes[$draft]], [$draft => $versions[$draft]]);
+            $this->fail('A changed destination must reject the copied translation.');
+        } catch (BatchTranslationFailed $failure) {
+            $this->assertSame((string) $draft, $failure->entityId);
+            $this->assertInstanceOf(SourceRevisionConflict::class, $failure->getPrevious());
+        }
+        $this->assertNull($service->find($service->reference($model, $draft), 'en', 'body'));
     }
 
     public function testChunkCountDeduplicatesIdsAndKeepsSourcesSeparate(): void

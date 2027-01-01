@@ -44,6 +44,11 @@ final readonly class EntityDefinition
     private ?string $deletedField;
 
     /**
+     * @var array<string, true>
+     */
+    private array $nullableSourceFields;
+
+    /**
      * @var BaseConnection<mixed, mixed>
      */
     private BaseConnection $db;
@@ -98,6 +103,19 @@ final readonly class EntityDefinition
             throw InvalidDefinition::because('invalidDefinition', [$model::class]);
         }
 
+        if (! array_is_list($attribute->nullableSourceFields)) {
+            throw InvalidDefinition::because('invalidDefinition', [$model::class]);
+        }
+        $nullable = [];
+
+        foreach ($attribute->nullableSourceFields as $field) {
+            if (! in_array($field, $this->fields, true) || isset($nullable[$field])) {
+                throw InvalidDefinition::because('invalidDefinition', [$model::class]);
+            }
+            $nullable[$field] = true;
+        }
+        $this->nullableSourceFields = $nullable;
+
         $this->assertValidationFields($attribute->validationRules);
         $localeRules = [];
 
@@ -140,6 +158,13 @@ final readonly class EntityDefinition
         }
     }
 
+    public function assertSourceValue(string $field, ?string $value): void
+    {
+        if ($value === null && ! isset($this->nullableSourceFields[$field])) {
+            throw InvalidTranslation::because('nullSource', [$field]);
+        }
+    }
+
     /**
      * @param array<string, string> $values
      */
@@ -178,6 +203,17 @@ final readonly class EntityDefinition
      */
     public function persisted(EntityReference $reference, array $fields): array
     {
+        return $this->persistedBatch([$reference], $fields)[$reference->entityId] ?? throw SourceNotFound::because('sourceMissing');
+    }
+
+    /**
+     * @param non-empty-list<EntityReference> $references
+     * @param list<string>                    $fields
+     *
+     * @return array<array-key, array<string, mixed>>
+     */
+    public function persistedBatch(array $references, array $fields): array
+    {
         $columns = [$this->primaryKey, ...$fields];
         if ($this->sourceLocaleField !== null) {
             $columns[] = $this->sourceLocaleField;
@@ -194,14 +230,20 @@ final readonly class EntityDefinition
             $query->where($this->deletedField, null);
         }
 
-        $result = $query->select($columns)->where($this->primaryKey, $reference->idForQuery($this->db->getPlatform()))->limit(1)->get();
-        $row    = $result !== false ? $result->getRowArray() : throw SourceNotFound::because('sourceReadFailure');
-
-        if ($row === null || $this->reference($row[$this->primaryKey])->entityId !== $reference->entityId) {
-            throw SourceNotFound::because('sourceMissing');
+        $driver = $this->db->getPlatform();
+        $ids    = array_map(static fn (EntityReference $ref) => $ref->idForQuery($driver), $references);
+        $result = $query->select($columns)->whereIn($this->primaryKey, $ids)->get();
+        if ($result === false) {
+            throw SourceNotFound::because('sourceReadFailure');
         }
 
-        return $row;
+        $rows = [];
+
+        foreach ($result->getResultArray() as $row) {
+            $rows[$this->reference($row[$this->primaryKey])->entityId] = $row;
+        }
+
+        return $rows;
     }
 
     /**

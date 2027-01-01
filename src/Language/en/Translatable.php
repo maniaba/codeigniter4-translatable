@@ -3,6 +3,10 @@
 declare(strict_types=1);
 
 return [
+    'batchRecordFailure'           => 'Translation failed for record {0} ({1}): {2}',
+    'invalidTranslationBatch'      => 'Submit each source ID only once with at least one field. Guards must identify submitted records and fields.',
+    'batchVersionDriver'           => 'Version-guarded batch translation writes are unsupported for the {0} database driver.',
+    'batchTranslationStorage'      => 'Batch writes require a batch repository with a supported driver on the shared source connection.',
     'storageDriver'                => 'Translation storage requires the MySQLi driver with InnoDB.',
     'storageFailure'               => 'The translation database operation failed.',
     'invalidIdentifier'            => 'Invalid translation identity component: {0}.',
@@ -33,6 +37,7 @@ return [
     'sourceMissing'                => 'The source record does not exist or is outside the registered source scope.',
     'sourceReadFailure'            => 'The source database could not read the registered record.',
     'invalidSource'                => 'The source field {0} must contain UTF-8 text.',
+    'nullSource'                   => 'The source field {0} is NULL. Declare it in nullableSourceFields to translate it.',
     'incompleteProjection'         => 'The source projection is missing its persisted column {0}.',
     'inconsistentProjection'       => 'The dataset contains conflicting source snapshots for the same identity.',
     'unboundEntity'                => 'This entity is missing a translation context. Fetch it with the primary key and the translation callback enabled.',
@@ -53,6 +58,8 @@ return [
     'mixedLocalizedWrite'          => 'Save these original fields separately from the translation: {0}.',
     'unresolvedModelWrite'         => 'CodeIgniter did not report the key of the source record written with translations.',
     'separateSourceTransaction'    => 'Commit the source transaction before writing translations on a separate connection.',
+    'localizedValueRepository'     => 'The configured translation repository does not support localized SQL values.',
+    'localizedValueDriver'         => 'Localized SQL values with the {1} stale policy are unsupported for this {0} database driver or server version.',
     'translationFilterConnection'  => 'Translation filters across different database groups are unsupported. Use the same shared CI4 connection for the source and translations.',
     'translationFilterDriver'      => 'Translation filters are unsupported for the {0} database driver.',
     'translationFilterRepository'  => 'The configured translation repository does not support SQL translation filters and ID schema checks.',
