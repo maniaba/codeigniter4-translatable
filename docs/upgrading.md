@@ -12,7 +12,7 @@ List the stored spellings first. `BINARY` keeps a case-insensitive MySQL collati
 SELECT DISTINCT BINARY language AS language FROM notes;
 ```
 
-One MySQL statement normalizes values that contain only a language and an optional region. Its `WHERE` clause leaves longer tags unchanged:
+This MySQL 8 statement normalizes a language with an optional two-letter or three-digit region, such as `EN`, `en_gb` or `es_419`. It leaves script and variant tags such as `sr-Latn` and `sl-rozaj` unchanged:
 
 ```sql
 UPDATE notes
@@ -25,7 +25,7 @@ SET language = IF(
         UPPER(SUBSTRING_INDEX(REPLACE(language, '_', '-'), '-', -1))
     )
 )
-WHERE CHAR_LENGTH(language) - CHAR_LENGTH(REPLACE(REPLACE(language, '_', ''), '-', '')) <= 1;
+WHERE REGEXP_LIKE(language, '^[A-Za-z]{2,8}([-_]([A-Za-z]{2}|[0-9]{3}))?$', 'c');
 ```
 
 Update tags with a script or variant, such as `SR_latn_rs`, explicitly from the listed values: `UPDATE notes SET language = 'sr-Latn-RS' WHERE BINARY language = 'SR_latn_rs';`. Run the statements in your own migration, in batches for a large table, and check the result with the first query.
