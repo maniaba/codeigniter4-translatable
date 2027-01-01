@@ -242,15 +242,17 @@ final readonly class TranslationService
      * keeps its v1 hash and stays stale. Sources outside the source scope or soft deleted are skipped.
      * Repeated runs are idempotent.
      *
+     * @param class-string<Model>|Model $model
+     *
      * @return int The number of upgraded translation rows.
      */
-    public function upgradeSourceHashes(Model $model): int
+    public function upgradeSourceHashes(Model|string $model): int
     {
         if (! $this->repository instanceof SourceHashUpgradeRepositoryInterface) {
             throw InvalidTranslation::because('sourceHashUpgradeRepository');
         }
 
-        $definition = $this->registry->forModel($model);
+        $definition = is_string($model) ? $this->registry->forModelClass($model) : $this->registry->forModel($model);
         $upgraded   = 0;
         $after      = null;
 

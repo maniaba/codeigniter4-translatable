@@ -57,7 +57,7 @@ Obtain `Maniaba\Translatable\TranslationService` with `service('translatable')`.
 | `reference($model, $id)` | Canonical reference for a known model and ID. Source existence is checked by operations that read the original. |
 | `sourceHashes($reference, $fields)` | Field-to-fingerprint map for the current persisted originals. |
 | `sourceHash($sourceLocale, $sourceValue)` | Static method to compute the hash for a known raw source snapshot. |
-| `upgradeSourceHashes($model)` | Replace the 1.x source hashes of the model's current translations with v2 hashes. Returns the number of upgraded rows. See [Upgrading](upgrading.md#unreleased). |
+| `upgradeSourceHashes($model)` | Replace the 1.x source hashes of current translations with v2 hashes. Pass a model instance or its class name to use the registered source factory. Returns the number of upgraded rows. See [Upgrading](upgrading.md#unreleased). |
 | `find($reference, $locale, $field)` | Stored `Translation` or `null`. Includes stale rows. |
 | `listTranslations($reference, $locale = null)` | List of rows for one locale or all locales. Includes stale rows. |
 | `put($reference, $locale, $field, $value, $expectedSourceHash = null, $expectedVersion = null)` | Saved `Translation`. The optional source hash and translation version guard their respective revisions. |

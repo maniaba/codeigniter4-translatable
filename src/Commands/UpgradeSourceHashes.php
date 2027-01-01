@@ -29,15 +29,14 @@ final class UpgradeSourceHashes extends BaseCommand
         }
 
         foreach ($params as $modelClass) {
-            $model = class_exists($modelClass) && is_subclass_of($modelClass, Model::class) ? model($modelClass, false) : null;
-            if (! $model instanceof Model) {
+            if (! is_subclass_of($modelClass, Model::class)) {
                 CLI::error(lang('Translatable.sourceHashUpgradeModel', [$modelClass]));
 
                 return EXIT_ERROR;
             }
 
             try {
-                $upgraded = service('translatable')->upgradeSourceHashes($model);
+                $upgraded = service('translatable')->upgradeSourceHashes($modelClass);
             } catch (DatabaseException|TranslationException $e) {
                 CLI::error($e->getMessage());
 

@@ -11,6 +11,7 @@ use CodeIgniter\Database\Query;
 use CodeIgniter\Events\Events;
 use CodeIgniter\I18n\Time;
 use CodeIgniter\Test\CIUnitTestCase;
+use CodeIgniter\Test\Filters\CITestStreamFilter;
 use Config\App;
 use Config\Database;
 use Config\Services as AppServices;
@@ -595,6 +596,31 @@ final class ManualTranslationTest extends CIUnitTestCase
 
         $this->assertSame('erp-catalog', $reference->dbConnection);
         $this->assertSame(TranslationService::sourceHash('bs', 'ERP'), $row->source_hash);
+    }
+
+    public function testHashUpgradeCommandUsesTheRegisteredSourceFactory(): void
+    {
+        $id        = $this->sourceRecords();
+        $reference = $this->service->reference(InjectedPortalModel::forErpStorage(), $id);
+        $saved     = $this->service->put($reference, 'de', 'title', 'Ersatzteile');
+        $legacy    = hash('sha256', '["v1","bs","ERP"]');
+        $this->assertTrue(Database::connect('localization')->table($this->translations->table)
+            ->where('id', $saved->id)->update(['source_hash' => $legacy]));
+
+        CITestStreamFilter::registration();
+        CITestStreamFilter::addOutputFilter();
+
+        try {
+            $status = service('commands')->run('translatable:upgrade-hashes', [InjectedPortalModel::class]);
+            $this->assertSame(EXIT_SUCCESS, $status);
+            $this->assertStringContainsString(lang('Translatable.sourceHashUpgradePass', [InjectedPortalModel::class, 1]), CITestStreamFilter::$buffer);
+        } finally {
+            CITestStreamFilter::removeOutputFilter();
+        }
+
+        $stored = $this->service->find($reference, 'de', 'title');
+        $this->assertSame(TranslationService::sourceHash('bs', 'ERP'), $stored?->source_hash);
+        $this->assertSame($saved->version, $stored->version);
     }
 
     public function testSourceScopeAppliesToPersistedWrites(): void
