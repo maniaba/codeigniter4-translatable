@@ -46,11 +46,12 @@ final readonly class LocalizedValueExpression
             throw InvalidTranslation::because('localizedValueDriver', [$platform, $stalePolicy->value]);
         }
 
-        $table = $tableAlias ?? $db->protectIdentifiers($source->table, true, false);
-        $outer = $db->escapeIdentifier($table) . '.';
-        $value = $outer . $db->escapeIdentifier($field);
+        $table    = $tableAlias ?? $db->protectIdentifiers($source->table, true, false);
+        $outer    = $db->escapeIdentifier($table) . '.';
+        $value    = $outer . $db->escapeIdentifier($field);
+        $original = $convertOriginal ? self::converted($value, $driver) : $value;
         if ($sourceLocale === $locales[0]) {
-            return new RawSql($value);
+            return new RawSql($original);
         }
 
         $alias      = strcasecmp($table, 'localized_row') === 0 ? 'localized_translation' : 'localized_row';
@@ -59,7 +60,6 @@ final readonly class LocalizedValueExpression
         $language = $sourceLocaleField === null ? null : $outer . $db->escapeIdentifier($sourceLocaleField);
         // A fixed source language is known in PHP, so its candidate is skipped without SQL.
         $candidates = $sourceLocale === null ? $locales : array_values(array_diff($locales, [$sourceLocale]));
-        $original   = $convertOriginal ? self::converted($value, $driver) : $value;
         $lookups    = [];
         $aliases    = $db->aliasedTables;
 

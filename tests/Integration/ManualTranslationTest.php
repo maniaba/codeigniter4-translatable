@@ -92,6 +92,14 @@ final class ManualTranslationTest extends CIUnitTestCase
                 $this->assertTrue($forge->createTable('articles'));
             }
 
+            $forge = Database::forge('tests');
+            $forge->addField([
+                'external_id' => ['type' => 'VARCHAR(128) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_bin'],
+                'title'       => ['type' => 'TEXT CHARACTER SET utf8mb4 COLLATE utf8mb4_bin'],
+            ]);
+            $forge->addPrimaryKey('external_id');
+            $this->assertTrue($forge->createTable('search_articles'));
+
             $this->assertTrue(service('migrations')->setNamespace('Maniaba\\Translatable')->latest('localization'));
         }
     }
@@ -1344,6 +1352,18 @@ final class ManualTranslationTest extends CIUnitTestCase
         }
     }
 
+    public function testLocalizedValueConvertsTheOriginalForTheFixedSourceLocale(): void
+    {
+        $this->useSharedStorage();
+        $model = model(SearchKeyModel::class, false);
+        $this->assertTrue($model->builder()->insert(['external_id' => 'fixed', 'title' => 'Vrata']));
+
+        $plain     = $this->service->localizedValue($model, 'title', 'bs');
+        $converted = $this->service->localizedValue($model, 'title', 'bs', convertOriginal: true);
+        $this->assertNull($model->where('external_id', 'fixed')->like($plain, 'vrata')->first());
+        $this->assertSame('Vrata', $model->where('external_id', 'fixed')->like($converted, 'vrata')->first()['title']);
+    }
+
     public function testLocalizedValuePreservesAliasesBoundSearchAndJsonEncoding(): void
     {
         $this->useSharedStorage();
@@ -1505,14 +1525,6 @@ final class ManualTranslationTest extends CIUnitTestCase
     public function testTranslationFiltersKeepTextualPrimaryKeysDistinct(): void
     {
         $this->useSharedStorage();
-        $forge = Database::forge('tests');
-        $forge->addField([
-            'external_id' => ['type' => 'VARCHAR(128) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_bin'],
-            'title'       => ['type' => 'TEXT'],
-        ]);
-        $forge->addPrimaryKey('external_id');
-        $this->assertTrue($forge->createTable('search_articles'));
-
         $model = new SearchKeyModel();
 
         foreach (['42', '00042', '42 ', 'Ž', 'ž'] as $id) {
