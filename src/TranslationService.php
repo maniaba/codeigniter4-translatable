@@ -349,7 +349,7 @@ final readonly class TranslationService
         $guards      = [];
 
         foreach ($valuesById as $id => $values) {
-            $reference = $definition->reference($id);
+            $reference = $this->batchReference($definition, $model, $id, array_map(strval(...), array_keys((array) $values)));
             $key       = $reference->entityId;
 
             try {
@@ -760,9 +760,9 @@ final readonly class TranslationService
         $guards     = [];
 
         foreach ($fieldsById as $id => $requested) {
-            $reference = $definition->reference($id);
-            $key       = $reference->entityId;
             $named     = is_array($requested) ? array_values(array_filter($requested, is_string(...))) : [];
+            $reference = $this->batchReference($definition, $model, $id, $named);
+            $key       = $reference->entityId;
 
             try {
                 if (isset($references[$key]) || ! is_array($requested) || $requested === [] || ! array_is_list($requested)
@@ -808,6 +808,23 @@ final readonly class TranslationService
         }
 
         return $deleted;
+    }
+
+    /**
+     * Validate a batch ID, including the driver's integer range, before the first chunk runs.
+     *
+     * @param list<string> $fields
+     */
+    private function batchReference(EntityDefinition $definition, Model $model, int|string $id, array $fields): EntityReference
+    {
+        try {
+            $reference = $definition->reference($id);
+            $reference->idForQuery($model->db->getPlatform());
+
+            return $reference;
+        } catch (TranslationException $e) {
+            throw BatchTranslationFailed::forRecord((string) $id, $fields, $e);
+        }
     }
 
     private function deleteAndNotify(EntityReference $reference, ?string $locale = null, ?string $field = null): int
