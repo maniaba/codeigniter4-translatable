@@ -207,26 +207,31 @@ final readonly class TranslationSchema
      * The columns of the exact table that the repository queries, compared as the driver resolves the quoted names.
      *
      * CI4's PostgreSQL lookup matches the lowercased table name in every visible schema, so PostgreSQL resolves the
-     * relation through the search path like the repository's queries. PostgreSQL and Oracle keep the exact names,
+     * relation through the search path like the repository's queries, and Oracle reads the current schema. Both keep the exact names,
      * because the repository quotes lowercase names there. The other drivers compare column names case-insensitively.
      *
      * @return list<string>
      */
     private function columnNames(): array
     {
-        if ($this->driver === 'Postgre') {
-            $rows = $this->db->query('SELECT attname FROM pg_attribute WHERE attrelid = to_regclass(quote_ident(?)) AND attnum > 0 AND NOT attisdropped', [$this->table]);
+        // Oracle matches the exact quoted table name in the current schema. CI4's lookup changes the case of the name.
+        $sql = match ($this->driver) {
+            'Postgre' => 'SELECT attname AS column_name FROM pg_attribute WHERE attrelid = to_regclass(quote_ident(?)) AND attnum > 0 AND NOT attisdropped',
+            'OCI8'    => "SELECT column_name AS \"column_name\" FROM all_tab_columns WHERE owner = SYS_CONTEXT('USERENV', 'CURRENT_SCHEMA') AND table_name = ?",
+            default   => null,
+        };
+        if ($sql !== null) {
+            $rows = $this->db->query($sql, [$this->table]);
             if ($rows === false) {
                 throw StorageFailure::because('storageFailure');
             }
 
-            return array_map(strval(...), array_column($rows->getResultArray(), 'attname'));
+            return array_map(strval(...), array_column($rows->getResultArray(), 'column_name'));
         }
 
         $this->db->resetDataCache();
-        $names = array_map(strval(...), $this->db->getFieldNames($this->name));
 
-        return $this->driver === 'OCI8' ? $names : array_map(strtolower(...), $names);
+        return array_map(strtolower(...), array_map(strval(...), $this->db->getFieldNames($this->name)));
     }
 
     /**
