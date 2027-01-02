@@ -6,6 +6,7 @@ namespace Maniaba\Translatable\Traits;
 
 use CodeIgniter\Model;
 use Maniaba\Translatable\Definition\EntityReference;
+use Maniaba\Translatable\Entities\Translation;
 use Maniaba\Translatable\Exceptions\InvalidTranslation;
 use Maniaba\Translatable\Exceptions\UnboundEntity;
 use Maniaba\Translatable\Reading\TranslationBinding;
@@ -64,6 +65,17 @@ trait UseTranslatableTrait
         $binding = $this->boundTranslationContext();
 
         return $binding->dataset->getTranslation($binding->reference, $field, $locale);
+    }
+
+    /**
+     * The stored row for the exact locale, current or stale, for a write that needs its value or version.
+     * Records no requested translation. See TranslationDataset::stored().
+     */
+    public function storedTranslation(string $field, ?string $locale = null): ?Translation
+    {
+        $binding = $this->boundTranslationContext();
+
+        return $binding->dataset->stored($binding->reference, $field, $locale);
     }
 
     public function translationCoverage(string $field, ?string $locale = null): TranslationCoverage
