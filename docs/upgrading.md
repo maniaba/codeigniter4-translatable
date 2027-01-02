@@ -1,5 +1,15 @@
 # Upgrading
 
+## Version 3.1.0
+
+Version 3.1.0 keeps the 3.0.0 translation table, so no migration is needed. Update the Composer package to `^3.1`.
+
+- **Stored rows for writes:** [`TranslationDataset::stored()`](reading.md#read-the-stored-row-before-a-write) and the entity shortcut `storedTranslation()` return the stored row for the exact locale, current or stale. Use them instead of a `find()` per record to pick the rows to remove and the `version` guards for `putBatch()` and `deleteBatch()`. They record no requested translation.
+- **Oracle value limit:** a value longer than the 4000 bytes of the Oracle column now raises `InvalidTranslation` (`storeValueLimit`) before the write, including the original of a model write, instead of a `StorageFailure` from the database. A custom store can declare its own limit through the optional `ValueLimitedTranslationRepositoryInterface`.
+- **Storage checks:** `translatable:check-storage` and `translatable:migrate` now reject an existing table that lacks package columns, before any history or schema change. Run `translatable:check-storage` after updating; an application-managed table must provide every column of the [translation table layout](database-layouts.md#translation-table-layout).
+- **Long table names:** key names beyond a driver's identifier limit are shortened with a stable hash. Names of existing tables within the limit are unchanged, so 3.0.0 tables need no change. New tables name the ID check `{table}_ck`.
+- **SQLite:** converting a 2.x table needs SQLite 3.35 or newer and now fails with a clear message on older versions.
+
 ## Version 3.0.0
 
 This major version stores translations on each source model's connection. Each database that holds translatable models gets its own translation table without the `db_connection` column, and `Translatable::$DBGroup` is removed. A new migration changes the table, so plan a short maintenance window: 2.x code cannot use the migrated table, and this version needs it.

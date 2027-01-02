@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 3.1.0
+
+This minor release adds a read of the stored translation row for write flows and fixes migration and storage checks found after 3.0.0. The translation table schema is unchanged, and existing installations need no migration. See [Upgrading](docs/upgrading.md#version-310).
 
 - `TranslationDataset::stored()` returns the stored row for the exact locale from the dataset's batch, whether current or stale, without locale fallback and without recording a requested translation. Write flows can read the rows and `version` guards for `putBatch()` and `deleteBatch()` without a `find()` per record, and preparing a write no longer dispatches `translation.requested`. Bound entities offer the same read as `storedTranslation()`. Closes #58.
 - `translatable:check-storage` and `translatable:migrate` report an existing translation table that lacks package columns, instead of treating an adopted application-managed table as current until a write fails. The migration checks the columns before it records history or changes the table. On PostgreSQL the check inspects the table that the search path resolves and compares exact column names. Converting a 2.x table on SQLite older than 3.35 raises a clear `StorageFailure` before any change.
