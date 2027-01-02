@@ -24,6 +24,7 @@ use Maniaba\Translatable\Enums\TranslationStatusEnum;
 use Maniaba\Translatable\Enums\TranslationWriteKindEnum;
 use Maniaba\Translatable\Events\TranslationDeleted;
 use Maniaba\Translatable\Events\TranslationSaved;
+use Maniaba\Translatable\Events\TranslationsRequested;
 use Maniaba\Translatable\Exceptions\BatchTranslationFailed;
 use Maniaba\Translatable\Exceptions\IncompleteProjection;
 use Maniaba\Translatable\Exceptions\InvalidDefinition;
@@ -63,6 +64,7 @@ final class ManualTranslationTest extends CIUnitTestCase
     {
         parent::setUp();
         AppServices::resetSingle('translatable');
+        AppServices::resetSingle('translatableRequests');
         Events::simulate(false);
         if (TestDatabase::mysql() === null) {
             $this->markTestSkipped(TestDatabase::skipReason());
@@ -2357,6 +2359,56 @@ final class ManualTranslationTest extends CIUnitTestCase
         ));
 
         return $ids;
+    }
+
+    public function testEntityReadsReportRequestedTranslationsForGuardedWrites(): void
+    {
+        $model     = new ArticleModel();
+        $id        = $this->sourceRecords();
+        $reference = $this->service->reference($model, $id);
+        $stored    = $this->service->put($reference, 'de', 'title', 'Portal DE');
+        $this->assertTrue($model->builder()->where('article_id', $id)->update(['title' => 'Portal neu']));
+
+        $events   = [];
+        $listener = static function (TranslationsRequested $event) use (&$events): void {
+            $events[] = $event;
+        };
+        Events::on(TranslationsRequested::name(), $listener);
+
+        try {
+            $article = $model->find($id);
+            $this->assertNull($article->getTranslation('title', 'de'));
+            $this->assertNull($article->getTranslation('body', 'de'));
+            $this->assertSame([], $events);
+
+            Events::trigger('post_system');
+            $this->assertCount(1, $events);
+            [$title, $body] = $events[0]->translations;
+            $hashes         = $this->service->sourceHashes($reference, ['title', 'body']);
+            $this->assertSame([TranslationStatusEnum::Stale, $stored->version, $hashes['title']], [$title->status, $title->storedVersion, $title->sourceHash]);
+            $this->assertSame([TranslationStatusEnum::Missing, null, $hashes['body']], [$body->status, $body->storedVersion, $body->sourceHash]);
+            // ArticleModel is an alias, so the reference names the registered model.
+            $this->assertSame([PortalModel::class, 'de'], [$body->reference->modelClass, $body->locale]);
+
+            // An editor updates the stale title before the worker runs. The source hash still matches.
+            $this->service->put($reference, 'de', 'title', 'Redaktion');
+
+            // The reported fingerprint and version guard the translations a worker writes back.
+            try {
+                $this->service->put($title->reference, $title->locale, $title->field, 'Portal neu DE', $title->sourceHash, $title->storedVersion);
+                $this->fail('The worker overwrote the editor\'s translation.');
+            } catch (TranslationVersionConflict) {
+                $this->assertSame('Redaktion', $this->service->find($reference, 'de', 'title')?->translated_value);
+            }
+            $this->assertNotNull($this->service->putIfMissing($body->reference, $body->locale, $body->field, 'Quelltext', $body->sourceHash));
+
+            $article = $model->find($id);
+            $this->assertSame(['Redaktion', 'Quelltext'], [$article->getTranslation('title', 'de'), $article->getTranslation('body', 'de')]);
+            Events::trigger('post_system');
+            $this->assertCount(1, $events);
+        } finally {
+            Events::removeListener(TranslationsRequested::name(), $listener);
+        }
     }
 
     private function sourceRecords(): int

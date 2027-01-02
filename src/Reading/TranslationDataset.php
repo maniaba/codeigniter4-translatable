@@ -43,6 +43,7 @@ final class TranslationDataset
         private readonly Locales $locales,
         private readonly int $batchSize,
         private readonly StalePolicyEnum $stalePolicy,
+        private readonly ?RequestedTranslationCollector $requested = null,
     ) {
     }
 
@@ -95,12 +96,12 @@ final class TranslationDataset
 
     public function getTranslation(EntityReference $reference, string $field, ?string $locale = null): ?string
     {
-        return $this->resolve($reference, $field, $locale, false)['translation'];
+        return $this->resolve($reference, $field, $locale, false, true)['translation'];
     }
 
     public function coverage(EntityReference $reference, string $field, ?string $locale = null): TranslationCoverage
     {
-        $resolved = $this->resolve($reference, $field, $locale, true);
+        $resolved = $this->resolve($reference, $field, $locale, true, false);
 
         return new TranslationCoverage($resolved['requestedLocale'], $resolved['status'], $resolved['displayLocale']);
     }
@@ -110,7 +111,7 @@ final class TranslationDataset
      */
     public function withFallback(EntityReference $reference, string $field, ?string $locale = null): ?string
     {
-        return $this->resolve($reference, $field, $locale, true)['translation'];
+        return $this->resolve($reference, $field, $locale, true, true)['translation'];
     }
 
     /**
@@ -199,7 +200,7 @@ final class TranslationDataset
     /**
      * @return array{requestedLocale: string, status: TranslationStatusEnum, displayLocale: string, translation: ?string}
      */
-    private function resolve(EntityReference $reference, string $field, ?string $locale, bool $fallback): array
+    private function resolve(EntityReference $reference, string $field, ?string $locale, bool $fallback, bool $request): array
     {
         $key   = $this->key($reference);
         $entry = $this->entries[$key] ?? throw InvalidTranslation::because('datasetMember');
@@ -228,6 +229,7 @@ final class TranslationDataset
         $candidates = $fallback ? [$target, ...$this->locales->fallbacks($target)] : [$target];
 
         $result['status'] = TranslationStatusEnum::Missing;
+        $stored           = null;
 
         foreach ($candidates as $candidate) {
             if ($candidate === $entry['sourceLocale']) {
@@ -243,6 +245,7 @@ final class TranslationDataset
             $current = $translation->source_hash === $hash;
             if ($candidate === $target) {
                 $result['status'] = $current ? TranslationStatusEnum::Current : TranslationStatusEnum::Stale;
+                $stored           = $translation;
             }
             if ($current || $this->stalePolicy === StalePolicyEnum::UseStale) {
                 $result['displayLocale'] = $candidate;
@@ -252,7 +255,39 @@ final class TranslationDataset
             }
         }
 
+        if ($request && $this->requested !== null) {
+            $this->report($this->requested, $entry['reference'], $field, $target, $result['status'], $entry['sourceLocale'], $original, $hash, $stored);
+        }
+
         return $result;
+    }
+
+    /**
+     * Report a display read that lacks a current translation, or withdraw an earlier report that no longer applies.
+     */
+    private function report(
+        RequestedTranslationCollector $requested,
+        EntityReference $reference,
+        string $field,
+        string $locale,
+        TranslationStatusEnum $status,
+        string $sourceLocale,
+        ?string $original,
+        string $hash,
+        ?Translation $stored,
+    ): void {
+        $version = $status === TranslationStatusEnum::Stale ? $stored?->version : null;
+        // An empty original needs no translation. A stale row without the version format put() accepts cannot be
+        // replaced with a guarded write, so it is left to an editor instead of an unguarded automatic update.
+        $eligible = $original !== null && $original !== ''
+            && ($status === TranslationStatusEnum::Missing
+                || ($status === TranslationStatusEnum::Stale && is_string($version) && preg_match('/\A[0-9a-f]{32}\z/', $version) === 1));
+
+        if (! $eligible) {
+            $requested->forget($reference, $field, $locale);
+        } elseif ($requested->listening()) {
+            $requested->record(new RequestedTranslation($reference, $field, $locale, $status, $sourceLocale, $hash, $version));
+        }
     }
 
     private function load(string $locale): void

@@ -27,4 +27,9 @@ class Translatable extends BaseConfig
     public int $batchSize      = 500;
     public string $stalePolicy = StalePolicyEnum::Fallback->value;
     public int $maxValueBytes  = 1_048_576;
+
+    /**
+     * Number of requested missing or stale translations collected before TranslationsRequested is sent early.
+     */
+    public int $requestedTranslationsLimit = 1000;
 }
