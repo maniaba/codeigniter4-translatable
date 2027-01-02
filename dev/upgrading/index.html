@@ -783,6 +783,17 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#version-310" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Version 3.1.0
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#version-300" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -999,6 +1010,17 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#version-310" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Version 3.1.0
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#version-300" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1206,6 +1228,15 @@
 
 
 <h1 id="upgrading">Upgrading</h1>
+<h2 id="version-310">Version 3.1.0</h2>
+<p>Version 3.1.0 keeps the 3.0.0 translation table, so no migration is needed. Update the Composer package to <code>^3.1</code>.</p>
+<ul>
+<li><strong>Stored rows for writes:</strong> <a href="../reading/#read-the-stored-row-before-a-write"><code>TranslationDataset::stored()</code></a> and the entity shortcut <code>storedTranslation()</code> return the stored row for the exact locale, current or stale. Use them instead of a <code>find()</code> per record to pick the rows to remove and the <code>version</code> guards for <code>putBatch()</code> and <code>deleteBatch()</code>. They record no requested translation.</li>
+<li><strong>Oracle value limit:</strong> a value longer than the 4000 bytes of the Oracle column now raises <code>InvalidTranslation</code> (<code>storeValueLimit</code>) before the write, including the original of a model write, instead of a <code>StorageFailure</code> from the database. A custom store can declare its own limit through the optional <code>ValueLimitedTranslationRepositoryInterface</code>.</li>
+<li><strong>Storage checks:</strong> <code>translatable:check-storage</code> and <code>translatable:migrate</code> now reject an existing table that lacks package columns, before any history or schema change. Run <code>translatable:check-storage</code> after updating; an application-managed table must provide every column of the <a href="../database-layouts/#translation-table-layout">translation table layout</a>.</li>
+<li><strong>Long table names:</strong> key names beyond a driver's identifier limit are shortened with a stable hash. Names of existing tables within the limit are unchanged, so 3.0.0 tables need no change. New tables name the ID check <code>{table}_ck</code>.</li>
+<li><strong>SQLite:</strong> converting a 2.x table needs SQLite 3.35 or newer and now fails with a clear message on older versions.</li>
+</ul>
 <h2 id="version-300">Version 3.0.0</h2>
 <p>This major version stores translations on each source model's connection. Each database that holds translatable models gets its own translation table without the <code>db_connection</code> column, and <code>Translatable::$DBGroup</code> is removed. A new migration changes the table, so plan a short maintenance window: 2.x code cannot use the migrated table, and this version needs it.</p>
 <p>Upgrade in this order:</p>
