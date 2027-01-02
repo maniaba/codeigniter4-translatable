@@ -1,5 +1,15 @@
 # Changelog
 
+## 3.1.0
+
+This minor release adds a read of the stored translation row for write flows and fixes migration and storage checks found after 3.0.0. The translation table schema is unchanged, and existing installations need no migration. See [Upgrading](docs/upgrading.md#version-310).
+
+- `TranslationDataset::stored()` returns the stored row for the exact locale from the dataset's batch, whether current or stale, without locale fallback and without recording a requested translation. Write flows can read the rows and `version` guards for `putBatch()` and `deleteBatch()` without a `find()` per record, and preparing a write no longer dispatches `translation.requested`. Bound entities offer the same read as `storedTranslation()`. Closes #58.
+- `translatable:check-storage` and `translatable:migrate` report an existing translation table that lacks package columns, instead of treating an adopted application-managed table as current until a write fails. The migration checks the columns before it records history or changes the table. On PostgreSQL the check inspects the table that the search path resolves and compares exact column names. Converting a 2.x table on SQLite older than 3.35 raises a clear `StorageFailure` before any change.
+- Package migrations work with long prefixed table names. A key name beyond the driver's identifier limit, counted in characters on MySQL and SQL Server and in bytes on PostgreSQL and Oracle, is shortened at a character boundary with a stable hash, so PostgreSQL no longer truncates two key names to the same one and MySQL accepts them. The ID check is now named `{table}_ck`, because MySQL's generated `{table}_chk_1` exceeded its limit for a table name longer than 58 bytes.
+- On Oracle, a translated value longer than the 4000 bytes of the package column now raises `InvalidTranslation` (`storeValueLimit`) before the write, instead of a generic `StorageFailure` from the database. The limit comes from the translation store through the new optional `ValueLimitedTranslationRepositoryInterface`, so a custom resolver that stores translations on another driver gets that driver's limit. `maxValueBytes` still applies on every driver.
+- Development: the new `CrossDriverTranslationTest` runs model writes, transactions, events, datasets, guarded batch deletions, a concurrent edit and the storage commands on MySQL, SQLite, PostgreSQL, SQL Server and Oracle. The CI driver matrix runs the PHPUnit group `drivers`. See [Verification](docs/verification.md).
+
 ## 3.0.0
 
 This major release stores translations on each source model's connection. Each database that holds translatable models has its own translation table, without the `db_connection` column, and the package migrations now support MySQL, PostgreSQL, SQL Server, SQLite and Oracle. Existing tables need a migration during a short maintenance window. See [Upgrading](docs/upgrading.md#version-300).
