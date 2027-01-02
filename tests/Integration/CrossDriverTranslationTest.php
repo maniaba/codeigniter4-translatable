@@ -191,11 +191,19 @@ final class CrossDriverTranslationTest extends CIUnitTestCase
         }
 
         try {
+            // A bound entity offers the same read, and reports neither the stale row nor, after the removal, the missing one.
+            $this->assertSame($guards[2]['title'], $model->find(2)->storedTranslation('title', 'en')?->version);
             $this->assertSame([2 => ['title']], $service->deleteBatch($model, 'en', $remove, array_intersect_key($guards, $remove)));
+            $this->assertNull($model->find(2)->storedTranslation('title', 'en'));
+
             $values = [1 => ['title' => 'Title 1 edited'], 3 => ['title' => 'Title 3 edited']];
             // Oracle cannot update the matched version in CI4's MERGE, so its batch update runs without the guard.
             $versions = FilterDriverEnum::supportsVersionedBatchUpdate($driver) ? array_intersect_key($guards, $values) : [];
             $service->putBatch($model, 'en', $values, expectedVersions: $versions);
+            $entity = $model->find(1);
+            $this->assertSame('Title 1 edited', $entity->storedTranslation('title', 'en')?->translated_value);
+            $this->assertNull($entity->storedTranslation('title', 'bs'));
+
             $this->assertSame(0, $requested);
             $this->assertSame(0, $service->flushRequestedTranslations());
         } finally {
@@ -204,10 +212,6 @@ final class CrossDriverTranslationTest extends CIUnitTestCase
 
         $this->assertNull($service->find($service->reference($model, 2), 'en', 'title'));
         $this->assertSame('Title 3 edited', $service->find($service->reference($model, 3), 'en', 'title')?->translated_value);
-        // A bound entity offers the same read.
-        $entity = $model->find(1);
-        $this->assertSame('Title 1 edited', $entity->storedTranslation('title', 'en')?->translated_value);
-        $this->assertNull($entity->storedTranslation('title', 'bs'));
     }
 
     #[DataProvider('provideDrivers')]
