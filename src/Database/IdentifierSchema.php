@@ -46,7 +46,7 @@ final readonly class IdentifierSchema
             $this->checkString($source, $storage, $sourceId, $storedId);
         }
 
-        $required = ['db_connection', 'entity_type', $idColumn, 'locale', 'field_name'];
+        $required = ['entity_type', $idColumn, 'locale', 'field_name'];
 
         foreach ($this->db->getIndexData($storage) as $index) {
             $fields = array_map(static fn (string $field): string => strtolower(trim($field, ' "[]`')), $index->fields);

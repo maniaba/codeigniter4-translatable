@@ -1,23 +1,19 @@
 # Database layouts
 
-Translatable stores rows for many models in one table. It uses the original's **source connection**, **entity key** and **primary key** to identify a record. The storage connection decides where the translation table lives. Each row adds a target locale and field to that identity.
+Each database that holds translatable models has its own translation table. Within that table, the **entity key** and **primary key** identify a record, and each row adds a target locale and field. The **source connection** name identifies the record in PHP references and events; the table itself does not store it.
 
-## Share one database connection
+## One translation table per connection
 
-Use the app's default route to the database for both the source model and translation storage, or set both to the same named group. The source model still queries its own table. For example, `articles.id = 42` can have one German translation for `title` and another for `body`.
-
-This layout supports the model's [SQL filters](usage.md#filter-records-by-stored-translations), subject to [compatible column types and indexes](usage.md#identifier-schema). It also lets the source model and translations join the same application transaction when the tables are transactional.
-
-## Use dedicated translation storage
-
-An application can have one `articles` table in the `portal` database group and another in `erp`. Suppose both source models declare `key: 'articles'`, and each table has a record with ID `42`. Their references remain independent.
+An application can have one `articles` table in the `portal` database group and another in `erp`. Suppose both source models declare `key: 'articles'`, and each table has a record with ID `42`. Their translations stay independent because each lives next to its own original.
 
 | Source model group | Entity key | ID | Where the translation is stored |
 | --- | --- | --- | --- |
-| `portal` | `articles` | `42` | `localization` group's translation table |
-| `erp` | `articles` | `42` | The same translation table, under the `erp` identity |
+| `portal` | `articles` | `42` | The translation table in the `portal` database |
+| `erp` | `articles` | `42` | The translation table in the `erp` database |
 
-Set `protected $DBGroup = 'portal';` on the first model, `protected $DBGroup = 'erp';` on the second and `public ?string $DBGroup = 'localization';` in the package config override. Migrate the translation table via `php spark migrate -g localization -n 'Maniaba\Translatable'`. Each model still owns its original data. The service reads, writes and localizes results from either source. SQL translation filters require the same shared CI4 connection for the original and storage, even when the groups are on the same server.
+Set `protected $DBGroup = 'portal';` on the first model and `protected $DBGroup = 'erp';` on the second, then run `php spark translatable:migrate` with both models. Every model supports [SQL filters](usage.md#filter-records-by-stored-translations), subject to [compatible column types and indexes](usage.md#identifier-schema), batch writes and deletions, and a shared application transaction with its original when the tables are transactional.
+
+Two groups that point to the same database share its table. Models in that database must still declare distinct entity keys for distinct tables.
 
 The default entity key is the model's table name. Choose an explicit key when a table might be renamed. Keep the source identity stable across PHP class renames. If a logical source is moved or renamed, plan a data migration for its stored identity before deploying the changed declaration.
 
@@ -33,7 +29,7 @@ The command validates the supplied declarations and exits with an error when two
 
 ## Bind a custom source
 
-For an injected or dynamically selected connection, declare a stable `sourceConnection` and a trusted `sourceFactory` on the model. The factory must return the model with the same source connection instance used by the caller. Give different logical databases distinct source identifiers whenever their entity keys and IDs can overlap. If the application switches the target of a shared connection at runtime, declare the intended logical source explicitly.
+For an injected or dynamically selected connection, declare a stable `sourceConnection` and a trusted `sourceFactory` on the model. The factory must return the model with the same source connection instance used by the caller. Give different logical databases distinct source identifiers whenever their entity keys and IDs can overlap. If the application switches the target of a shared connection at runtime, declare the intended logical source explicitly. When the application switches a connection's table prefix, for example per tenant, the service uses the translation table of the current prefix. CI4 models also keep the prefixed table of their first query, so read the source through a model created after the switch. Sources with the same `sourceConnection` name on different CI4 connections keep separate translation tables.
 
 Here is a binding for a model that uses a non-shared connection. All callers obtain the model from the same factory so that it can reuse the resolved connection. Replace `portal` with the source group defined in your app.
 
@@ -100,9 +96,9 @@ Include `language` in projections that need to localize these rows. Changing the
 
 Store each language as its canonical tag: a lowercase language, a title-case script, an uppercase region and lowercase variants joined by hyphens, such as `en`, `de-CH` or `sr-Latn-RS`. SQL display values compare the column without `LOWER()`, `REPLACE()` or a conversion, and a read or write of a row with another spelling, such as `DE_ch`, raises `InvalidTranslation` with the `nonCanonicalSourceLocale` message. Use `VARCHAR` rather than a padded `CHAR` column. To normalize existing rows, see [Upgrading](upgrading.md#version-200).
 
-## Application-managed storage
+## Translation table layout
 
-The bundled migration creates a MySQL/InnoDB table with a surrogate row key `id`. `db_connection` and `entity_type` identify the registered source. The model's key type determines which of the two indexed columns holds the primary key.
+The bundled migrations create the table on MySQL, PostgreSQL, SQL Server, SQLite and Oracle, with a surrogate row key `id`. `entity_type` identifies the registered source within the table's database. The model's key type determines which of the two indexed columns holds the primary key.
 
 | Column | Stored value |
 | --- | --- |
@@ -114,8 +110,8 @@ The bundled migration creates a MySQL/InnoDB table with a surrogate row key `id`
 | `version` | Opaque 32-character token that changes on each write. Used for conditional edits. |
 | `created_at`, `updated_at` | Storage timestamps available through normal CI4 entity date handling. |
 
-Exactly one ID column is populated per row. Each type has its own indexed translation key and dataset lookup key in MySQL. Use the model's actual key type and matching storage definitions when creating the table on a different driver. The [driver-specific requirements](usage.md#identifier-schema) cover column types, collations and uniqueness constraints. The [verification page](verification.md) describes the SQLite, PostgreSQL, SQL Server and Oracle fixture coverage.
+Exactly one ID column is populated per row. Each key type has its own identity key and dataset lookup key. The migrations use the column types and collations of the [identifier schema](usage.md#identifier-schema): a unique index per identity on MySQL, PostgreSQL and SQLite, a filtered unique index on SQL Server, and lookup indexes with one unique constraint over both ID columns on Oracle. Outside MySQL the key names start with the prefixed table name, because index names are unique per schema there. An application can still create the table itself with the same definitions.
 
-Oracle treats an empty string literal as SQL NULL. Supply a nonempty translation when using the Oracle fixture layout.
+Oracle stores `translated_value` as `VARCHAR2(4000 CHAR)`, so a value is limited to 4000 bytes there; set `maxValueBytes` accordingly. Oracle also treats an empty string literal as SQL NULL, so supply a nonempty translation. The SQLite migration needs SQLite 3.35 or newer, which added `ALTER TABLE ... DROP COLUMN`.
 
-Before enabling SQL filters, run `translatable:check-ids` in a development app against every model that uses them. It checks the declared key type against the source and storage schema and verifies suitable indexes on the shared connection. Regular application queries use the model's declaration and direct key comparison.
+Before enabling SQL filters, run `translatable:check-ids` in a development app against every model that uses them. It checks the declared key type against the source and translation schema and verifies suitable indexes on the model's connection. Regular application queries use the model's declaration and direct key comparison.

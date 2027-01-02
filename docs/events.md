@@ -39,7 +39,7 @@ Events::on(TranslationDeleted::name(), static function (TranslationDeleted $even
 
 ## Transaction timing
 
-With `withTranslations()` on one shared connection, listeners run after both the original and translations commit. With separate connections, the source commits first and listeners run after the translation commit. For an application-owned transaction, publish any application notification after the application commits. CI4 provides no event for the end of that transaction through the native transaction API.
+With `withTranslations()`, listeners run after both the original and translations commit. With a custom repository resolver that stores translations on another connection, the source commits first and listeners run after the translation commit. For an application-owned transaction, publish any application notification after the application commits. CI4 provides no event for the end of that transaction through the native transaction API.
 
 Listeners run synchronously. A listener exception can propagate after the data has committed, so handle recoverable listener errors in the application listener.
 

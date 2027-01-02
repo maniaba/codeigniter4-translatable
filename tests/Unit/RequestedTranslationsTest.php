@@ -20,6 +20,7 @@ use Maniaba\Translatable\Exceptions\InvalidTranslation;
 use Maniaba\Translatable\Reading\RequestedTranslation;
 use Maniaba\Translatable\Reading\RequestedTranslationCollector;
 use Maniaba\Translatable\Reading\TranslationDataset;
+use Maniaba\Translatable\Tests\Support\FixedRepositoryResolver;
 use Maniaba\Translatable\Tests\Support\PortalModel;
 use Maniaba\Translatable\TranslationService;
 use ReflectionProperty;
@@ -259,25 +260,25 @@ final class RequestedTranslationsTest extends CIUnitTestCase
         $config->requestedTranslationsLimit = $limit;
         $repository                         = $this->createMock(TranslationRepositoryInterface::class);
         $repository->method('fetchBatch')->willReturnCallback(
-            function (string $group, string $type, array $ids, string $locale) use ($staleVersion): array {
+            function (string $type, array $ids, string $locale) use ($staleVersion): array {
                 if ($locale !== 'de') {
                     return [];
                 }
 
-                $stale = ['db_connection' => $group, 'entity_type' => $type, 'entity_id' => '2', 'field_name' => 'title', 'translated_value' => 'Alt', 'source_hash' => TranslationService::sourceHash('bs', 'Earlier')];
+                $stale = ['entity_type' => $type, 'entity_id' => '2', 'field_name' => 'title', 'translated_value' => 'Alt', 'source_hash' => TranslationService::sourceHash('bs', 'Earlier')];
                 $rows  = [
-                    new Translation(['db_connection' => $group, 'entity_type' => $type, 'entity_id' => '1', 'field_name' => 'title', 'translated_value' => 'Erste', 'source_hash' => TranslationService::sourceHash('bs', 'First'), 'version' => str_repeat('1', 32)]),
+                    new Translation(['entity_type' => $type, 'entity_id' => '1', 'field_name' => 'title', 'translated_value' => 'Erste', 'source_hash' => TranslationService::sourceHash('bs', 'First'), 'version' => str_repeat('1', 32)]),
                     new Translation($staleVersion === null ? $stale : $stale + ['version' => $staleVersion]),
                 ];
                 if ($this->thirdTranslated) {
-                    $rows[] = new Translation(['db_connection' => $group, 'entity_type' => $type, 'entity_id' => '3', 'field_name' => 'title', 'translated_value' => 'Dritte', 'source_hash' => TranslationService::sourceHash('bs', 'Third'), 'version' => str_repeat('3', 32)]);
+                    $rows[] = new Translation(['entity_type' => $type, 'entity_id' => '3', 'field_name' => 'title', 'translated_value' => 'Dritte', 'source_hash' => TranslationService::sourceHash('bs', 'Third'), 'version' => str_repeat('3', 32)]);
                 }
 
                 return $rows;
             },
         );
 
-        return $collector === null ? new TranslationService($repository, $config) : new TranslationService($repository, $config, $collector);
+        return $collector === null ? new TranslationService(new FixedRepositoryResolver($repository), $config) : new TranslationService(new FixedRepositoryResolver($repository), $config, $collector);
     }
 
     private function dataset(TranslationService $service): TranslationDataset

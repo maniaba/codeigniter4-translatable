@@ -40,7 +40,12 @@ fi
 
 # Populate and read the config cache through the normal AppStarter boot path.
 sed -i 's/\$configCacheEnabled = false/\$configCacheEnabled = true/' app/Config/Optimize.php
-php spark migrate -n 'Maniaba\Translatable'
+if php spark translatable:check-storage 'App\Models\SmokeSource'; then
+    echo 'The storage check accepted a connection without the translation table.' >&2
+    exit 1
+fi
+php spark translatable:migrate 'App\Models\SmokeSource'
+php spark translatable:check-storage 'App\Models\SmokeSource'
 php spark smoke:translations
 php spark translatable:check-ids 'App\Models\SmokeSource'
 if CI_ENVIRONMENT=production php spark translatable:check-ids 'App\Models\SmokeSource'; then

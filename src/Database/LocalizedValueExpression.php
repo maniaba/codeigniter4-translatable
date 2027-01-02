@@ -104,10 +104,9 @@ final readonly class LocalizedValueExpression
         $query  = $this->model->builder($this->model->getTableName() . ' ' . $alias)
             ->select('translated_value')
             ->where([
-                'db_connection' => $source->dbConnection,
-                'entity_type'   => $source->entityType,
-                'locale'        => $locale,
-                'field_name'    => $field,
+                'entity_type' => $source->entityType,
+                'locale'      => $locale,
+                'field_name'  => $field,
             ], null, true)
             ->where(new RawSql($column($source->primaryKeyType->column()) . " = {$primaryKey}"));
 
