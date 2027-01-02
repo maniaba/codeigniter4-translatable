@@ -2,8 +2,8 @@
 
 ## Unreleased
 
-- Package migrations work with long prefixed table names. A key name beyond the driver's identifier limit is shortened with a stable hash, so PostgreSQL no longer truncates two key names to the same one and MySQL accepts them. The ID check is now named `{table}_ck`, because MySQL's generated `{table}_chk_1` exceeded its limit for a table name longer than 58 bytes.
-- On Oracle, a translated value longer than the 4000 bytes of the package column now raises `InvalidTranslation` (`driverValueLimit`) before the write, instead of a generic `StorageFailure` from the database. `maxValueBytes` still applies on every driver.
+- Package migrations work with long prefixed table names. A key name beyond the driver's identifier limit, counted in characters on MySQL and SQL Server and in bytes on PostgreSQL and Oracle, is shortened at a character boundary with a stable hash, so PostgreSQL no longer truncates two key names to the same one and MySQL accepts them. The ID check is now named `{table}_ck`, because MySQL's generated `{table}_chk_1` exceeded its limit for a table name longer than 58 bytes.
+- On Oracle, a translated value longer than the 4000 bytes of the package column now raises `InvalidTranslation` (`storeValueLimit`) before the write, instead of a generic `StorageFailure` from the database. The limit comes from the translation store through the new optional `ValueLimitedTranslationRepositoryInterface`, so a custom resolver that stores translations on another driver gets that driver's limit. `maxValueBytes` still applies on every driver.
 - Development: the new `CrossDriverTranslationTest` runs model writes, transactions, events, datasets, guarded batch deletions, a concurrent edit and the storage commands on MySQL, SQLite, PostgreSQL, SQL Server and Oracle. The CI driver matrix runs the PHPUnit group `drivers`. See [Verification](docs/verification.md).
 
 ## 3.0.0
