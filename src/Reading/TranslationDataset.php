@@ -113,7 +113,7 @@ final class TranslationDataset
      *
      * Write flows use it to find stale rows to remove and the `version` to pass to the guards of `putBatch()` and
      * `deleteBatch()`. It reads the batch that the other dataset reads load, applies no locale fallback and records
-     * no requested translation. It returns null for the source locale or when no row is stored. Compare
+     * no requested translation. It returns a copy, or null for the source locale or when no row is stored. Compare
      * `source_hash` with `TranslationService::sourceHash()`, or use `coverage()`, to tell whether the row is stale.
      */
     public function stored(EntityReference $reference, string $field, ?string $locale = null): ?Translation
@@ -127,8 +127,10 @@ final class TranslationDataset
 
         $this->locales->target($target);
         $this->load($target);
+        $row = $this->loaded[$target][$key][$field] ?? null;
 
-        return $this->loaded[$target][$key][$field] ?? null;
+        // A copy keeps a caller's edits, such as a draft value, out of the batch that later reads reuse.
+        return $row === null ? null : clone $row;
     }
 
     public function coverage(EntityReference $reference, string $field, ?string $locale = null): TranslationCoverage
