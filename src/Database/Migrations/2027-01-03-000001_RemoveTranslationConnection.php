@@ -25,12 +25,14 @@ final class RemoveTranslationConnection extends BaseMigration
     public function up(): void
     {
         $table = $this->connection()->prefixTable($this->table);
-        // The key reads at most two values, so a table with rows for several connections stops before any change.
-        $rows = $this->db->table($this->table)->select('db_connection')->distinct()->limit(2)->get();
+        // Both ends of the leading key column differ when the table holds rows for several connections. The check reads
+        // two index entries and stops before any change.
+        $rows = $this->db->table($this->table)->select('MIN(db_connection) AS first, MAX(db_connection) AS last', false)->get();
         if ($rows === false) {
             throw StorageFailure::because('storageFailure');
         }
-        if (count($rows->getResultArray()) > 1) {
+        $bounds = array_change_key_case((array) $rows->getRowArray());
+        if (($bounds['first'] ?? null) !== ($bounds['last'] ?? null)) {
             throw StorageFailure::because('storageConnectionSplit', [$table]);
         }
 

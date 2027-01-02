@@ -33,14 +33,15 @@ final readonly class TranslationSchema
 
     /**
      * @param BaseConnection<mixed, mixed> $db
+     * @param string                       $name Table name without the connection prefix. CI4 metadata methods add the prefix themselves.
      */
-    public function __construct(private BaseConnection $db, string $table)
+    public function __construct(private BaseConnection $db, private string $name)
     {
         $this->driver = $db->getPlatform();
         if (! in_array($this->driver, self::DRIVERS, true)) {
             throw StorageFailure::because('storageDriver');
         }
-        $this->table = $db->prefixTable($table);
+        $this->table = $db->prefixTable($name);
     }
 
     /**
@@ -72,10 +73,10 @@ final readonly class TranslationSchema
         $definitions = [];
 
         foreach ($columns as $name => $type) {
-            $definitions[] = $this->name($name) . ' ' . $type;
+            $definitions[] = $this->quote($name) . ' ' . $type;
         }
-        $definitions[] = 'CHECK ((' . $this->name('entity_id') . ' IS NULL AND ' . $this->name('entity_id_string') . ' IS NOT NULL) OR ('
-            . $this->name('entity_id') . ' IS NOT NULL AND ' . $this->name('entity_id_string') . ' IS NULL))';
+        $definitions[] = 'CHECK ((' . $this->quote('entity_id') . ' IS NULL AND ' . $this->quote('entity_id_string') . ' IS NOT NULL) OR ('
+            . $this->quote('entity_id') . ' IS NOT NULL AND ' . $this->quote('entity_id_string') . ' IS NULL))';
 
         $this->run('CREATE TABLE ' . $this->qualified() . ' (' . implode(', ', $definitions) . ')');
         $this->createKeys(true);
@@ -92,17 +93,17 @@ final readonly class TranslationSchema
 
         // PostgreSQL drops dependent indexes and Oracle drops them with CASCADE CONSTRAINTS. The others need it explicitly.
         if (in_array($this->driver, ['SQLSRV', 'SQLite3'], true)) {
-            foreach ($this->db->getIndexData($this->table) as $name => $index) {
+            foreach ($this->db->getIndexData($this->name) as $key => $index) {
                 $fields = array_map(static fn (string $field): string => strtolower(trim($field, ' "[]`')), $index->fields);
                 if (in_array('db_connection', $fields, true)) {
-                    $this->dropIndex((string) $name);
+                    $this->dropIndex((string) $key);
                 }
             }
         }
 
         $this->run('ALTER TABLE ' . $this->qualified() . match ($this->driver) {
-            'OCI8'  => ' DROP (' . $this->name('db_connection') . ') CASCADE CONSTRAINTS',
-            default => ' DROP COLUMN ' . $this->name('db_connection'),
+            'OCI8'  => ' DROP (' . $this->quote('db_connection') . ') CASCADE CONSTRAINTS',
+            default => ' DROP COLUMN ' . $this->quote('db_connection'),
         });
         $this->createKeys(false);
     }
@@ -120,10 +121,10 @@ final readonly class TranslationSchema
             $this->dropIndex($this->keyName($suffix));
         }
         if ($this->driver === 'OCI8') {
-            $this->run('ALTER TABLE ' . $this->qualified() . ' DROP CONSTRAINT ' . $this->name($this->keyName('uk')));
+            $this->run('ALTER TABLE ' . $this->qualified() . ' DROP CONSTRAINT ' . $this->quote($this->keyName('uk')));
         }
 
-        $column = $this->name('db_connection');
+        $column = $this->quote('db_connection');
         $type   = $this->identifier(64);
         $table  = $this->qualified();
         // SQLite cannot add NOT NULL later, so it adds the column with a default that the update replaces.
@@ -132,7 +133,7 @@ final readonly class TranslationSchema
             'Postgre' => "COLUMN {$column} {$type} NULL",
             default   => "{$column} {$type} NULL",
         }));
-        if ($this->db->table(substr($this->table, strlen($this->db->DBPrefix)))->set('db_connection', $connection)->update() === false) {
+        if ($this->db->table($this->name)->set('db_connection', $connection)->update() === false) {
             throw StorageFailure::because('storageFailure');
         }
         match ($this->driver) {
@@ -148,7 +149,7 @@ final readonly class TranslationSchema
     {
         $this->db->resetDataCache();
 
-        return in_array('db_connection', array_map(strtolower(...), $this->db->getFieldNames($this->table)), true);
+        return in_array('db_connection', array_map(strtolower(...), $this->db->getFieldNames($this->name)), true);
     }
 
     /**
@@ -156,31 +157,31 @@ final readonly class TranslationSchema
      */
     private function createKeys(bool $withConnection): void
     {
-        $leading = $withConnection ? [$this->name('db_connection')] : [];
-        $type    = $this->name('entity_type');
-        $locale  = $this->name('locale');
-        $field   = $this->name('field_name');
+        $leading = $withConnection ? [$this->quote('db_connection')] : [];
+        $type    = $this->quote('entity_type');
+        $locale  = $this->quote('locale');
+        $field   = $this->quote('field_name');
 
         foreach (self::KEYS as $suffix => [$kind, $idColumn]) {
-            $id      = $this->name($idColumn);
+            $id      = $this->quote($idColumn);
             $columns = $kind === 'unique' ? [...$leading, $type, $id, $locale, $field] : [...$leading, $type, $locale, $id];
             // SQL Server treats NULLs as equal in a unique index, so each identity key covers only its populated ID column.
             // Oracle uses lookup indexes here and enforces uniqueness with one constraint over both ID columns.
             $unique = $kind === 'unique' && $this->driver !== 'OCI8' ? 'UNIQUE ' : '';
             $filter = $kind === 'unique' && $this->driver === 'SQLSRV' ? " WHERE {$id} IS NOT NULL" : '';
 
-            $this->run("CREATE {$unique}INDEX " . $this->name($this->keyName($suffix)) . ' ON ' . $this->qualified() . ' (' . implode(', ', $columns) . "){$filter}");
+            $this->run("CREATE {$unique}INDEX " . $this->quote($this->keyName($suffix)) . ' ON ' . $this->qualified() . ' (' . implode(', ', $columns) . "){$filter}");
         }
 
         if ($this->driver === 'OCI8') {
-            $this->run('ALTER TABLE ' . $this->qualified() . ' ADD CONSTRAINT ' . $this->name($this->keyName('uk')) . ' UNIQUE ('
-                . implode(', ', [...$leading, $type, $this->name('entity_id'), $this->name('entity_id_string'), $locale, $field]) . ')');
+            $this->run('ALTER TABLE ' . $this->qualified() . ' ADD CONSTRAINT ' . $this->quote($this->keyName('uk')) . ' UNIQUE ('
+                . implode(', ', [...$leading, $type, $this->quote('entity_id'), $this->quote('entity_id_string'), $locale, $field]) . ')');
         }
     }
 
     private function dropIndex(string $name): void
     {
-        $this->run('DROP INDEX ' . $this->name($name) . ($this->driver === 'SQLSRV' ? ' ON ' . $this->qualified() : ''));
+        $this->run('DROP INDEX ' . $this->quote($name) . ($this->driver === 'SQLSRV' ? ' ON ' . $this->qualified() : ''));
     }
 
     private function keyName(string $suffix): string
@@ -193,7 +194,7 @@ final readonly class TranslationSchema
         return ($this->driver === 'OCI8' ? 'VARCHAR2' : 'VARCHAR') . "({$length})";
     }
 
-    private function name(string $identifier): string
+    private function quote(string $identifier): string
     {
         return $this->db->escapeIdentifiers($identifier);
     }
