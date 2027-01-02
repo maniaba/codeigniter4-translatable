@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased
+## 3.0.0
 
-This major release stores translations on each source model's connection. Each database that holds translatable models has its own translation table, without the `db_connection` column. See [Upgrading](docs/upgrading.md#unreleased).
+This major release stores translations on each source model's connection. Each database that holds translatable models has its own translation table, without the `db_connection` column, and the package migrations now support MySQL, PostgreSQL, SQL Server, SQLite and Oracle. Existing tables need a migration during a short maintenance window. See [Upgrading](docs/upgrading.md#version-300).
 
 - **Breaking:** translations live in the database of their source model. `Translatable::$DBGroup` is removed, and a config that still declares it raises `InvalidTranslation` (`removedStorageGroup`). `CreateTranslationsTable` creates the table without `db_connection`, and the new `RemoveTranslationConnection` migration drops the column from a 2.x table and recreates the identity and dataset keys without it. It refuses a table that holds rows of more than one source connection. Package keys are named after the prefixed table. SQL filters, `localizedValue()`, `putBatch()`, `deleteBatch()` and shared `withTranslations()` transactions now work for models on every connection.
 - **Breaking:** `TranslationService` receives a `TranslationRepositoryResolverInterface`, whose default `TranslationRepositoryResolver` creates one repository per source connection. `fetchBatch()` and `fetchAllLocales()` no longer receive the connection name, `TranslationModel` takes the connection as its first constructor argument, and `Translation` has no `db_connection` property.
