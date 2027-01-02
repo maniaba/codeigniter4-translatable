@@ -28,11 +28,11 @@ final class RequestedTranslationCollector
 
     /**
      * @internal Whether any listener would receive the collected translations.
+     *
+     * CI4 loads the discovered Config/Events files on its first trigger, pre_system or pre_command.
      */
     public function listening(): bool
     {
-        Events::initialize();
-
         return Events::listeners(TranslationsRequested::name()) !== [];
     }
 
