@@ -36,7 +36,7 @@ Measured on MySQL 8.4.10 and PHP 8.3.35 using a private Unix socket. The fixture
 | 500 | 1 | 1,000 | 62.54 | 70.83 | 4.55 |
 | 1,200 | 3 | 2,400 | 151.80 | 161.14 | 9.38 |
 
-MySQL `EXPLAIN` selected `ix_translation_dataset` for each query in this fixture. These timings describe this environment and fixture.
+MySQL `EXPLAIN` selected the dataset key, then named `ix_translation_dataset`, for each query in this 2.x fixture. These timings describe this environment and fixture.
 
 ## Build the documentation
 

@@ -363,10 +363,6 @@ final class IndexedTranslationFiltersTest extends CIUnitTestCase
         $tables     = dirname(__DIR__, 2) . '/src/Database/Migrations/';
         require_once $tables . '2026-12-18-000001_CreateTranslationsTable.php';
         require_once $tables . '2027-01-03-000001_RemoveTranslationConnection.php';
-        if ($driver === 'MySQLi') {
-            (new CreateTranslationsTable(Database::forge($db)))->up();
-        }
-
         // A 2.x table holds rows of its source connection.
         $db->table('probe_text')->insert(['source_id' => '00042', 'title' => 'Original']);
         $this->assertTrue($db->table('translations')->insert([
@@ -592,11 +588,6 @@ final class IndexedTranslationFiltersTest extends CIUnitTestCase
             $name  = $db->escapeIdentifiers($db->prefixTable($table));
             $check = $table === 'probe_text' ? $padding : '';
             $db->query("CREATE TABLE {$name} (\"source_id\" {$keyType} PRIMARY KEY, \"title\" {$value} NOT NULL{$check})");
-        }
-
-        // The 2.x layout of MySQL is the package migration. Other drivers used this application-managed table.
-        if ($legacy && $driver === 'MySQLi') {
-            return;
         }
 
         $table        = $db->escapeIdentifiers($db->prefixTable('translations'));

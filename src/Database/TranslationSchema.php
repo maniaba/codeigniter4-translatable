@@ -8,15 +8,12 @@ use CodeIgniter\Database\BaseConnection;
 use Maniaba\Translatable\Exceptions\StorageFailure;
 
 /**
- * @internal Driver-specific DDL of the translation table for the package migrations on PostgreSQL, SQL Server,
- * SQLite and Oracle. MySQL keeps its Forge and ALTER statements in the migrations themselves.
+ * @internal The translation table DDL of the package migrations for every supported CI4 driver.
  *
- * The columns give identifier comparisons binary semantics on each driver, as the ID schema check requires.
+ * The column types give identifier comparisons binary semantics on each driver, as the ID schema check requires.
  */
 final readonly class TranslationSchema
 {
-    public const array DRIVERS = ['Postgre', 'SQLSRV', 'SQLite3', 'OCI8'];
-
     /**
      * Key suffixes with their key type and ID column. Names are qualified with the prefixed table, because
      * PostgreSQL, SQLite and Oracle index names are unique per schema rather than per table.
@@ -38,18 +35,16 @@ final readonly class TranslationSchema
     public function __construct(private BaseConnection $db, private string $name)
     {
         $this->driver = $db->getPlatform();
-        if (! in_array($this->driver, self::DRIVERS, true)) {
+        if (! in_array($this->driver, ['MySQLi', 'Postgre', 'SQLSRV', 'SQLite3', 'OCI8'], true)) {
             throw StorageFailure::because('storageDriver');
         }
         $this->table = $db->prefixTable($name);
     }
 
-    /**
-     * Create the 2.x layout with db_connection. The next migration removes the column on every driver.
-     */
     public function create(): void
     {
         [$serial, $number, $text, $value, $date] = match ($this->driver) {
+            'MySQLi'  => ['BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY', 'DECIMAL(20,0)', 'VARCHAR(128) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_bin', 'LONGTEXT', 'DATETIME(6)'],
             'Postgre' => ['BIGSERIAL PRIMARY KEY', 'BIGINT', 'VARCHAR(128) COLLATE "C"', 'TEXT', 'TIMESTAMP(6)'],
             'SQLSRV'  => ['BIGINT IDENTITY PRIMARY KEY', 'BIGINT', 'NVARCHAR(256) COLLATE Latin1_General_100_BIN2', 'NVARCHAR(MAX)', 'DATETIME2(6)'],
             'SQLite3' => ['INTEGER PRIMARY KEY AUTOINCREMENT', 'INTEGER', 'TEXT COLLATE BINARY', 'TEXT', 'TEXT'],
@@ -57,33 +52,35 @@ final readonly class TranslationSchema
         };
         $columns = [
             'id'               => $serial,
-            'db_connection'    => $this->identifier(64) . ' NOT NULL',
-            'entity_type'      => $this->identifier(128) . ' NOT NULL',
+            'entity_type'      => $this->text(128) . ' NOT NULL',
             'entity_id'        => $number . ' NULL',
             'entity_id_string' => $text . ' NULL',
-            'locale'           => $this->identifier(64) . ' NOT NULL',
-            'field_name'       => $this->identifier(128) . ' NOT NULL',
+            'locale'           => $this->ascii(64) . ' NOT NULL',
+            'field_name'       => $this->text(128) . ' NOT NULL',
             'translated_value' => $value . ' NOT NULL',
-            'source_locale'    => $this->identifier(64) . ' NOT NULL',
-            'source_hash'      => $this->identifier(64) . ' NOT NULL',
-            'version'          => $this->identifier(32) . ' NOT NULL',
+            'source_locale'    => $this->ascii(64) . ' NOT NULL',
+            'source_hash'      => $this->ascii(64) . ' NOT NULL',
+            'version'          => $this->ascii(32) . ' NOT NULL',
             'created_at'       => $date . ' NOT NULL',
             'updated_at'       => $date . ' NOT NULL',
         ];
         $definitions = [];
 
-        foreach ($columns as $name => $type) {
-            $definitions[] = $this->quote($name) . ' ' . $type;
+        foreach ($columns as $column => $type) {
+            $definitions[] = $this->quote($column) . ' ' . $type;
         }
-        $definitions[] = 'CHECK ((' . $this->quote('entity_id') . ' IS NULL AND ' . $this->quote('entity_id_string') . ' IS NOT NULL) OR ('
-            . $this->quote('entity_id') . ' IS NOT NULL AND ' . $this->quote('entity_id_string') . ' IS NULL))';
+        $id            = $this->quote('entity_id');
+        $string        = $this->quote('entity_id_string');
+        $definitions[] = "CHECK (({$id} IS NULL AND {$string} IS NOT NULL) OR ({$id} IS NOT NULL AND {$string} IS NULL))";
+        // MySQL compares the translated text with the collation that localized SQL values use for originals.
+        $options = $this->driver === 'MySQLi' ? ' ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE ' . BaseMigration::MYSQL_TEXT_COLLATION : '';
 
-        $this->run('CREATE TABLE ' . $this->qualified() . ' (' . implode(', ', $definitions) . ')');
-        $this->createKeys(true);
+        $this->run('CREATE TABLE ' . $this->quote($this->table) . ' (' . implode(', ', $definitions) . ')' . $options);
+        $this->createKeys(false);
     }
 
     /**
-     * Drop db_connection with every key that contains it, then rebuild the package keys without it.
+     * Drop the 2.x db_connection column with every key that contains it, then create the package keys without it.
      */
     public function removeConnection(): void
     {
@@ -91,8 +88,8 @@ final readonly class TranslationSchema
             return;
         }
 
-        // PostgreSQL drops dependent indexes and Oracle drops them with CASCADE CONSTRAINTS. The others need it explicitly.
-        if (in_array($this->driver, ['SQLSRV', 'SQLite3'], true)) {
+        // Oracle cannot drop the index of a unique constraint, so CASCADE CONSTRAINTS drops them with the column.
+        if ($this->driver !== 'OCI8') {
             foreach ($this->db->getIndexData($this->name) as $key => $index) {
                 $fields = array_map(static fn (string $field): string => strtolower(trim($field, ' "[]`')), $index->fields);
                 if (in_array('db_connection', $fields, true)) {
@@ -101,15 +98,14 @@ final readonly class TranslationSchema
             }
         }
 
-        $this->run('ALTER TABLE ' . $this->qualified() . match ($this->driver) {
-            'OCI8'  => ' DROP (' . $this->quote('db_connection') . ') CASCADE CONSTRAINTS',
-            default => ' DROP COLUMN ' . $this->quote('db_connection'),
-        });
+        $this->run('ALTER TABLE ' . $this->quote($this->table) . ($this->driver === 'OCI8'
+            ? ' DROP (' . $this->quote('db_connection') . ') CASCADE CONSTRAINTS'
+            : ' DROP COLUMN ' . $this->quote('db_connection')));
         $this->createKeys(false);
     }
 
     /**
-     * Restore db_connection with the given source connection name, and the keys that lead with it.
+     * Restore db_connection with the given source connection name, and the 2.x keys that lead with it.
      */
     public function restoreConnection(string $connection): void
     {
@@ -121,22 +117,24 @@ final readonly class TranslationSchema
             $this->dropIndex($this->keyName($suffix));
         }
         if ($this->driver === 'OCI8') {
-            $this->run('ALTER TABLE ' . $this->qualified() . ' DROP CONSTRAINT ' . $this->quote($this->keyName('uk')));
+            $this->run('ALTER TABLE ' . $this->quote($this->table) . ' DROP CONSTRAINT ' . $this->quote($this->keyName('uk')));
         }
 
+        $table  = $this->quote($this->table);
         $column = $this->quote('db_connection');
-        $type   = $this->identifier(64);
-        $table  = $this->qualified();
-        // SQLite cannot add NOT NULL later, so it adds the column with a default that the update replaces.
-        $this->run("ALTER TABLE {$table} ADD " . ($this->driver === 'OCI8' ? "({$column} {$type})" : match ($this->driver) {
+        $type   = $this->text(64);
+        // SQLite cannot add NOT NULL afterwards, so it adds the column with a default that the update replaces.
+        $this->run("ALTER TABLE {$table} ADD " . match ($this->driver) {
+            'OCI8'    => "({$column} {$type})",
             'SQLite3' => "COLUMN {$column} {$type} NOT NULL DEFAULT ''",
-            'Postgre' => "COLUMN {$column} {$type} NULL",
-            default   => "{$column} {$type} NULL",
-        }));
+            'SQLSRV'  => "{$column} {$type} NULL",
+            default   => "COLUMN {$column} {$type} NULL",
+        });
         if ($this->db->table($this->name)->set('db_connection', $connection)->update() === false) {
             throw StorageFailure::because('storageFailure');
         }
         match ($this->driver) {
+            'MySQLi'  => $this->run("ALTER TABLE {$table} MODIFY {$column} {$type} NOT NULL"),
             'Postgre' => $this->run("ALTER TABLE {$table} ALTER COLUMN {$column} SET NOT NULL"),
             'SQLSRV'  => $this->run("ALTER TABLE {$table} ALTER COLUMN {$column} {$type} NOT NULL"),
             'OCI8'    => $this->run("ALTER TABLE {$table} MODIFY ({$column} NOT NULL)"),
@@ -150,6 +148,21 @@ final readonly class TranslationSchema
         $this->db->resetDataCache();
 
         return in_array('db_connection', array_map(strtolower(...), $this->db->getFieldNames($this->name)), true);
+    }
+
+    /**
+     * Whether the table holds rows of more than one source connection. Both ends of the column are compared.
+     */
+    public function holdsSeveralConnections(): bool
+    {
+        $column = $this->quote('db_connection');
+        $rows   = $this->db->query("SELECT MIN({$column}) AS first_connection, MAX({$column}) AS last_connection FROM " . $this->quote($this->table));
+        if ($rows === false) {
+            throw StorageFailure::because('storageFailure');
+        }
+        $bounds = array_change_key_case((array) $rows->getRowArray());
+
+        return ($bounds['first_connection'] ?? null) !== ($bounds['last_connection'] ?? null);
     }
 
     /**
@@ -170,18 +183,18 @@ final readonly class TranslationSchema
             $unique = $kind === 'unique' && $this->driver !== 'OCI8' ? 'UNIQUE ' : '';
             $filter = $kind === 'unique' && $this->driver === 'SQLSRV' ? " WHERE {$id} IS NOT NULL" : '';
 
-            $this->run("CREATE {$unique}INDEX " . $this->quote($this->keyName($suffix)) . ' ON ' . $this->qualified() . ' (' . implode(', ', $columns) . "){$filter}");
+            $this->run("CREATE {$unique}INDEX " . $this->quote($this->keyName($suffix)) . ' ON ' . $this->quote($this->table) . ' (' . implode(', ', $columns) . "){$filter}");
         }
 
         if ($this->driver === 'OCI8') {
-            $this->run('ALTER TABLE ' . $this->qualified() . ' ADD CONSTRAINT ' . $this->quote($this->keyName('uk')) . ' UNIQUE ('
+            $this->run('ALTER TABLE ' . $this->quote($this->table) . ' ADD CONSTRAINT ' . $this->quote($this->keyName('uk')) . ' UNIQUE ('
                 . implode(', ', [...$leading, $type, $this->quote('entity_id'), $this->quote('entity_id_string'), $locale, $field]) . ')');
         }
     }
 
-    private function dropIndex(string $name): void
+    private function dropIndex(string $key): void
     {
-        $this->run('DROP INDEX ' . $this->quote($name) . ($this->driver === 'SQLSRV' ? ' ON ' . $this->qualified() : ''));
+        $this->run('DROP INDEX ' . $this->quote($key) . (in_array($this->driver, ['MySQLi', 'SQLSRV'], true) ? ' ON ' . $this->quote($this->table) : ''));
     }
 
     private function keyName(string $suffix): string
@@ -189,19 +202,29 @@ final readonly class TranslationSchema
         return $this->table . '_' . $suffix;
     }
 
-    private function identifier(int $length): string
+    /**
+     * Identifiers such as entity keys, field names and source connections, compared as binary UTF-8 on MySQL.
+     */
+    private function text(int $length): string
     {
-        return ($this->driver === 'OCI8' ? 'VARCHAR2' : 'VARCHAR') . "({$length})";
+        return match ($this->driver) {
+            'MySQLi' => "VARCHAR({$length}) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin",
+            'OCI8'   => "VARCHAR2({$length})",
+            default  => "VARCHAR({$length})",
+        };
+    }
+
+    /**
+     * Locale tags, hashes and versions, which are ASCII.
+     */
+    private function ascii(int $length): string
+    {
+        return $this->driver === 'MySQLi' ? "VARCHAR({$length}) CHARACTER SET ascii COLLATE ascii_bin" : $this->text($length);
     }
 
     private function quote(string $identifier): string
     {
         return $this->db->escapeIdentifiers($identifier);
-    }
-
-    private function qualified(): string
-    {
-        return $this->db->escapeIdentifiers($this->table);
     }
 
     /**

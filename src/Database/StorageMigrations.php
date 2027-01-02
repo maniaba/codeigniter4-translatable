@@ -8,7 +8,6 @@ use CodeIgniter\Database\BaseConnection;
 use CodeIgniter\Database\MigrationRunner;
 use CodeIgniter\I18n\Time;
 use Config\Migrations;
-use Maniaba\Translatable\Config\Translatable;
 use Maniaba\Translatable\Database\Migrations\CreateTranslationsTable;
 use Maniaba\Translatable\Database\Migrations\RemoveTranslationConnection;
 use Maniaba\Translatable\Exceptions\StorageFailure;
@@ -113,7 +112,7 @@ final readonly class StorageMigrations
     private function differences(): array
     {
         $history = $this->history();
-        $table   = $this->db->DBPrefix . config(Translatable::class)->table;
+        $table   = $this->db->DBPrefix . config('Translatable')->table;
 
         // An uncached lookup matches the literal name, so it needs the connection prefix.
         if (! $this->db->tableExists($table, false)) {
@@ -122,7 +121,7 @@ final readonly class StorageMigrations
 
         $this->db->resetDataCache();
         $add = in_array(self::CREATE, $history, true) ? [] : [self::CREATE];
-        if (! in_array('db_connection', $this->db->getFieldNames(config(Translatable::class)->table), true) && ! in_array(self::REMOVE, $history, true)) {
+        if (! in_array('db_connection', $this->db->getFieldNames(config('Translatable')->table), true) && ! in_array(self::REMOVE, $history, true)) {
             $add[] = self::REMOVE;
         }
 

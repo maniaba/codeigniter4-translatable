@@ -19,6 +19,7 @@ use Maniaba\Translatable\Config\Translatable;
 use Maniaba\Translatable\Database\Migrations\CreateTranslationsTable;
 use Maniaba\Translatable\Database\Migrations\RemoveTranslationConnection;
 use Maniaba\Translatable\Database\StorageMigrations;
+use Maniaba\Translatable\Database\TranslationSchema;
 use Maniaba\Translatable\Exceptions\StorageFailure;
 use Maniaba\Translatable\Tests\Support\TestDatabase;
 
@@ -105,11 +106,12 @@ final class MigrationGroupTest extends CIUnitTestCase
         $this->assertSame([], (new StorageMigrations($other, 'migrationOther'))->pending());
 
         $this->assertFalse($this->hasConnectionColumn($other));
+        $table = $other->prefixTable(self::TABLE);
         $this->assertSame([
-            'ix_translation_dataset'        => ['entity_type', 'locale', 'entity_id'],
-            'ix_translation_dataset_string' => ['entity_type', 'locale', 'entity_id_string'],
-            'uq_translation'                => ['entity_type', 'entity_id', 'locale', 'field_name'],
-            'uq_translation_string'         => ['entity_type', 'entity_id_string', 'locale', 'field_name'],
+            $table . '_ix'  => ['entity_type', 'locale', 'entity_id'],
+            $table . '_ixs' => ['entity_type', 'locale', 'entity_id_string'],
+            $table . '_uq'  => ['entity_type', 'entity_id', 'locale', 'field_name'],
+            $table . '_uqs' => ['entity_type', 'entity_id_string', 'locale', 'field_name'],
         ], $this->identityKeys($other));
     }
 
@@ -122,7 +124,7 @@ final class MigrationGroupTest extends CIUnitTestCase
 
         $removal->down();
         $this->assertSame('migrationSource', $db->table(self::TABLE)->get()->getRow()->db_connection);
-        $this->assertSame(['db_connection', 'entity_type', 'entity_id', 'locale', 'field_name'], $this->identityKeys($db)['uq_translation']);
+        $this->assertSame(['db_connection', 'entity_type', 'entity_id', 'locale', 'field_name'], $this->identityKeys($db)[$db->prefixTable(self::TABLE) . '_uq']);
 
         $removal->up();
         $this->assertFalse($this->hasConnectionColumn($db));
@@ -162,6 +164,7 @@ final class MigrationGroupTest extends CIUnitTestCase
         $source  = Database::connect('migrationSource');
         $storage = Database::connect('migrationOther');
         $this->creation($storage)->up();
+        $this->removal($storage)->down();
         $runner = (new MigrationRunner(config(Migrations::class), $source))->setNamespace(StorageMigrations::NAMESPACE);
         $runner->ensureTable();
         $this->assertTrue($source->table(config(Migrations::class)->table)->insert([
@@ -205,10 +208,11 @@ final class MigrationGroupTest extends CIUnitTestCase
     {
         $db = Database::connect('migrationQuiet');
         $this->creation($db)->up();
+        $this->restore($db, 'migrationQuiet');
 
         try {
-            // An index renamed by hand makes the ALTER fail. With DBDebug disabled CI4 only returns false.
-            $this->assertNotFalse($db->query('ALTER TABLE ' . $db->escapeIdentifiers($db->prefixTable(self::TABLE)) . ' RENAME INDEX `uq_translation` TO `uq_renamed`'));
+            // A check over the column and another one makes MySQL reject DROP COLUMN. With DBDebug disabled CI4 only returns false.
+            $this->assertNotFalse($db->query('ALTER TABLE ' . $db->escapeIdentifiers($db->prefixTable(self::TABLE)) . ' ADD CONSTRAINT `chk_connection` CHECK (`db_connection` <> `locale`)'));
 
             try {
                 $this->removal($db)->up();
@@ -263,6 +267,16 @@ final class MigrationGroupTest extends CIUnitTestCase
             CITestStreamFilter::removeOutputFilter();
             CITestStreamFilter::removeErrorFilter();
         }
+    }
+
+    /**
+     * Restore the 2.x column on a connection that no configured group shares, such as one with other options.
+     *
+     * @param BaseConnection<mixed, mixed> $db
+     */
+    private function restore(BaseConnection $db, string $name): void
+    {
+        (new TranslationSchema($db, self::TABLE))->restoreConnection($name);
     }
 
     /**
