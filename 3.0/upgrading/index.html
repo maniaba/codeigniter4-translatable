@@ -1,0 +1,1452 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="Store, edit and retrieve localized model content in CodeIgniter 4.">
+      
+      
+      
+        <link rel="canonical" href="https://maniaba.github.io/codeigniter4-translatable/3.0/upgrading/">
+      
+      
+        <link rel="prev" href="../verification/">
+      
+      
+      
+        
+      
+      
+      <link rel="icon" href="../assets/images/favicon.png">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.7.1">
+    
+    
+      
+        <title>Upgrading - CodeIgniter 4 Translatable</title>
+      
+    
+    
+      <link rel="stylesheet" href="../assets/stylesheets/main.484c7ddc.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Roboto:300,300i,400,400i,700,700i%7CRoboto+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
+      
+    
+    
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    <body dir="ltr">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#upgrading" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+      <div data-md-color-scheme="default" data-md-component="outdated" hidden>
+        
+      </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href=".." title="CodeIgniter 4 Translatable" class="md-header__button md-logo" aria-label="CodeIgniter 4 Translatable" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            CodeIgniter 4 Translatable
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Upgrading
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/maniaba/codeigniter4-translatable" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    GitHub
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+
+<nav class="md-nav md-nav--primary" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href=".." title="CodeIgniter 4 Translatable" class="md-nav__button md-logo" aria-label="CodeIgniter 4 Translatable" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    CodeIgniter 4 Translatable
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/maniaba/codeigniter4-translatable" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    GitHub
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href=".." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Home
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Getting started
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Getting started
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../installation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Installation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../quick-start/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Quick start
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../configuration/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Configuration
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Guides
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Guides
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../usage/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Models and filters
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reading/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Localizing results
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../writing/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Editing and importing
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../events/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Events
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../database-layouts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Database layouts
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../troubleshooting/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Troubleshooting
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reference
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Reference
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Package API
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../verification/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Verification
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Upgrading
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Upgrading
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#version-300" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Version 3.0.0
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Version 3.0.0">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#split-a-shared-translation-table" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Split a shared translation table
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#custom-repositories" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Custom repositories
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#version-210" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Version 2.1.0
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#version-200" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Version 2.0.0
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#version-121" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Version 1.2.1
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#version-120" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Version 1.2.0
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#version-110" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Version 1.1.0
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#version-100" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Version 1.0.0
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#update-imports-from-development-builds" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Update imports from development builds
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#migrate-older-development-declarations" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Migrate older development declarations
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#convert-stored-primary-keys" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Convert stored primary keys
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#update-translation-filter-calls" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Update translation filter calls
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#add-translation-versions-to-an-existing-development-table" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Add translation versions to an existing development table
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#update-a-custom-translation-repository" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Update a custom translation repository
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#convert-timestamps-from-earlier-development-builds" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Convert timestamps from earlier development builds
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#version-300" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Version 3.0.0
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Version 3.0.0">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#split-a-shared-translation-table" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Split a shared translation table
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#custom-repositories" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Custom repositories
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#version-210" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Version 2.1.0
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#version-200" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Version 2.0.0
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#version-121" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Version 1.2.1
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#version-120" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Version 1.2.0
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#version-110" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Version 1.1.0
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#version-100" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Version 1.0.0
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#update-imports-from-development-builds" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Update imports from development builds
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#migrate-older-development-declarations" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Migrate older development declarations
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#convert-stored-primary-keys" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Convert stored primary keys
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#update-translation-filter-calls" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Update translation filter calls
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#add-translation-versions-to-an-existing-development-table" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Add translation versions to an existing development table
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#update-a-custom-translation-repository" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Update a custom translation repository
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#convert-timestamps-from-earlier-development-builds" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Convert timestamps from earlier development builds
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+  
+    <a href="https://github.com/maniaba/codeigniter4-translatable/edit/develop/docs/upgrading.md" title="Edit this page" class="md-content__button md-icon" rel="edit">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M10 20H6V4h7v5h5v3.1l2-2V8l-6-6H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h4zm10.2-7c.1 0 .3.1.4.2l1.3 1.3c.2.2.2.6 0 .8l-1 1-2.1-2.1 1-1c.1-.1.2-.2.4-.2m0 3.9L14.1 23H12v-2.1l6.1-6.1z"/></svg>
+    </a>
+  
+  
+
+
+<h1 id="upgrading">Upgrading</h1>
+<h2 id="version-300">Version 3.0.0</h2>
+<p>This major version stores translations on each source model's connection. Each database that holds translatable models gets its own translation table without the <code>db_connection</code> column, and <code>Translatable::$DBGroup</code> is removed. A new migration changes the table, so plan a short maintenance window: 2.x code cannot use the migrated table, and this version needs it.</p>
+<p>Upgrade in this order:</p>
+<ol>
+<li>
+<p>Find the source connections stored in each existing translation table:</p>
+<div class="highlight"><pre><span></span><code><span class="k">SELECT</span><span class="w"> </span><span class="n">db_connection</span><span class="p">,</span><span class="w"> </span><span class="k">COUNT</span><span class="p">(</span><span class="o">*</span><span class="p">)</span><span class="w"> </span><span class="k">FROM</span><span class="w"> </span><span class="n">translations</span><span class="w"> </span><span class="k">GROUP</span><span class="w"> </span><span class="k">BY</span><span class="w"> </span><span class="n">db_connection</span><span class="p">;</span>
+</code></pre></div>
+<p>A table that holds only the connection of its own database, such as the default layout without a separate storage group, is migrated in place. A separate storage group, or a table with rows of several connections, must first be <a href="#split-a-shared-translation-table">split by connection</a>.
+2. Remove <code>$DBGroup</code> from <code>app/Config/Translatable.php</code> and any <code>translatable.DBGroup</code> value from <code>.env</code>. If the property remains, creating the service raises <code>InvalidTranslation</code> with the <code>removedStorageGroup</code> message.
+3. Adapt <a href="#custom-repositories">custom repositories</a> and service factories.
+4. Stop queue workers and writes, deploy, and run the migration for every translatable model. Then check every connection:</p>
+<div class="highlight"><pre><span></span><code>php<span class="w"> </span>spark<span class="w"> </span>translatable:migrate<span class="w"> </span><span class="s1">'App\Models\ArticleModel'</span><span class="w"> </span><span class="s1">'App\Models\ProductModel'</span>
+php<span class="w"> </span>spark<span class="w"> </span>translatable:check-storage<span class="w"> </span><span class="s1">'App\Models\ArticleModel'</span><span class="w"> </span><span class="s1">'App\Models\ProductModel'</span>
+</code></pre></div>
+</li>
+</ol>
+<p>The migration <code>RemoveTranslationConnection</code> first reads at most two <code>db_connection</code> values. With more than one it raises <code>StorageFailure</code> (<code>storageConnectionSplit</code>) and changes nothing, because the new identity keys would merge records of different connections. Otherwise it drops every index that contains <code>db_connection</code>, drops the column and creates the package keys without it, named after the prefixed table (<code>{table}_uq</code>, <code>_uqs</code>, <code>_ix</code>, <code>_ixs</code>). Dropping the column rebuilds the table on MySQL, so the duration grows with its size; the indexes are then built online. A fresh installation creates the table without <code>db_connection</code>, and the removal migration leaves such a table unchanged. Use <code>translatable:migrate</code> rather than <code>php spark migrate -g</code>, which keeps CI4's runner on the default connection.</p>
+<ul>
+<li><strong>SQL features on every connection:</strong> because the table lives next to its originals, <code>localizedValue()</code>, <code>whereTranslation()</code>, <code>likeTranslation()</code>, <code>putBatch()</code>, <code>deleteBatch()</code> and a shared <code>withTranslations()</code> transaction work for models in any database group. The <code>translationFilterConnection</code>, <code>batchTranslationStorage</code> and <code>batchDeletionStorage</code> errors now apply only to a custom resolver that returns a repository on another connection.</li>
+<li><strong>Identity:</strong> <code>EntityReference::$dbConnection</code> and event payloads still carry the logical source connection. <code>Translation</code> entities no longer have a <code>db_connection</code> property. Two groups that point to the same database share its table.</li>
+<li><strong>Rollback:</strong> the migration's <code>down()</code> restores <code>db_connection</code> with the name of the configured group whose shared connection runs the rollback, then restores the 2.x keys. Rows of a model with an explicit <code>sourceConnection</code> need that name set manually before 2.x can read them.</li>
+</ul>
+<h3 id="split-a-shared-translation-table">Split a shared translation table</h3>
+<p>With a separate storage group, or rows of several connections in one table, move each connection's rows into the table in that connection's database before the drop migration runs there. In 2.x, <code>spark migrate -g localization</code> created the table in the <code>localization</code> database but recorded its history in the default database. <code>translatable:migrate</code> reconciles both: the existing storage table counts as created, and the default database receives its own table when it holds translatable models. With writes stopped:</p>
+<ol>
+<li>Run <code>translatable:migrate</code> for the models of each source database. It creates the new table there without <code>db_connection</code>. Because the new table is empty, the drop migration succeeds immediately.</li>
+<li>
+<p>Copy the rows of that connection. When both databases are on the same MySQL server, one statement per connection is enough:</p>
+<div class="highlight"><pre><span></span><code><span class="k">INSERT</span><span class="w"> </span><span class="k">INTO</span><span class="w"> </span><span class="n">erp</span><span class="p">.</span><span class="n">translations</span><span class="w"> </span><span class="p">(</span><span class="n">entity_type</span><span class="p">,</span><span class="w"> </span><span class="n">entity_id</span><span class="p">,</span><span class="w"> </span><span class="n">entity_id_string</span><span class="p">,</span><span class="w"> </span><span class="n">locale</span><span class="p">,</span><span class="w"> </span><span class="n">field_name</span><span class="p">,</span><span class="w"> </span><span class="n">translated_value</span><span class="p">,</span>
+<span class="w">    </span><span class="n">source_locale</span><span class="p">,</span><span class="w"> </span><span class="n">source_hash</span><span class="p">,</span><span class="w"> </span><span class="k">version</span><span class="p">,</span><span class="w"> </span><span class="n">created_at</span><span class="p">,</span><span class="w"> </span><span class="n">updated_at</span><span class="p">)</span>
+<span class="k">SELECT</span><span class="w"> </span><span class="n">entity_type</span><span class="p">,</span><span class="w"> </span><span class="n">entity_id</span><span class="p">,</span><span class="w"> </span><span class="n">entity_id_string</span><span class="p">,</span><span class="w"> </span><span class="n">locale</span><span class="p">,</span><span class="w"> </span><span class="n">field_name</span><span class="p">,</span><span class="w"> </span><span class="n">translated_value</span><span class="p">,</span>
+<span class="w">    </span><span class="n">source_locale</span><span class="p">,</span><span class="w"> </span><span class="n">source_hash</span><span class="p">,</span><span class="w"> </span><span class="k">version</span><span class="p">,</span><span class="w"> </span><span class="n">created_at</span><span class="p">,</span><span class="w"> </span><span class="n">updated_at</span>
+<span class="k">FROM</span><span class="w"> </span><span class="n">localization</span><span class="p">.</span><span class="n">translations</span>
+<span class="k">WHERE</span><span class="w"> </span><span class="n">db_connection</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s1">'erp'</span><span class="p">;</span>
+</code></pre></div>
+<p>Otherwise export and import the same columns. Keep <code>version</code> so open editor forms and queued jobs still detect changes.
+3. Compare the row counts per connection, then remove the old storage table once nothing reads it. If the storage database also holds translatable models, keep only that connection's rows and run <code>translatable:migrate</code> for those models.</p>
+</li>
+</ol>
+<p>A model with an explicit <code>sourceConnection</code> stores that name in <code>db_connection</code>. Copy its rows into the database that its <code>sourceFactory</code> connects to.</p>
+<h3 id="custom-repositories">Custom repositories</h3>
+<ul>
+<li><code>TranslationService::__construct()</code> receives a <code>TranslationRepositoryResolverInterface</code> instead of a repository. Its <code>forConnection($db)</code> returns the repository for the translation table on that source connection. The default is <code>TranslationRepositoryResolver</code>. A custom <code>translatable()</code> service factory passes <code>new TranslationRepositoryResolver($config)</code>. See <a href="../configuration/#override-the-service">Override the service</a>.</li>
+<li><code>fetchBatch()</code> and <code>SourceHashUpgradeRepositoryInterface::fetchAllLocales()</code> no longer receive <code>$dbConnection</code>. Each repository reads and writes the rows of one connection, identified by <code>entity_type</code>, the typed ID, <code>locale</code> and <code>field_name</code>.</li>
+<li><code>TranslationModel</code> and <code>BaseModel</code> take the connection as their first constructor argument: <code>new TranslationModel($db, $config)</code>.</li>
+<li><strong>Other drivers:</strong> the package migrations now also support PostgreSQL, SQL Server, SQLite and Oracle. An application-managed 2.x table on these drivers is adopted as created. The removal migration drops every index that contains <code>db_connection</code> and the column itself, then creates the package keys. Compare a custom table with the <a href="../database-layouts/#translation-table-layout">translation table layout</a> first.</li>
+</ul>
+<h2 id="version-210">Version 2.1.0</h2>
+<p>Version 2.1.0 keeps the translation table from 2.0.0, so no migration is needed. Update the Composer package. Without a <code>translation.requested</code> listener, reads behave as before and collect nothing.</p>
+<ul>
+<li><strong>Requested translations:</strong> register a listener for <a href="../events/#requested-translations"><code>translation.requested</code></a> to receive the missing and stale fields that reads displayed, once per request or Spark command. A queue worker calls <code>service('translatable')-&gt;flushRequestedTranslations()</code> at the end of each job. The new <code>requestedTranslationsLimit</code> setting (1000) sends a full collection early.</li>
+<li><strong>Service factories:</strong> <code>TranslationService</code> accepts an optional third <code>RequestedTranslationCollector</code> argument. An application <code>translatable()</code> factory that builds the service itself can pass <code>\Maniaba\Translatable\Config\Services::translatableRequests()</code> to share the package collector. Without it, the service collects with its own config's limit, and the end-of-request flush still sends its entries.</li>
+<li><strong>Event discovery:</strong> the package registers its flush in <code>Config/Events.php</code>. If the application disables CI4 event discovery for the package, add the <a href="../events/#requested-translations">listeners</a> for <code>post_system</code> and <code>post_command</code> to <code>app/Config/Events.php</code>.</li>
+<li><strong>Custom repositories:</strong> stale rows are reported only with their 32-character hexadecimal <code>version</code>. A custom store that omits it leaves those fields to editors.</li>
+</ul>
+<h2 id="version-200">Version 2.0.0</h2>
+<p>Version 2.0.0 keeps the translation table from 1.2.1, so no schema migration is needed. Every installation must upgrade its stored source hashes. Review the other points below if you use <code>localizedValue()</code>, a custom repository or <code>sourceLocaleField</code>.</p>
+<p>Upgrade in this order:</p>
+<ol>
+<li>If a model declares <code>sourceLocaleField</code>, <a href="#canonical-source-languages">normalize the stored languages</a> to canonical tags.</li>
+<li>Update the Composer package to <code>^2.0</code> and adapt custom repositories and <code>localizedValue()</code> calls as described below.</li>
+<li>
+<p>Deploy, then run <code>translatable:upgrade-hashes</code> for every translatable model. Until then, existing translations read as stale.</p>
+</li>
+<li>
+<p><strong>Source hash format:</strong> <code>sourceHash()</code> now produces the <a href="../reference/#values-and-freshness">v2 fingerprint</a>. A stored 1.x hash never matches it, so until the upgrade every existing translation reads as stale: the <code>fallback</code> policy displays originals and <code>use_stale</code> still displays the translation. After <a href="#canonical-source-languages">normalizing any <code>sourceLocaleField</code> values</a> and deploying, run the upgrade once for every translatable model:</p>
+<div class="highlight"><pre><span></span><code>php<span class="w"> </span>spark<span class="w"> </span>translatable:upgrade-hashes<span class="w"> </span><span class="s1">'App\Models\ArticleModel'</span><span class="w"> </span><span class="s1">'App\Models\ProductModel'</span>
+</code></pre></div>
+<p>The command resolves each model through its registered <a href="../database-layouts/#bind-a-custom-source">source factory</a> when one is configured. If the factory selects a database at runtime, set the same application context in Spark. In PHP, <code>upgradeSourceHashes()</code> accepts a model class name or an instance bound to the registered source connection.</p>
+<p>Each page of hash updates runs in a storage transaction. If an update fails, Spark reports an error and rolls back that page. Previously committed pages stay upgraded. Fix the database error and rerun the command. When the service joins an existing transaction, the caller owns its commit or rollback.</p>
+<p>The command reads the sources in primary key order in chunks of <code>batchSize</code> and loads translation metadata across all locales. The built-in repository skips the translation text. For each stored row it computes the 1.x hash of the current original. Only a row whose stored hash matches, and whose <code>version</code> is still the one it read, receives the v2 hash of the same original. The version and the translation stay unchanged. A stale translation keeps its 1.x hash and stays stale until a translator saves it again, so the upgrade never marks an outdated translation as current. Translations of sources outside <code>sourceScope</code> or soft deleted are skipped and read as stale. Rerunning the command is safe and upgrades 0 rows once everything is done. A hash captured in a form or queued job before the upgrade raises <code>SourceRevisionConflict</code> on submission. Recompute it from the reviewed text.
+- <strong>Custom repositories:</strong> <code>upgradeSourceHashes()</code> needs the new optional <code>SourceHashUpgradeRepositoryInterface</code>. Without it, the method raises <code>InvalidTranslation</code> with the <code>sourceHashUpgradeRepository</code> message.
+- <strong>Original conversion:</strong> <code>localizedValue()</code> uses the original column as is. A source column with the character set and collation of <code>translated_value</code> needs no change. For a column with another collation, a comparison such as <code>like()</code> now fails with a collation error, so pass <code>convertOriginal: true</code> for that column to keep the previous behavior. See <a href="../usage/#query-the-displayed-value">Query the displayed value</a>.
+- <strong>Custom repositories:</strong> an implementation of <code>LocalizedValueRepositoryInterface</code> must add the <code>bool $convertOriginal = false</code> parameter to <code>localizedValue()</code>.
+- <a id="canonical-source-languages"></a><strong>Canonical source languages:</strong> a <a href="../database-layouts/#store-the-source-language-per-record">per-record source language</a> must now be stored as its canonical tag, such as <code>en</code>, <code>de-CH</code> or <code>sr-Latn-RS</code>. The package no longer normalizes the column in SQL, and it raises <code>InvalidTranslation</code> with the <code>nonCanonicalSourceLocale</code> message for a row such as <code>DE_ch</code>. Normalize the values before upgrading and canonicalize them when your application writes the column.</p>
+</li>
+</ol>
+<p>List the stored spellings first. <code>BINARY</code> keeps a case-insensitive MySQL collation from hiding case differences:</p>
+<div class="highlight"><pre><span></span><code><span class="k">SELECT</span><span class="w"> </span><span class="k">DISTINCT</span><span class="w"> </span><span class="nb">BINARY</span><span class="w"> </span><span class="k">language</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="k">language</span><span class="w"> </span><span class="k">FROM</span><span class="w"> </span><span class="n">notes</span><span class="p">;</span>
+</code></pre></div>
+<p>This MySQL 8 statement normalizes a language with an optional two-letter or three-digit region, such as <code>EN</code>, <code>en_gb</code> or <code>es_419</code>. It leaves script and variant tags such as <code>sr-Latn</code> and <code>sl-rozaj</code> unchanged:</p>
+<div class="highlight"><pre><span></span><code><span class="k">UPDATE</span><span class="w"> </span><span class="n">notes</span>
+<span class="k">SET</span><span class="w"> </span><span class="k">language</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">IF</span><span class="p">(</span>
+<span class="w">    </span><span class="n">LOCATE</span><span class="p">(</span><span class="s1">'-'</span><span class="p">,</span><span class="w"> </span><span class="k">REPLACE</span><span class="p">(</span><span class="k">language</span><span class="p">,</span><span class="w"> </span><span class="s1">'_'</span><span class="p">,</span><span class="w"> </span><span class="s1">'-'</span><span class="p">))</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span>
+<span class="w">    </span><span class="k">LOWER</span><span class="p">(</span><span class="k">language</span><span class="p">),</span>
+<span class="w">    </span><span class="n">CONCAT</span><span class="p">(</span>
+<span class="w">        </span><span class="k">LOWER</span><span class="p">(</span><span class="n">SUBSTRING_INDEX</span><span class="p">(</span><span class="k">REPLACE</span><span class="p">(</span><span class="k">language</span><span class="p">,</span><span class="w"> </span><span class="s1">'_'</span><span class="p">,</span><span class="w"> </span><span class="s1">'-'</span><span class="p">),</span><span class="w"> </span><span class="s1">'-'</span><span class="p">,</span><span class="w"> </span><span class="mi">1</span><span class="p">)),</span>
+<span class="w">        </span><span class="s1">'-'</span><span class="p">,</span>
+<span class="w">        </span><span class="k">UPPER</span><span class="p">(</span><span class="n">SUBSTRING_INDEX</span><span class="p">(</span><span class="k">REPLACE</span><span class="p">(</span><span class="k">language</span><span class="p">,</span><span class="w"> </span><span class="s1">'_'</span><span class="p">,</span><span class="w"> </span><span class="s1">'-'</span><span class="p">),</span><span class="w"> </span><span class="s1">'-'</span><span class="p">,</span><span class="w"> </span><span class="o">-</span><span class="mi">1</span><span class="p">))</span>
+<span class="w">    </span><span class="p">)</span>
+<span class="p">)</span>
+<span class="k">WHERE</span><span class="w"> </span><span class="n">REGEXP_LIKE</span><span class="p">(</span><span class="k">language</span><span class="p">,</span><span class="w"> </span><span class="s1">'^[A-Za-z]{2,8}([-_]([A-Za-z]{2}|[0-9]{3}))?$'</span><span class="p">,</span><span class="w"> </span><span class="s1">'c'</span><span class="p">);</span>
+</code></pre></div>
+<p>Update tags with a script or variant, such as <code>SR_latn_rs</code>, explicitly from the listed values: <code>UPDATE notes SET language = 'sr-Latn-RS' WHERE BINARY language = 'SR_latn_rs';</code>. Run the statements in your own migration, in batches for a large table, and check the result with the first query.</p>
+<h2 id="version-121">Version 1.2.1</h2>
+<p>Version 1.2.1 keeps the translation table from 1.2.0, so no migration is needed. Update the Composer package.</p>
+<ul>
+<li><strong>Static analysis:</strong> phpstan-codeigniter schema discovery no longer opens the configured storage connection for the package migration. An analysis-only workaround that bound the translation group to an isolated SQLite connection can be removed. See <a href="../installation/#run-the-migration">Run the migration</a>.</li>
+<li><strong>Custom migrations:</strong> an application migration that extends <code>Maniaba\Translatable\Database\BaseMigration</code> now declares <code>$DBGroup = 'default'</code>. Its constructor still replaces that value with the configured storage group, so migrations and rollbacks run as before.</li>
+</ul>
+<h2 id="version-120">Version 1.2.0</h2>
+<p>Version 1.2.0 keeps the translation table from 1.1.0, so no migration is needed. Update the Composer package and review the points below.</p>
+<ul>
+<li><strong>Batch ID errors:</strong> <code>putBatch()</code> now validates every source ID, including the driver's integer range, before the first chunk writes. An invalid ID raises <code>BatchTranslationFailed</code> with that ID, and the original <code>InvalidTranslation</code> is its previous exception. Code that catches <code>InvalidTranslation</code> around <code>putBatch()</code> should catch <code>BatchTranslationFailed</code> or the shared <code>TranslationException</code> base class instead.</li>
+<li><strong>Custom repositories:</strong> <code>deleteBatch()</code> needs the new optional <code>BatchTranslationDeletionRepositoryInterface</code>. Without it, the method raises <code>InvalidTranslation</code> with the <code>batchDeletionStorage</code> message and every existing write path keeps working. See the <a href="../reference/#storage-extension">storage extension</a> reference.</li>
+</ul>
+<h2 id="version-110">Version 1.1.0</h2>
+<p>Version 1.1.0 keeps the translation table from 1.0.0, so no migration is needed. Update the Composer package and review the points below.</p>
+<ul>
+<li><strong>Null originals:</strong> a write for a field whose original is <code>NULL</code> still raises <code>InvalidTranslation</code>, but its message is now <code>nullSource</code> instead of <code>invalidSource</code>. Update any code or tests that match the message text. To translate such a field and keep the original null, declare it in <a href="../writing/#translate-a-nullable-source-field"><code>nullableSourceFields</code></a>.</li>
+<li><strong>Custom repositories:</strong> <code>localizedValue()</code> and <code>putBatch()</code> need the new optional <code>LocalizedValueRepositoryInterface</code> and <code>BatchTranslationRepositoryInterface</code>. Without them, those two methods raise <code>InvalidTranslation</code> and every existing write path keeps working. See the <a href="../reference/#storage-extension">storage extension</a> reference.</li>
+<li><strong>SQL Server and Oracle:</strong> <code>putIfMissing()</code> no longer raises <code>insertIfMissingDriver</code> on SQLSRV and OCI8. If a concurrent transaction inserts the same translation between the read and the insert, the write raises <code>StorageFailure</code> and keeps the existing row. <a href="../writing/#protect-an-existing-translation">Protect an existing translation</a> describes how to retry.</li>
+</ul>
+<h2 id="version-100">Version 1.0.0</h2>
+<p>For a new installation, follow the <a href="../installation/">installation guide</a> to configure storage and run the bundled migration.</p>
+<p>If you already use a development build, review the changes below before upgrading. CI4 records applied migrations, so an application that already ran the initial translation migration needs its own migration to bring an older table up to date. Preserve registered source connection identifiers and entity keys across application refactors. If they must change, migrate the stored identities explicitly before serving translations through the new keys.</p>
+<h2 id="update-imports-from-development-builds">Update imports from development builds</h2>
+<p>Update explicit imports and type declarations for classes that moved from the <code>Maniaba\Translatable</code> namespace before 1.0.0.</p>
+<table>
+<thead>
+<tr>
+<th>Class</th>
+<th>Namespace</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>EntityReference</code>, <code>TranslationFilterSource</code></td>
+<td><code>Maniaba\Translatable\Definition</code></td>
+</tr>
+<tr>
+<td><code>TranslatedModelWrite</code></td>
+<td><code>Maniaba\Translatable\Models</code></td>
+</tr>
+<tr>
+<td><code>TranslationDataset</code>, <code>TranslationCoverage</code></td>
+<td><code>Maniaba\Translatable\Reading</code></td>
+</tr>
+</tbody>
+</table>
+<p>These import changes require no database migration.</p>
+<h2 id="migrate-older-development-declarations">Migrate older development declarations</h2>
+<p>Move source declarations from <code>Config\Translatable::$entities</code> and entity attributes to <code>#[Translatable]</code> on the source model. Keep the original <code>key</code> and <code>sourceConnection</code> values. Recreate service references from the model with <code>reference($model, $id)</code> so they carry the model class. Existing translation rows keep their identities.</p>
+<h2 id="convert-stored-primary-keys">Convert stored primary keys</h2>
+<p>The initial migration creates a numeric <code>entity_id</code> and a text <code>entity_id_string</code>. For an older table with a single ID column, preserve the translations before changing the schema and use each source model's declared key type when transferring its rows. A text key like <code>00042</code> belongs in <code>entity_id_string</code> and retains its leading zeros. Keep the inactive column <code>NULL</code>. Review the <a href="../usage/#identifier-schema">identifier schema</a> before using translation filters.</p>
+<p>In model attributes and explicit <code>EntityReference</code> construction, replace <code>primaryKeyType: 'string'</code> with <code>primaryKeyType: PrimaryKeyTypeEnum::String</code> and <code>primaryKeyType: 'integer'</code> with <code>primaryKeyType: PrimaryKeyTypeEnum::Integer</code>. Applications reading <code>EntityReference::$primaryKeyType</code> now receive the enum and can use <code>-&gt;value</code> for its string representation.</p>
+<p>Update imports and type hints for the public enums to <code>PrimaryKeyTypeEnum</code> and <code>StalePolicyEnum</code> in <code>Maniaba\Translatable\Enums</code>.</p>
+<h2 id="update-translation-filter-calls">Update translation filter calls</h2>
+<p>Move the locale from the first to the last argument in positional calls to <code>whereTranslation()</code> and <code>likeTranslation()</code>. For example, use <code>whereTranslation('title', 'Anleitung', locale: 'de')</code> or <code>likeTranslation('title', 'Anleitung', 'after', locale: 'de')</code>. Omit the locale to use the locale resolved by the package.</p>
+<p>Run the development schema check after updating models that filter by translated text. The source and storage must share a CI4 connection for SQL filters. If the app uses dedicated translation storage, the service can still localize previously selected results.</p>
+<h2 id="add-translation-versions-to-an-existing-development-table">Add translation versions to an existing development table</h2>
+<p>If your table predates guarded edits, add the <code>version</code> column from the initial migration. Preserve your rows, add a 32-character ASCII column with exact comparison and populate it with opaque version tokens before enforcing the non-null constraint and upgrading the application. New writes replace those tokens.</p>
+<h2 id="update-a-custom-translation-repository">Update a custom translation repository</h2>
+<p>Add <code>PrimaryKeyTypeEnum $primaryKeyType</code> as the required sixth parameter of your <code>fetchBatch()</code> method. Use the supplied type to interpret the IDs passed by a dataset. Implement the <a href="../reference/#storage-extension">optional repository interfaces</a> for SQL filters and schema checks, shared transactions or guarded writes as needed.</p>
+<h2 id="convert-timestamps-from-earlier-development-builds">Convert timestamps from earlier development builds</h2>
+<p>Earlier development builds wrote translation timestamps in UTC. If you keep those rows in an application that uses another timezone, convert their <code>created_at</code> and <code>updated_at</code> values to the application's timezone before mixing them with new writes.</p>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+    
+      
+      <nav class="md-footer__inner md-grid" aria-label="Footer" >
+        
+          
+          <a href="../verification/" class="md-footer__link md-footer__link--prev" aria-label="Previous: Verification">
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+            </div>
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Previous
+              </span>
+              <div class="md-ellipsis">
+                Verification
+              </div>
+            </div>
+          </a>
+        
+        
+      </nav>
+    
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "..", "features": ["content.action.edit", "content.code.copy", "navigation.footer", "navigation.top", "search.highlight"], "search": "../assets/javascripts/workers/search.2c215733.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": {"provider": "mike"}}</script>
+    
+    
+      <script src="../assets/javascripts/bundle.79ae519e.min.js"></script>
+      
+    
+  </body>
+</html>
