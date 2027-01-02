@@ -108,6 +108,31 @@ final class TranslationDataset
         return $this->resolve($reference, $field, $locale, false, true)['translation'];
     }
 
+    /**
+     * Return the stored row for the exact target locale, regardless of its source hash.
+     *
+     * Write flows use it to find stale rows to remove and the `version` to pass to the guards of `putBatch()` and
+     * `deleteBatch()`. It reads the batch that the other dataset reads load, applies no locale fallback and records
+     * no requested translation. It returns a copy, or null for the source locale or when no row is stored. Compare
+     * `source_hash` with `TranslationService::sourceHash()`, or use `coverage()`, to tell whether the row is stale.
+     */
+    public function stored(EntityReference $reference, string $field, ?string $locale = null): ?Translation
+    {
+        $key    = $this->key($reference);
+        $entry  = $this->member($key, $field);
+        $target = $this->locales->resolve($locale);
+        if ($target === $entry['sourceLocale']) {
+            return null;
+        }
+
+        $this->locales->target($target);
+        $this->load($target);
+        $row = $this->loaded[$target][$key][$field] ?? null;
+
+        // A copy keeps a caller's edits, such as a draft value, out of the batch that later reads reuse.
+        return $row === null ? null : clone $row;
+    }
+
     public function coverage(EntityReference $reference, string $field, ?string $locale = null): TranslationCoverage
     {
         $resolved = $this->resolve($reference, $field, $locale, true, false);
@@ -212,16 +237,7 @@ final class TranslationDataset
     private function resolve(EntityReference $reference, string $field, ?string $locale, bool $fallback, bool $request): array
     {
         $key   = $this->key($reference);
-        $entry = $this->entries[$key] ?? throw InvalidTranslation::because('datasetMember');
-        if (! in_array($field, $entry['fields'], true)) {
-            throw InvalidTranslation::because('invalidField', [$field]);
-        }
-        if (! array_key_exists($field, $entry['original'])) {
-            throw IncompleteProjection::because('incompleteProjection', [$field]);
-        }
-        if ($entry['sourceLocale'] === null) {
-            throw IncompleteProjection::because('incompleteProjection', [$entry['localeColumn'] ?? '']);
-        }
+        $entry = $this->member($key, $field);
 
         $original = $entry['original'][$field];
         if ($original !== null && (! is_string($original) || ! mb_check_encoding($original, 'UTF-8'))) {
@@ -297,6 +313,27 @@ final class TranslationDataset
         } elseif ($requested->listening()) {
             $requested->record(new RequestedTranslation($reference, $field, $locale, $status, $sourceLocale, $hash, $version));
         }
+    }
+
+    /**
+     * The dataset entry of a member with a registered field, its projected original and its source language.
+     *
+     * @return array{reference: EntityReference, original: array<string, mixed>, fields: list<string>, sourceLocale: string, localeColumn: ?string, database: int}
+     */
+    private function member(string $key, string $field): array
+    {
+        $entry = $this->entries[$key] ?? throw InvalidTranslation::because('datasetMember');
+        if (! in_array($field, $entry['fields'], true)) {
+            throw InvalidTranslation::because('invalidField', [$field]);
+        }
+        if (! array_key_exists($field, $entry['original'])) {
+            throw IncompleteProjection::because('incompleteProjection', [$field]);
+        }
+        if ($entry['sourceLocale'] === null) {
+            throw IncompleteProjection::because('incompleteProjection', [$entry['localeColumn'] ?? '']);
+        }
+
+        return $entry;
     }
 
     private function load(string $locale): void
