@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- New `translation.requested` event with a `TranslationsRequested` payload. It lists the fields and locales whose translation a read needed but found missing or stale, once per request or Spark command, so an application can queue translations only for content that is actually requested. Each `RequestedTranslation` carries the source reference, status, source locale, source hash and stale row version for a guarded write. Entries are collected only while a listener is registered. `coverage()`, source-locale reads, empty originals and `localizedValue()` SQL are not recorded. Long-running workers call `TranslationService::flushRequestedTranslations()`, and the new `requestedTranslationsLimit` setting (1000) sends a full collection early. See [Requested translations](docs/events.md#requested-translations).
+
 ## 2.0.0
 
 This major release simplifies the SQL behind `localizedValue()` and replaces the JSON-based source fingerprint with a plain byte format. Stored translations keep their schema, but every installation must upgrade its stored source hashes after deploying, and models with `sourceLocaleField` must store canonical locale tags. See [Upgrading](docs/upgrading.md#version-200).

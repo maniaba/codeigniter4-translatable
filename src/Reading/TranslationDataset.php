@@ -43,6 +43,7 @@ final class TranslationDataset
         private readonly Locales $locales,
         private readonly int $batchSize,
         private readonly StalePolicyEnum $stalePolicy,
+        private readonly ?RequestedTranslationCollector $requested = null,
     ) {
     }
 
@@ -95,12 +96,12 @@ final class TranslationDataset
 
     public function getTranslation(EntityReference $reference, string $field, ?string $locale = null): ?string
     {
-        return $this->resolve($reference, $field, $locale, false)['translation'];
+        return $this->resolve($reference, $field, $locale, false, true)['translation'];
     }
 
     public function coverage(EntityReference $reference, string $field, ?string $locale = null): TranslationCoverage
     {
-        $resolved = $this->resolve($reference, $field, $locale, true);
+        $resolved = $this->resolve($reference, $field, $locale, true, false);
 
         return new TranslationCoverage($resolved['requestedLocale'], $resolved['status'], $resolved['displayLocale']);
     }
@@ -110,7 +111,7 @@ final class TranslationDataset
      */
     public function withFallback(EntityReference $reference, string $field, ?string $locale = null): ?string
     {
-        return $this->resolve($reference, $field, $locale, true)['translation'];
+        return $this->resolve($reference, $field, $locale, true, true)['translation'];
     }
 
     /**
@@ -199,7 +200,7 @@ final class TranslationDataset
     /**
      * @return array{requestedLocale: string, status: TranslationStatusEnum, displayLocale: string, translation: ?string}
      */
-    private function resolve(EntityReference $reference, string $field, ?string $locale, bool $fallback): array
+    private function resolve(EntityReference $reference, string $field, ?string $locale, bool $fallback, bool $request): array
     {
         $key   = $this->key($reference);
         $entry = $this->entries[$key] ?? throw InvalidTranslation::because('datasetMember');
@@ -228,6 +229,7 @@ final class TranslationDataset
         $candidates = $fallback ? [$target, ...$this->locales->fallbacks($target)] : [$target];
 
         $result['status'] = TranslationStatusEnum::Missing;
+        $stored           = null;
 
         foreach ($candidates as $candidate) {
             if ($candidate === $entry['sourceLocale']) {
@@ -243,6 +245,7 @@ final class TranslationDataset
             $current = $translation->source_hash === $hash;
             if ($candidate === $target) {
                 $result['status'] = $current ? TranslationStatusEnum::Current : TranslationStatusEnum::Stale;
+                $stored           = $translation;
             }
             if ($current || $this->stalePolicy === StalePolicyEnum::UseStale) {
                 $result['displayLocale'] = $candidate;
@@ -250,6 +253,20 @@ final class TranslationDataset
 
                 break;
             }
+        }
+
+        // Report a value read for display that lacks a current translation. An empty original needs none.
+        if ($request && $original !== null && $original !== '' && $result['status'] !== TranslationStatusEnum::Current
+            && $this->requested?->listening() === true) {
+            $this->requested->record(new RequestedTranslation(
+                $entry['reference'],
+                $field,
+                $target,
+                $result['status'],
+                $entry['sourceLocale'],
+                $hash,
+                $stored?->version,
+            ));
         }
 
         return $result;

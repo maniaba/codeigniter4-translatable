@@ -9,6 +9,7 @@ use CodeIgniter\Database\RawSql;
 use CodeIgniter\Entity\Entity;
 use CodeIgniter\Events\Events;
 use CodeIgniter\Model;
+use Maniaba\Translatable\Config\Services;
 use Maniaba\Translatable\Config\Translatable;
 use Maniaba\Translatable\Contracts\BatchTranslationDeletionRepositoryInterface;
 use Maniaba\Translatable\Contracts\BatchTranslationRepositoryInterface;
@@ -37,6 +38,7 @@ use Maniaba\Translatable\Exceptions\SourceRevisionConflict;
 use Maniaba\Translatable\Exceptions\StorageFailure;
 use Maniaba\Translatable\Exceptions\TranslationException;
 use Maniaba\Translatable\Locale\Locales;
+use Maniaba\Translatable\Reading\RequestedTranslationCollector;
 use Maniaba\Translatable\Reading\TranslationBinding;
 use Maniaba\Translatable\Reading\TranslationDataset;
 use stdClass;
@@ -46,13 +48,16 @@ final readonly class TranslationService
     private EntityRegistry $registry;
     private Locales $locales;
     private StalePolicyEnum $stalePolicy;
+    private RequestedTranslationCollector $requested;
 
     public function __construct(
         private TranslationRepositoryInterface $repository,
         private Translatable $config,
+        ?RequestedTranslationCollector $requested = null,
     ) {
-        $this->registry = new EntityRegistry($config);
-        $this->locales  = new Locales($config);
+        $this->requested = $requested ?? Services::translatableRequests();
+        $this->registry  = new EntityRegistry($config);
+        $this->locales   = new Locales($config);
         if ($config->maxValueBytes < 1) {
             throw InvalidTranslation::because('invalidConfig', ['maxValueBytes']);
         }
@@ -133,6 +138,17 @@ final readonly class TranslationService
         }
 
         return $dataset;
+    }
+
+    /**
+     * Send the missing and stale translations requested so far in one TranslationsRequested event.
+     *
+     * The package flushes automatically after each HTTP request and Spark command. Call this at the end
+     * of a long-running job, such as a queue worker's job, to report that job's reads.
+     */
+    public function flushRequestedTranslations(): int
+    {
+        return $this->requested->flush();
     }
 
     public function reference(Model $model, int|string $id): EntityReference
@@ -919,7 +935,7 @@ final readonly class TranslationService
 
     private function emptyDataset(): TranslationDataset
     {
-        return new TranslationDataset($this->repository, $this->locales, $this->config->batchSize, $this->stalePolicy);
+        return new TranslationDataset($this->repository, $this->locales, $this->config->batchSize, $this->stalePolicy, $this->requested);
     }
 
     /**
