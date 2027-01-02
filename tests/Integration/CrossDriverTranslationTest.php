@@ -24,6 +24,7 @@ use Maniaba\Translatable\Enums\FilterDriverEnum;
 use Maniaba\Translatable\Enums\TranslationStatusEnum;
 use Maniaba\Translatable\Events\TranslationDeleted;
 use Maniaba\Translatable\Events\TranslationSaved;
+use Maniaba\Translatable\Events\TranslationsRequested;
 use Maniaba\Translatable\Exceptions\BatchTranslationFailed;
 use Maniaba\Translatable\Exceptions\InvalidTranslation;
 use Maniaba\Translatable\Exceptions\StorageFailure;
@@ -134,6 +135,79 @@ final class CrossDriverTranslationTest extends CIUnitTestCase
         // The original passes through the entity getter, which upper-cases it.
         $this->assertSame('PRVI IZMIJENJEN', $entity->translated('title', 'de'));
         $this->assertNull($entity->getTranslation('title', 'de'));
+    }
+
+    #[DataProvider('provideDrivers')]
+    #[PreserveGlobalState(false)]
+    #[RunInSeparateProcess]
+    public function testAWriteIsPreparedFromTheStoredRowsOfADataset(string $driver): void
+    {
+        [$db, $service, $model, $config] = $this->boot($driver);
+        $config->batchSize               = 2;
+
+        foreach ([1, 2, 3] as $id) {
+            $service->put($service->reference($model, $id), 'en', 'title', "Title {$id}");
+        }
+        // The original of record 2 changes, so its translation is stale and no longer displayed.
+        $this->assertTrue($db->table('probe_num')->where('source_id', 2)->update(['title' => 'Drugi novi']));
+
+        $requested = 0;
+        $onRequest = static function () use (&$requested): void {
+            $requested++;
+        };
+        $table   = $db->prefixTable('translations');
+        $selects = 0;
+        $onQuery = static function (Query $query) use (&$selects, $table): void {
+            if (str_contains($query->getQuery(), $table) && preg_match('/\A\s*SELECT\b/i', $query->getQuery()) === 1) {
+                $selects++;
+            }
+        };
+        Events::on(TranslationsRequested::name(), $onRequest);
+        Events::on('DBQuery', $onQuery);
+
+        try {
+            // An editor cleared record 2 and changed records 1 and 3. The stored rows give the removals and guards.
+            $rows    = $model->asArray()->orderBy('source_id')->findAll();
+            $dataset = $service->dataset($model, $rows);
+            $cleared = [2 => true];
+            $remove  = [];
+            $guards  = [];
+
+            foreach ($rows as $row) {
+                $id     = (int) $row['source_id'];
+                $stored = $dataset->stored($service->reference($model, $id), 'title', 'en');
+                $this->assertNotNull($stored);
+                $fresh = hash_equals(TranslationService::sourceHash('bs', $row['title']), $stored->source_hash);
+                $this->assertSame($id !== 2, $fresh);
+                if (isset($cleared[$id])) {
+                    $remove[$id] = ['title'];
+                }
+                $guards[$id]['title'] = $stored->version;
+            }
+            // Three records in chunks of two need two translation reads and no read per record.
+            $this->assertSame(2, $selects);
+        } finally {
+            Events::removeListener('DBQuery', $onQuery);
+        }
+
+        try {
+            $this->assertSame([2 => ['title']], $service->deleteBatch($model, 'en', $remove, array_intersect_key($guards, $remove)));
+            $values = [1 => ['title' => 'Title 1 edited'], 3 => ['title' => 'Title 3 edited']];
+            // Oracle cannot update the matched version in CI4's MERGE, so its batch update runs without the guard.
+            $versions = FilterDriverEnum::supportsVersionedBatchUpdate($driver) ? array_intersect_key($guards, $values) : [];
+            $service->putBatch($model, 'en', $values, expectedVersions: $versions);
+            $this->assertSame(0, $requested);
+            $this->assertSame(0, $service->flushRequestedTranslations());
+        } finally {
+            Events::removeListener(TranslationsRequested::name(), $onRequest);
+        }
+
+        $this->assertNull($service->find($service->reference($model, 2), 'en', 'title'));
+        $this->assertSame('Title 3 edited', $service->find($service->reference($model, 3), 'en', 'title')?->translated_value);
+        // A bound entity offers the same read.
+        $entity = $model->find(1);
+        $this->assertSame('Title 1 edited', $entity->storedTranslation('title', 'en')?->translated_value);
+        $this->assertNull($entity->storedTranslation('title', 'bs'));
     }
 
     #[DataProvider('provideDrivers')]

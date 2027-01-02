@@ -91,7 +91,7 @@ Obtain `Maniaba\Translatable\TranslationService` with `service('translatable')`.
 
 ## Entities and datasets
 
-Use `UseTranslatableTrait` on a CI4 entity to expose `translationReference()`, `getTranslation($field, $locale = null)`, `translated($field, $locale = null)` and `toLocalizedArray($locale = null)`. See the [read-method comparison](reading.md#pick-the-right-read-method) for return values and fallback. `TranslatableEntityInterface` lets application code type-hint entities that support these localized methods and binding.
+Use `UseTranslatableTrait` on a CI4 entity to expose `translationReference()`, `getTranslation($field, $locale = null)`, `translated($field, $locale = null)`, `toLocalizedArray($locale = null)` and, since 3.1.0, `storedTranslation($field, $locale = null)`. See the [read-method comparison](reading.md#pick-the-right-read-method) for return values and fallback. `TranslatableEntityInterface` lets application code type-hint entities that support these localized methods and binding.
 
 Import `TranslationDataset` and `TranslationCoverage` from `Maniaba\Translatable\Reading` when explicitly typing deferred results or coverage. `RequestedTranslation` in the same namespace describes an entry of the [`translation.requested` event](events.md#requested-translations). The shared `service('translatableRequests')` collects those entries for `service('translatable')`.
 

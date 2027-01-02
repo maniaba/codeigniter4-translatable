@@ -149,6 +149,8 @@ Both guards join an existing transaction on the source model's connection. The d
 
 ## Save multiple records
 
+To build the field map and the guards from rows you already selected, read each stored row with [`stored()`](reading.md#read-the-stored-row-before-a-write) on one dataset. It costs one translation query per chunk of `batchSize` records instead of a `find()` per record, includes stale rows that an editor cleared, and reports no requested translation.
+
 `putBatch()` is available since 1.1.0. The built-in repository requires transactional tables, and it writes on the source model's connection. Unguarded fields work with every driver in the [filter driver list](usage.md#filter-records-by-stored-translations). A version token guard requires MySQLi, SQLite3, Postgre or SQLSRV, because Oracle cannot update the matched version in the `MERGE` that CI4 compiles for `updateBatch()`. A null version guard (create only) works with every filter driver. MySQLi, SQLite3 and Postgre skip an existing row in the insert statement. SQLSRV and OCI8 have no duplicate-key no-op in CI4, so the repository first reads the requested identities through the typed identity index and inserts only the missing rows. On these two drivers a concurrent insert of the same identity between that read and the insert fails the batch with `StorageFailure` instead of `TranslationVersionConflict`; retry the transaction. Authorize the IDs and fields before calling the service. The service checks the registered source scope, soft deletion, field rules and each row's source language.
 
 ```php
