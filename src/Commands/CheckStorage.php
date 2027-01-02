@@ -32,14 +32,18 @@ final class CheckStorage extends BaseCommand
 
         try {
             foreach (service('translatable')->storageConnections($params) as [$name, $db]) {
-                $pending = (new StorageMigrations($db, $name))->pending();
-                if ($pending === []) {
+                $migrations = new StorageMigrations($db, $name);
+                $pending    = $migrations->pending();
+                $missing    = $pending === [] ? $migrations->missingColumns() : [];
+                if ($pending === [] && $missing === []) {
                     CLI::write(lang('Translatable.storageCurrent', [$name, $db->getDatabase()]), 'green');
 
                     continue;
                 }
 
-                CLI::error(lang('Translatable.storageOutdated', [$name, $db->getDatabase(), implode(', ', $pending)]));
+                CLI::error($pending !== []
+                    ? lang('Translatable.storageOutdated', [$name, $db->getDatabase(), implode(', ', $pending)])
+                    : lang('Translatable.storageColumns', [$name, $db->getDatabase(), implode(', ', $missing)]));
                 $status = EXIT_ERROR;
             }
         } catch (DatabaseException|TranslationException $e) {

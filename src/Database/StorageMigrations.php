@@ -50,6 +50,27 @@ final readonly class StorageMigrations
         if ($pending !== []) {
             throw StorageFailure::because('storageIncomplete', [$this->group, $this->db->getDatabase(), implode(', ', $pending)]);
         }
+
+        // An adopted application-managed table counts as created, so its layout is checked as well.
+        $missing = $this->missingColumns();
+        if ($missing !== []) {
+            throw StorageFailure::because('storageColumns', [$this->group, $this->db->getDatabase(), implode(', ', $missing)]);
+        }
+    }
+
+    /**
+     * Package columns absent from an existing table. A missing table is reported by pending() instead.
+     *
+     * @return list<string>
+     */
+    public function missingColumns(): array
+    {
+        $table = config('Translatable')->table;
+        if (! $this->db->tableExists($this->db->DBPrefix . $table, false)) {
+            return [];
+        }
+
+        return (new TranslationSchema($this->db, $table))->missingColumns();
     }
 
     /**

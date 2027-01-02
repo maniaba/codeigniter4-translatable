@@ -294,6 +294,35 @@ final class CrossDriverTranslationTest extends CIUnitTestCase
     #[DataProvider('provideDrivers')]
     #[PreserveGlobalState(false)]
     #[RunInSeparateProcess]
+    public function testStorageCommandsReportMissingPackageColumns(string $driver): void
+    {
+        [$db] = $this->boot($driver);
+        // An application-managed table without the version and timestamp columns.
+        $forge = Database::forge($db);
+        $forge->dropTable('translations');
+        $forge->addField([
+            'id'               => ['type' => 'INT', 'auto_increment' => true],
+            'entity_type'      => ['type' => 'VARCHAR', 'constraint' => 128],
+            'entity_id'        => ['type' => 'INT', 'null' => true],
+            'entity_id_string' => ['type' => 'VARCHAR', 'constraint' => 128, 'null' => true],
+            'locale'           => ['type' => 'VARCHAR', 'constraint' => 64],
+            'field_name'       => ['type' => 'VARCHAR', 'constraint' => 128],
+            'translated_value' => ['type' => 'VARCHAR', 'constraint' => 1000],
+            'source_locale'    => ['type' => 'VARCHAR', 'constraint' => 64],
+            'source_hash'      => ['type' => 'VARCHAR', 'constraint' => 64],
+        ]);
+        $forge->addPrimaryKey('id');
+        $this->assertTrue($forge->createTable('translations'));
+        $expected = lang('Translatable.storageColumns', ['indexedFilters', $db->getDatabase(), 'version, created_at, updated_at']);
+
+        $this->assertSame([EXIT_ERROR, $expected], $this->spark('translatable:check-storage'));
+        $this->assertSame([EXIT_ERROR, $expected], $this->spark('translatable:migrate'));
+        $this->assertSame(['version', 'created_at', 'updated_at'], (new StorageMigrations($db, 'indexedFilters'))->missingColumns());
+    }
+
+    #[DataProvider('provideDrivers')]
+    #[PreserveGlobalState(false)]
+    #[RunInSeparateProcess]
     public function testSparkCommandsAdoptCreateAndCheckTheTable(string $driver): void
     {
         [$db, $service, $model] = $this->boot($driver);
