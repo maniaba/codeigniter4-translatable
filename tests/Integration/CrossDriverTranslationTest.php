@@ -13,6 +13,7 @@ use CodeIgniter\Model;
 use CodeIgniter\Test\CIUnitTestCase;
 use CodeIgniter\Test\Filters\CITestStreamFilter;
 use Config\Database;
+use Config\Migrations;
 use Config\Services;
 use Maniaba\Translatable\Attributes\Translatable as TranslationAttribute;
 use Maniaba\Translatable\Config\Translatable;
@@ -350,6 +351,61 @@ final class CrossDriverTranslationTest extends CIUnitTestCase
     #[DataProvider('provideDrivers')]
     #[PreserveGlobalState(false)]
     #[RunInSeparateProcess]
+    public function testStorageCommandsRejectMissingPackageColumnsWithoutChanges(string $driver): void
+    {
+        [$db]  = $this->boot($driver);
+        $forge = Database::forge($db);
+        $base  = [
+            'id'               => ['type' => 'INT', 'auto_increment' => true],
+            'entity_type'      => ['type' => 'VARCHAR', 'constraint' => 128],
+            'entity_id'        => ['type' => 'INT', 'null' => true],
+            'entity_id_string' => ['type' => 'VARCHAR', 'constraint' => 128, 'null' => true],
+            'locale'           => ['type' => 'VARCHAR', 'constraint' => 64],
+            'field_name'       => ['type' => 'VARCHAR', 'constraint' => 128],
+            'translated_value' => ['type' => 'VARCHAR', 'constraint' => 1000],
+            'source_locale'    => ['type' => 'VARCHAR', 'constraint' => 64],
+            'source_hash'      => ['type' => 'VARCHAR', 'constraint' => 64],
+        ];
+        $row = ['entity_type' => 'probe_num', 'entity_id' => 1, 'locale' => 'de', 'field_name' => 'title', 'translated_value' => 'Titel', 'source_locale' => 'bs', 'source_hash' => str_repeat('a', 64)];
+
+        // An application-managed table without the version and timestamps, and a 2.x table that also keeps db_connection.
+        foreach (['application' => false, '2.x' => true] as $layout => $legacy) {
+            $forge->dropTable('translations', true);
+            $forge->addField($legacy ? ['db_connection' => ['type' => 'VARCHAR', 'constraint' => 64]] + $base : $base);
+            $forge->addPrimaryKey('id');
+            $forge->addKey($legacy ? ['db_connection', 'entity_type', 'entity_id'] : ['entity_type', 'entity_id'], false, false, 'lookup');
+            $this->assertTrue($forge->createTable('translations'), $layout);
+            $this->assertTrue($db->table('translations')->insert(($legacy ? ['db_connection' => 'indexedFilters'] : []) + $row), $layout);
+            $before = $this->tableState($db);
+
+            $expected = lang('Translatable.storageColumns', ['indexedFilters', $db->getDatabase(), 'version, created_at, updated_at']);
+            $this->assertSame([EXIT_ERROR, $expected], $this->spark('translatable:check-storage'), $layout);
+            $this->assertSame([EXIT_ERROR, $expected], $this->spark('translatable:migrate'), $layout);
+            // The rejected table keeps its columns, data, indexes and migration history.
+            $this->assertSame($before, $this->tableState($db), $layout);
+        }
+
+        if ($driver !== 'Postgre') {
+            return;
+        }
+
+        // PostgreSQL: a same-named table with every column in another schema, or a quoted "VERSION", is not the table.
+        $schema = 'other_' . bin2hex(random_bytes(3));
+        $other  = $db->escapeIdentifiers($schema) . '.' . $db->escapeIdentifiers($db->prefixTable('translations'));
+        $db->query('CREATE SCHEMA ' . $db->escapeIdentifiers($schema));
+
+        try {
+            $db->query("CREATE TABLE {$other} (" . implode(', ', array_map(static fn (string $column): string => '"' . $column . '" TEXT', TranslationSchema::COLUMNS)) . ')');
+            $db->query('ALTER TABLE ' . $db->escapeIdentifiers($db->prefixTable('translations')) . ' ADD COLUMN "VERSION" TEXT');
+            $this->assertSame(['version', 'created_at', 'updated_at'], (new StorageMigrations($db, 'indexedFilters'))->missingColumns());
+        } finally {
+            $db->query('DROP SCHEMA ' . $db->escapeIdentifiers($schema) . ' CASCADE');
+        }
+    }
+
+    #[DataProvider('provideDrivers')]
+    #[PreserveGlobalState(false)]
+    #[RunInSeparateProcess]
     public function testSparkCommandsAdoptCreateAndCheckTheTable(string $driver): void
     {
         [$db, $service, $model] = $this->boot($driver);
@@ -400,6 +456,30 @@ final class CrossDriverTranslationTest extends CIUnitTestCase
         ]) === 3);
 
         return [$db, service('translatable'), new CrossDriverNote(), $config];
+    }
+
+    /**
+     * Columns, rows, index names and package history of the translation table, to compare before and after a command.
+     *
+     * @param BaseConnection<mixed, mixed> $db
+     *
+     * @return array<string, mixed>
+     */
+    private function tableState(BaseConnection $db): array
+    {
+        $db->resetDataCache();
+        $history = config(Migrations::class)->table;
+        $indexes = array_keys($db->getIndexData('translations'));
+        sort($indexes);
+
+        return [
+            'columns' => $db->getFieldNames('translations'),
+            'rows'    => $db->table('translations')->orderBy('id')->get()->getResultArray(),
+            'indexes' => $indexes,
+            'history' => $db->tableExists($db->DBPrefix . $history, false)
+                ? $db->table($history)->where('namespace', StorageMigrations::NAMESPACE)->countAllResults()
+                : 0,
+        ];
     }
 
     /**

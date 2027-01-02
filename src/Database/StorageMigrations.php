@@ -37,6 +37,8 @@ final readonly class StorageMigrations
      */
     public function migrate(): void
     {
+        // Reject an existing table with another layout before the history or the table changes.
+        $this->assertColumns();
         $runner = $this->runner();
         $runner->setSilent(false);
         $this->reconcile($runner);
@@ -50,6 +52,31 @@ final readonly class StorageMigrations
         if ($pending !== []) {
             throw StorageFailure::because('storageIncomplete', [$this->group, $this->db->getDatabase(), implode(', ', $pending)]);
         }
+
+        $this->assertColumns();
+    }
+
+    private function assertColumns(): void
+    {
+        $missing = $this->missingColumns();
+        if ($missing !== []) {
+            throw StorageFailure::because('storageColumns', [$this->group, $this->db->getDatabase(), implode(', ', $missing)]);
+        }
+    }
+
+    /**
+     * Package columns absent from an existing table. A missing table is reported by pending() instead.
+     *
+     * @return list<string>
+     */
+    public function missingColumns(): array
+    {
+        $table = config('Translatable')->table;
+        if (! $this->db->tableExists($this->db->DBPrefix . $table, false)) {
+            return [];
+        }
+
+        return (new TranslationSchema($this->db, $table))->missingColumns();
     }
 
     /**

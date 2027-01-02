@@ -11,6 +11,7 @@ use CodeIgniter\Test\CIUnitTestCase;
 use Config\Database;
 use Maniaba\Translatable\Config\Translatable;
 use Maniaba\Translatable\Database\BaseMigration;
+use Maniaba\Translatable\Database\TranslationSchema;
 use Maniaba\Translatable\Exceptions\InvalidTranslation;
 use Maniaba\Translatable\Repositories\TranslationRepositoryResolver;
 use Maniaba\Translatable\TranslationService;
@@ -66,6 +67,14 @@ final class MigrationGroupTest extends CIUnitTestCase
 
         $this->assertSame('analysisSqlite', $migration->getDBGroup());
         $this->assertSame(Database::connect('analysisSqlite'), $this->getPrivateProperty($migration, 'db'));
+    }
+
+    public function testOnlySqliteOlderThan335CannotDropTheConnectionColumn(): void
+    {
+        $this->assertFalse(TranslationSchema::dropsColumns('SQLite3', '3.34.1'));
+        $this->assertTrue(TranslationSchema::dropsColumns('SQLite3', TranslationSchema::SQLITE_DROP_COLUMN));
+        $this->assertTrue(TranslationSchema::dropsColumns('SQLite3', '3.53.4'));
+        $this->assertTrue(TranslationSchema::dropsColumns('MySQLi', '5.7.0'));
     }
 
     public function testTheRemovedStorageGroupIsRejected(): void
