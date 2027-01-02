@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Development: the new `CrossDriverTranslationTest` runs model writes, transactions, events, datasets, guarded batch deletions, a concurrent edit and the storage commands on MySQL, SQLite, PostgreSQL, SQL Server and Oracle. The CI driver matrix runs the PHPUnit group `drivers`. See [Verification](docs/verification.md).
+
 ## 3.0.0
 
 This major release stores translations on each source model's connection. Each database that holds translatable models has its own translation table, without the `db_connection` column, and the package migrations now support MySQL, PostgreSQL, SQL Server, SQLite and Oracle. Existing tables need a migration during a short maintenance window. See [Upgrading](docs/upgrading.md#version-300).

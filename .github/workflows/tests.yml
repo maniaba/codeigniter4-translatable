@@ -64,9 +64,9 @@ jobs:
       - run: composer test -- --fail-on-skipped
         env:
           database_tests_port: ${{ job.services.mysql.ports[3306] }}
-      - name: Check SQLite filter plans
+      - name: Run the driver tests on SQLite
         if: matrix.php == '8.3'
-        run: vendor/bin/phpunit --fail-on-skipped tests/Integration/IndexedTranslationFiltersTest.php
+        run: vendor/bin/phpunit --fail-on-skipped --group drivers
         env:
           database_tests_DBDriver: SQLite3
           database_tests_database: ':memory:'
@@ -147,8 +147,8 @@ jobs:
           docker exec -e SQLCMDPASSWORD="$database_tests_password" "${{ job.services.sqlserver.id }}" \
             /opt/mssql-tools18/bin/sqlcmd -b -C -S localhost -U sa \
             -Q 'CREATE DATABASE translations COLLATE Latin1_General_100_CS_AS_SC_UTF8;'
-      - name: Check schema and filter plans
-        run: vendor/bin/phpunit --fail-on-skipped tests/Integration/IndexedTranslationFiltersTest.php
+      - name: Run the driver tests
+        run: vendor/bin/phpunit --fail-on-skipped --group drivers
         env:
           database_tests_port: ${{ job.services.postgres.ports[5432] || job.services.sqlserver.ports[1433] || job.services.oracle.ports[1521] }}
           database_tests_DSN: ${{ matrix.driver == 'OCI8' && format('//127.0.0.1:{0}/FREEPDB1', job.services.oracle.ports[1521]) || '' }}
