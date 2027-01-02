@@ -993,7 +993,7 @@
 </code></pre></div>
 <p>CI4 discovers the package service, config, language files and migration from its Composer namespace. Use <code>config('Translatable')</code> and <code>service('translatable')</code> so CI4 can resolve application overrides. See <a href="../configuration/">Configuration</a> for Registrar and service examples.</p>
 <h2 id="run-the-migration">Run the migration</h2>
-<p>List every translatable model of the application. The command resolves each model's connection, including a registered <a href="../database-layouts/#bind-a-custom-source">source factory</a>, and applies the missing package migrations once per connection.</p>
+<p>List every translatable model of the application. <code>translatable:migrate</code> and <code>translatable:check-storage</code> are available since 3.0.0. The command resolves each model's connection, including a registered <a href="../database-layouts/#bind-a-custom-source">source factory</a>, and applies the missing package migrations once per connection.</p>
 <div class="highlight"><pre><span></span><code>php<span class="w"> </span>spark<span class="w"> </span>translatable:migrate<span class="w"> </span><span class="s1">'App\Models\ArticleModel'</span><span class="w"> </span><span class="s1">'App\Models\ProductModel'</span>
 </code></pre></div>
 <p>Each database keeps its own CI4 migration history, so the command is safe to repeat. Source tables belong to the application and are created by its own migrations. In a deployment, check that no connection lags behind:</p>
