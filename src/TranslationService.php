@@ -242,11 +242,12 @@ final readonly class TranslationService
     }
 
     /**
-     * @internal The distinct source connections of the supplied models, keyed by source connection name.
+     * @internal The distinct source connections of the supplied models with their logical names.
+     * Two sources can share a logical name on different connections, so connections are compared by identity.
      *
      * @param list<string> $modelClasses
      *
-     * @return array<string, BaseConnection<mixed, mixed>>
+     * @return list<array{string, BaseConnection<mixed, mixed>}>
      */
     public function storageConnections(array $modelClasses): array
     {
@@ -255,10 +256,12 @@ final readonly class TranslationService
 
         foreach ($modelClasses as $modelClass) {
             $definition = $registry->forModelClass($modelClass);
-            $connections[$definition->connection] ??= $definition->database();
+            $database   = $definition->database();
+
+            $connections[spl_object_id($database)] ??= [$definition->connection, $database];
         }
 
-        return $connections;
+        return array_values($connections);
     }
 
     private function filterRepository(EntityDefinition $definition): TranslationFilterRepositoryInterface

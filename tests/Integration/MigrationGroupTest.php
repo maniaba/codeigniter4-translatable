@@ -35,6 +35,11 @@ final class MigrationGroupTest extends CIUnitTestCase
 
     private static ?Database $database = null;
 
+    /**
+     * Whether setUp() registered the MySQL groups, so tearDown() can clean them.
+     */
+    private bool $initialized = false;
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -45,6 +50,7 @@ final class MigrationGroupTest extends CIUnitTestCase
         self::$database ??= new class (new TestDatabase('mg_' . bin2hex(random_bytes(5)) . '_')) extends Database {
             public array $migrationSource;
             public array $migrationOther;
+            public array $migrationQuiet;
 
             public function __construct(TestDatabase $base)
             {
@@ -52,6 +58,7 @@ final class MigrationGroupTest extends CIUnitTestCase
 
                 $this->migrationSource = $base->portal;
                 $this->migrationOther  = $base->erp;
+                $this->migrationQuiet  = array_replace($base->portal, ['DBDebug' => false]);
                 $this->defaultGroup    = 'migrationSource';
             }
         };
@@ -61,36 +68,41 @@ final class MigrationGroupTest extends CIUnitTestCase
         $config->table = self::TABLE;
         Factories::injectMock('config', Translatable::class, $config);
         AppServices::resetSingle('translatable');
+        $this->initialized = true;
     }
 
     protected function tearDown(): void
     {
-        foreach (['migrationSource', 'migrationOther'] as $group) {
-            $db = Database::connect($group);
-            (new MigrationRunner(config(Migrations::class), $db))->setNamespace(StorageMigrations::NAMESPACE)->regress(0);
-            $this->assertFalse($this->tableExists($db));
+        try {
+            if ($this->initialized) {
+                foreach (['migrationSource', 'migrationOther'] as $group) {
+                    $db = Database::connect($group);
+                    (new MigrationRunner(config(Migrations::class), $db))->setNamespace(StorageMigrations::NAMESPACE)->regress(0);
+                    $this->assertFalse($this->tableExists($db));
+                }
+            }
+        } finally {
+            parent::tearDown();
         }
-
-        parent::tearDown();
     }
 
     public function testEachConnectionMigratesItsOwnTableAndHistory(): void
     {
         $source = Database::connect('migrationSource');
         $other  = Database::connect('migrationOther');
-        $this->assertSame(self::MIGRATIONS, (new StorageMigrations($other))->pending());
+        $this->assertSame(self::MIGRATIONS, (new StorageMigrations($other, 'migrationOther'))->pending());
         // Inspecting a database does not create its migration history table.
         $this->assertFalse($other->tableExists(config(Migrations::class)->table));
 
-        (new StorageMigrations($source))->migrate();
+        (new StorageMigrations($source, 'migrationSource'))->migrate();
         $this->assertTrue($this->tableExists($source));
         $this->assertFalse($this->tableExists($other));
-        $this->assertSame([], (new StorageMigrations($source))->pending());
-        $this->assertSame(self::MIGRATIONS, (new StorageMigrations($other))->pending());
+        $this->assertSame([], (new StorageMigrations($source, 'migrationSource'))->pending());
+        $this->assertSame(self::MIGRATIONS, (new StorageMigrations($other, 'migrationOther'))->pending());
 
-        (new StorageMigrations($other))->migrate();
-        (new StorageMigrations($other))->migrate();
-        $this->assertSame([], (new StorageMigrations($other))->pending());
+        (new StorageMigrations($other, 'migrationOther'))->migrate();
+        (new StorageMigrations($other, 'migrationOther'))->migrate();
+        $this->assertSame([], (new StorageMigrations($other, 'migrationOther'))->pending());
 
         $this->assertFalse($this->hasConnectionColumn($other));
         $this->assertSame([
@@ -104,7 +116,7 @@ final class MigrationGroupTest extends CIUnitTestCase
     public function testRollbackRestoresTheConnectionIdentityAndUpgradeRemovesItAgain(): void
     {
         $db = Database::connect('migrationSource');
-        (new StorageMigrations($db))->migrate();
+        (new StorageMigrations($db, 'migrationSource'))->migrate();
         $this->assertTrue($db->table(self::TABLE)->insert($this->row('7')));
         $removal = $this->removal($db);
 
@@ -120,7 +132,7 @@ final class MigrationGroupTest extends CIUnitTestCase
     public function testATableWithSeveralSourceConnectionsStopsBeforeAnyChange(): void
     {
         $db = Database::connect('migrationSource');
-        (new StorageMigrations($db))->migrate();
+        (new StorageMigrations($db, 'migrationSource'))->migrate();
         $removal = $this->removal($db);
         $removal->down();
         $this->assertTrue($db->table(self::TABLE)->insertBatch([
@@ -140,6 +152,74 @@ final class MigrationGroupTest extends CIUnitTestCase
         $this->assertTrue($db->table(self::TABLE)->where('db_connection', 'erp')->delete());
         $removal->up();
         $this->assertFalse($this->hasConnectionColumn($db));
+    }
+
+    /**
+     * 2.x ran `spark migrate -g localization`: the table is in that group's database, the history in the default one.
+     */
+    public function testA2xSeparateStorageLayoutIsReconciledAndSplit(): void
+    {
+        $source  = Database::connect('migrationSource');
+        $storage = Database::connect('migrationOther');
+        $this->creation($storage)->up();
+        $runner = (new MigrationRunner(config(Migrations::class), $source))->setNamespace(StorageMigrations::NAMESPACE);
+        $runner->ensureTable();
+        $this->assertTrue($source->table(config(Migrations::class)->table)->insert([
+            'version'   => '2026-12-18-000001', 'class' => self::MIGRATIONS[0], 'group' => 'migrationOther',
+            'namespace' => StorageMigrations::NAMESPACE, 'time' => 1, 'batch' => 1,
+        ]));
+        $this->assertTrue($storage->table(self::TABLE)->insert(['db_connection' => 'migrationSource'] + $this->row('7')));
+
+        // The stray history row belongs to the other group, so the source database still needs its own table.
+        $this->assertSame(self::MIGRATIONS, (new StorageMigrations($source, 'migrationSource'))->pending());
+        // The existing storage table counts as created, so only the column removal is pending there.
+        $this->assertSame([self::MIGRATIONS[1]], (new StorageMigrations($storage, 'migrationOther'))->pending());
+
+        // The documented split: create the source table, copy its rows, empty the old table, then migrate it.
+        (new StorageMigrations($source, 'migrationSource'))->migrate();
+        $row = $storage->table(self::TABLE)->where('db_connection', 'migrationSource')->get()->getRowArray();
+        unset($row['id'], $row['db_connection']);
+        $this->assertTrue($source->table(self::TABLE)->insert($row));
+        $this->assertTrue($storage->table(self::TABLE)->where('db_connection', 'migrationSource')->delete());
+        (new StorageMigrations($storage, 'migrationOther'))->migrate();
+
+        $this->assertSame([], (new StorageMigrations($source, 'migrationSource'))->pending());
+        $this->assertSame([], (new StorageMigrations($storage, 'migrationOther'))->pending());
+        $this->assertFalse($this->hasConnectionColumn($storage));
+        $this->assertSame('7', $source->table(self::TABLE)->get()->getRow()->entity_id);
+    }
+
+    public function testHistoryOfAnAbsentTableIsReplacedByANewTable(): void
+    {
+        $db = Database::connect('migrationSource');
+        (new StorageMigrations($db, 'migrationSource'))->migrate();
+        Database::forge($db)->dropTable(self::TABLE);
+        $this->assertSame(self::MIGRATIONS, (new StorageMigrations($db, 'migrationSource'))->pending());
+
+        (new StorageMigrations($db, 'migrationSource'))->migrate();
+        $this->assertTrue($this->tableExists($db));
+        $this->assertSame([], (new StorageMigrations($db, 'migrationSource'))->pending());
+    }
+
+    public function testARejectedSchemaChangeFailsWithoutDebugExceptions(): void
+    {
+        $db = Database::connect('migrationQuiet');
+        $this->creation($db)->up();
+
+        try {
+            // An index renamed by hand makes the ALTER fail. With DBDebug disabled CI4 only returns false.
+            $this->assertNotFalse($db->query('ALTER TABLE ' . $db->escapeIdentifiers($db->prefixTable(self::TABLE)) . ' RENAME INDEX `uq_translation` TO `uq_renamed`'));
+
+            try {
+                $this->removal($db)->up();
+                $this->fail('The failed ALTER was reported as a completed migration.');
+            } catch (StorageFailure $e) {
+                $this->assertSame(lang('Translatable.storageFailure'), $e->getMessage());
+            }
+            $this->assertTrue($this->hasConnectionColumn($db));
+        } finally {
+            Database::forge($db)->dropTable(self::TABLE, true);
+        }
     }
 
     public function testSparkCommandsMigrateAndCheckEveryModelConnection(): void
@@ -183,6 +263,16 @@ final class MigrationGroupTest extends CIUnitTestCase
             CITestStreamFilter::removeOutputFilter();
             CITestStreamFilter::removeErrorFilter();
         }
+    }
+
+    /**
+     * @param BaseConnection<mixed, mixed> $db
+     */
+    private function creation(BaseConnection $db): Migration
+    {
+        require_once dirname(__DIR__, 2) . '/src/Database/Migrations/2026-12-18-000001_CreateTranslationsTable.php';
+
+        return new CreateTranslationsTable(Database::forge($db));
     }
 
     /**

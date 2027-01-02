@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace Maniaba\Translatable\Database\Migrations;
 
+use CodeIgniter\Database\BaseConnection;
 use Maniaba\Translatable\Database\BaseMigration;
+use Maniaba\Translatable\Database\TranslationSchema;
 use Maniaba\Translatable\Exceptions\StorageFailure;
 
 final class CreateTranslationsTable extends BaseMigration
@@ -12,7 +14,12 @@ final class CreateTranslationsTable extends BaseMigration
     public function up(): void
     {
         if ($this->db->getPlatform() !== 'MySQLi') {
-            throw StorageFailure::because('storageDriver');
+            // PostgreSQL, SQL Server, SQLite and Oracle create the same layout through driver-specific DDL.
+            $connection = $this->forge->getConnection();
+            assert($connection instanceof BaseConnection);
+            (new TranslationSchema($connection, $this->table))->create();
+
+            return;
         }
 
         // MySQLi Forge accepts these fixed type declarations without a separate collation attribute.

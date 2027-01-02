@@ -17,6 +17,7 @@ return [
     'storageUsage'                 => 'Provide one or more translatable model classes.',
     'storageMigrated'              => 'Migrated the translation table on connection {0} ({1}).',
     'storageCurrent'               => 'The translation table on connection {0} ({1}) is current.',
+    'storageIncomplete'            => 'The translation table on connection {0} ({1}) is still missing migrations: {2}. Another process may hold the migration lock. Run php spark translatable:migrate again.',
     'storageOutdated'              => 'The translation table on connection {0} ({1}) is missing migrations: {2}. Run php spark translatable:migrate.',
     'invalidIdentifier'            => 'Invalid translation identity component: {0}.',
     'integerIdRange'               => 'Translation ID {0} is outside the supported integer range for {1}.',

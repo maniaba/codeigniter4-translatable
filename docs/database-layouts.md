@@ -29,7 +29,7 @@ The command validates the supplied declarations and exits with an error when two
 
 ## Bind a custom source
 
-For an injected or dynamically selected connection, declare a stable `sourceConnection` and a trusted `sourceFactory` on the model. The factory must return the model with the same source connection instance used by the caller. Give different logical databases distinct source identifiers whenever their entity keys and IDs can overlap. If the application switches the target of a shared connection at runtime, declare the intended logical source explicitly.
+For an injected or dynamically selected connection, declare a stable `sourceConnection` and a trusted `sourceFactory` on the model. The factory must return the model with the same source connection instance used by the caller. Give different logical databases distinct source identifiers whenever their entity keys and IDs can overlap. If the application switches the target of a shared connection at runtime, declare the intended logical source explicitly. When the application switches a connection's table prefix, for example per tenant, the service uses the translation table of the current prefix. CI4 models also keep the prefixed table of their first query, so read the source through a model created after the switch. Sources with the same `sourceConnection` name on different CI4 connections keep separate translation tables.
 
 Here is a binding for a model that uses a non-shared connection. All callers obtain the model from the same factory so that it can reuse the resolved connection. Replace `portal` with the source group defined in your app.
 
@@ -96,9 +96,9 @@ Include `language` in projections that need to localize these rows. Changing the
 
 Store each language as its canonical tag: a lowercase language, a title-case script, an uppercase region and lowercase variants joined by hyphens, such as `en`, `de-CH` or `sr-Latn-RS`. SQL display values compare the column without `LOWER()`, `REPLACE()` or a conversion, and a read or write of a row with another spelling, such as `DE_ch`, raises `InvalidTranslation` with the `nonCanonicalSourceLocale` message. Use `VARCHAR` rather than a padded `CHAR` column. To normalize existing rows, see [Upgrading](upgrading.md#version-200).
 
-## Application-managed storage
+## Translation table layout
 
-The bundled migrations create a MySQL/InnoDB table with a surrogate row key `id`. `entity_type` identifies the registered source within the table's database. The model's key type determines which of the two indexed columns holds the primary key.
+The bundled migrations create the table on MySQL, PostgreSQL, SQL Server, SQLite and Oracle, with a surrogate row key `id`. `entity_type` identifies the registered source within the table's database. The model's key type determines which of the two indexed columns holds the primary key.
 
 | Column | Stored value |
 | --- | --- |
@@ -110,8 +110,8 @@ The bundled migrations create a MySQL/InnoDB table with a surrogate row key `id`
 | `version` | Opaque 32-character token that changes on each write. Used for conditional edits. |
 | `created_at`, `updated_at` | Storage timestamps available through normal CI4 entity date handling. |
 
-Exactly one ID column is populated per row. Each type has its own indexed translation key and dataset lookup key in MySQL. Use the model's actual key type and matching storage definitions when creating the table on a different driver. The [driver-specific requirements](usage.md#identifier-schema) cover column types, collations and uniqueness constraints. The [verification page](verification.md) describes the SQLite, PostgreSQL, SQL Server and Oracle fixture coverage.
+Exactly one ID column is populated per row. Each key type has its own identity key and dataset lookup key. The migrations use the column types and collations of the [identifier schema](usage.md#identifier-schema): a unique index per identity on MySQL, PostgreSQL and SQLite, a filtered unique index on SQL Server, and lookup indexes with one unique constraint over both ID columns on Oracle. Outside MySQL the key names start with the prefixed table name, because index names are unique per schema there. An application can still create the table itself with the same definitions.
 
-Oracle treats an empty string literal as SQL NULL. Supply a nonempty translation when using the Oracle fixture layout.
+Oracle stores `translated_value` as `VARCHAR2(4000 CHAR)`, so a value is limited to 4000 bytes there; set `maxValueBytes` accordingly. Oracle also treats an empty string literal as SQL NULL, so supply a nonempty translation. The SQLite migration needs SQLite 3.35 or newer, which added `ALTER TABLE ... DROP COLUMN`.
 
 Before enabling SQL filters, run `translatable:check-ids` in a development app against every model that uses them. It checks the declared key type against the source and translation schema and verifies suitable indexes on the model's connection. Regular application queries use the model's declaration and direct key comparison.

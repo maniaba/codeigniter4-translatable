@@ -28,8 +28,8 @@ final class MigrateStorage extends BaseCommand
         }
 
         try {
-            foreach (service('translatable')->storageConnections($params) as $name => $db) {
-                (new StorageMigrations($db))->migrate();
+            foreach (service('translatable')->storageConnections($params) as [$name, $db]) {
+                (new StorageMigrations($db, $name))->migrate();
                 CLI::write(lang('Translatable.storageMigrated', [$name, $db->getDatabase()]), 'green');
             }
         } catch (Throwable $e) {

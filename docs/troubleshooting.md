@@ -8,7 +8,7 @@ Use `config('Translatable')` and `service('translatable')` to let CI4 select app
 
 ## The translation table cannot be found
 
-Check the resolved `table` and the `DBPrefix` of the model's database group. The table lives on the model's own connection, so run [`translatable:migrate`](installation.md#run-the-migration) with that model, for example after [adding a connection](installation.md#add-a-database-connection). `php spark migrate -g` does not switch the connection of the package migration. If the storage connection uses a driver other than MySQLi, prepare a compatible [application-managed table](database-layouts.md#application-managed-storage).
+Check the resolved `table` and the `DBPrefix` of the model's database group. The table lives on the model's own connection, so run [`translatable:migrate`](installation.md#run-the-migration) with that model, for example after [adding a connection](installation.md#add-a-database-connection). `php spark migrate -g` does not switch the connection of the package migration. With a custom table, compare it with the [translation table layout](database-layouts.md#translation-table-layout).
 
 ## Static analysis connects to the translation database
 

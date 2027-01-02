@@ -4,9 +4,9 @@
 
 - An existing CI4 AppStarter application with Spark available.
 - PHP 8.3 or newer and CodeIgniter 4.7.7 or newer in the 4.x series. The [CI matrix](verification.md) covers PHP 8.3 through 8.5.
-- A database connection accessible to the application and Spark. The bundled migration targets MySQL 8.0.17 or newer with MySQLi, InnoDB and `utf8mb4`.
+- A database connection accessible to the application and Spark. The bundled migrations support MySQL 8.0.17 or newer (MySQLi with InnoDB and `utf8mb4`), PostgreSQL, SQL Server, SQLite 3.35 or newer and Oracle (OCI8).
 
-The source models can use other database groups. For an application-managed translation table, see the [storage layout](database-layouts.md#application-managed-storage) and the [tested database drivers](verification.md).
+The source models can use other database groups. The [storage layout](database-layouts.md#translation-table-layout) describes the table on each driver, and the [verification page](verification.md) lists the tested database versions.
 
 ## Install with Composer
 
@@ -49,9 +49,9 @@ Each database keeps its own CI4 migration history, so the command is safe to rep
 php spark translatable:check-storage 'App\Models\ArticleModel' 'App\Models\ProductModel'
 ```
 
-It exits with an error and names each connection, database and missing migration. It reads the migration history without creating it. A read or write on a MySQL connection without the table raises `StorageFailure` with the table, the database and this command.
+It exits with an error and names each connection, database and missing migration. It reads the migration history without creating it. Two models with the same logical connection name on different CI4 connections are checked and migrated separately. If another process holds CI4's migration lock, `translatable:migrate` fails for that connection instead of reporting success. A read or write on a MySQL connection without the table raises `StorageFailure` with the table, the database and this command.
 
-`php spark migrate -n 'Maniaba\Translatable'` and `migrate --all` migrate only the default connection. Do not pass `-g` for the package namespace: CI4 keeps its migration runner on the default connection, so the table would be created in the default database and recorded under the other group.
+`php spark migrate -n 'Maniaba\Translatable'` and `migrate --all` migrate only the default connection. Do not pass `-g` for the package namespace: CI4 keeps its migration runner on the default connection, so the history would be recorded in the default database under the other group. `translatable:migrate` reconciles such a history, as left by 2.x, with the tables that actually exist: an existing table counts as created, and history of a table that is absent from the database is replaced.
 
 ### Add a database connection
 

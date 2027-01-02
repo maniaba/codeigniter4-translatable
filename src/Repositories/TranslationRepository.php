@@ -32,6 +32,7 @@ use Maniaba\Translatable\Exceptions\InvalidTranslation;
 use Maniaba\Translatable\Exceptions\StorageFailure;
 use Maniaba\Translatable\Exceptions\TranslationVersionConflict;
 use Maniaba\Translatable\Models\TranslationModel;
+use Throwable;
 
 final readonly class TranslationRepository implements BatchTranslationDeletionRepositoryInterface, BatchTranslationRepositoryInterface, CommitAwareTranslationRepositoryInterface, GuardedTranslationRepositoryInterface, LocalizedValueRepositoryInterface, SourceHashUpgradeRepositoryInterface, TranslationFilterRepositoryInterface
 {
@@ -96,7 +97,7 @@ final readonly class TranslationRepository implements BatchTranslationDeletionRe
             $builder->resetQuery();
         }
         if ($affected === false) {
-            throw StorageFailure::because('storageFailure');
+            throw $this->failure();
         }
 
         return $affected;
@@ -206,7 +207,7 @@ final readonly class TranslationRepository implements BatchTranslationDeletionRe
                 if ($affected === false || ! $db->transStatus()) {
                     $builder->resetQuery();
 
-                    throw StorageFailure::because('storageFailure');
+                    throw $this->failure();
                 }
 
                 $previousQuery = $db->getLastQuery();
@@ -226,7 +227,7 @@ final readonly class TranslationRepository implements BatchTranslationDeletionRe
                 }
 
                 if (count($byKey) !== count($rows)) {
-                    throw StorageFailure::because('storageFailure');
+                    throw $this->failure();
                 }
 
                 return array_values(array_replace($rows, $byKey));
@@ -306,10 +307,10 @@ final readonly class TranslationRepository implements BatchTranslationDeletionRe
                 || ($updates !== [] && $builder->updateFields($newValues)->updateBatch($updates, [...$identity, 'version']) === false)
                 || ! $db->transStatus()
             ) {
-                throw StorageFailure::because('storageFailure');
+                throw $this->failure();
             }
         } catch (DatabaseException $e) {
-            throw $this->missingTable($e) ?? StorageFailure::because('storageFailure', previous: $e);
+            throw $this->failure($e);
         } finally {
             $builder->resetQuery();
         }
@@ -417,7 +418,7 @@ final readonly class TranslationRepository implements BatchTranslationDeletionRe
                     $success = $builder->update(array_intersect_key($row, array_fill_keys(self::UPDATED_FIELDS, true)));
                 }
                 if ($success !== true || ! $db->transStatus()) {
-                    throw StorageFailure::because('storageFailure');
+                    throw $this->failure();
                 }
 
                 if ($db->affectedRows() === 0) {
@@ -426,7 +427,7 @@ final readonly class TranslationRepository implements BatchTranslationDeletionRe
 
                 $saved = $this->find($reference, $translation->locale, $translation->field_name);
                 if ($saved === null || $saved->version !== $row['version']) {
-                    throw StorageFailure::because('storageFailure');
+                    throw $this->failure();
                 }
 
                 return $saved;
@@ -434,7 +435,7 @@ final readonly class TranslationRepository implements BatchTranslationDeletionRe
 
             return $saved === false ? null : $saved;
         } catch (DatabaseException $e) {
-            throw $this->missingTable($e) ?? StorageFailure::because('storageFailure', previous: $e);
+            throw $this->failure($e);
         } finally {
             $builder->resetQuery();
         }
@@ -553,14 +554,14 @@ final readonly class TranslationRepository implements BatchTranslationDeletionRe
             }
 
             if (! $model->delete()) {
-                throw StorageFailure::because('storageFailure');
+                throw $this->failure();
             }
 
             return $model->affectedRows();
         } catch (DatabaseException $e) {
             $this->model->builder()->resetQuery();
 
-            throw $this->missingTable($e) ?? StorageFailure::because('storageFailure', previous: $e);
+            throw $this->failure($e);
         }
     }
 
@@ -616,7 +617,7 @@ final readonly class TranslationRepository implements BatchTranslationDeletionRe
                     $builder->orGroupStart()->where(['id' => (string) $id, 'version' => $version])->groupEnd();
                 }
                 if (! $builder->groupEnd()->update() || ! $db->transStatus()) {
-                    throw StorageFailure::because('storageFailure');
+                    throw $this->failure();
                 }
                 $claimed += $db->affectedRows();
             }
@@ -632,10 +633,10 @@ final readonly class TranslationRepository implements BatchTranslationDeletionRe
                 $builder->orWhereIn('id', $chunk);
             }
             if (! $builder->groupEnd()->delete() || ! $db->transStatus() || $db->affectedRows() !== count($pairs)) {
-                throw StorageFailure::because('storageFailure');
+                throw $this->failure();
             }
         } catch (DatabaseException $e) {
-            throw $this->missingTable($e) ?? StorageFailure::because('storageFailure', previous: $e);
+            throw $this->failure($e);
         } finally {
             $builder->resetQuery();
         }
@@ -675,7 +676,7 @@ final readonly class TranslationRepository implements BatchTranslationDeletionRe
             }
         }
 
-        throw StorageFailure::because('storageFailure');
+        throw $this->failure();
     }
 
     private function deletionConflict(string $id, string $field, string $locale): BatchTranslationFailed
@@ -684,17 +685,19 @@ final readonly class TranslationRepository implements BatchTranslationDeletionRe
     }
 
     /**
-     * Name the table and database when the connection has not been migrated yet.
+     * A storage failure that names the table, the database and the migration command when the table is missing.
+     * Inside a transaction CI4 can return false instead of throwing, so the connection's last error is checked too.
      */
-    private function missingTable(DatabaseException|Error $e): ?StorageFailure
+    private function failure(?Throwable $previous = null): StorageFailure
     {
         $db = $this->model->db;
-        // Inside a transaction CI4 returns false instead of throwing, so also read the connection's last error.
-        if ($db->getPlatform() !== 'MySQLi' || ($e->getCode() !== self::MYSQL_NO_SUCH_TABLE && $db->error()['code'] !== self::MYSQL_NO_SUCH_TABLE)) {
-            return null;
+        if ($db->getPlatform() === 'MySQLi'
+            && (($previous instanceof DatabaseException && $previous->getCode() === self::MYSQL_NO_SUCH_TABLE) || $db->error()['code'] === self::MYSQL_NO_SUCH_TABLE)
+        ) {
+            return StorageFailure::because('storageTableMissing', [$db->prefixTable($this->model->getTableName()), $db->getDatabase()], $previous);
         }
 
-        return StorageFailure::because('storageTableMissing', [$db->prefixTable($this->model->getTableName()), $db->getDatabase()], $e);
+        return StorageFailure::because('storageFailure', previous: $previous);
     }
 
     private function storageFailure(DatabaseException|Error $e, ?Query $previousQuery): StorageFailure
@@ -707,6 +710,6 @@ final readonly class TranslationRepository implements BatchTranslationDeletionRe
             throw $e;
         }
 
-        return $this->missingTable($e) ?? StorageFailure::because('storageFailure', previous: $e);
+        return $this->failure($e);
     }
 }

@@ -30,7 +30,7 @@ The migration `RemoveTranslationConnection` first reads at most two `db_connecti
 
 ### Split a shared translation table
 
-With a separate storage group, or rows of several connections in one table, move each connection's rows into the table in that connection's database before the drop migration runs there. With writes stopped:
+With a separate storage group, or rows of several connections in one table, move each connection's rows into the table in that connection's database before the drop migration runs there. In 2.x, `spark migrate -g localization` created the table in the `localization` database but recorded its history in the default database. `translatable:migrate` reconciles both: the existing storage table counts as created, and the default database receives its own table when it holds translatable models. With writes stopped:
 
 1. Run `translatable:migrate` for the models of each source database. It creates the new table there without `db_connection`. Because the new table is empty, the drop migration succeeds immediately.
 2. Copy the rows of that connection. When both databases are on the same MySQL server, one statement per connection is enough:
@@ -54,7 +54,7 @@ A model with an explicit `sourceConnection` stores that name in `db_connection`.
 - `TranslationService::__construct()` receives a `TranslationRepositoryResolverInterface` instead of a repository. Its `forConnection($db)` returns the repository for the translation table on that source connection. The default is `TranslationRepositoryResolver`. A custom `translatable()` service factory passes `new TranslationRepositoryResolver($config)`. See [Override the service](configuration.md#override-the-service).
 - `fetchBatch()` and `SourceHashUpgradeRepositoryInterface::fetchAllLocales()` no longer receive `$dbConnection`. Each repository reads and writes the rows of one connection, identified by `entity_type`, the typed ID, `locale` and `field_name`.
 - `TranslationModel` and `BaseModel` take the connection as their first constructor argument: `new TranslationModel($db, $config)`.
-- An application-managed table on another driver drops `db_connection` from its columns, unique keys and dataset indexes. See the [identifier schema](usage.md#identifier-schema).
+- **Other drivers:** the package migrations now also support PostgreSQL, SQL Server, SQLite and Oracle. An application-managed 2.x table on these drivers is adopted as created. The removal migration drops every index that contains `db_connection` and the column itself, then creates the package keys. Compare a custom table with the [translation table layout](database-layouts.md#translation-table-layout) first.
 ## Version 2.1.0
 
 Version 2.1.0 keeps the translation table from 2.0.0, so no migration is needed. Update the Composer package. Without a `translation.requested` listener, reads behave as before and collect nothing.

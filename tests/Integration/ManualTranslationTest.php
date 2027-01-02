@@ -14,8 +14,10 @@ use CodeIgniter\Test\CIUnitTestCase;
 use CodeIgniter\Test\Filters\CITestStreamFilter;
 use Config\App;
 use Config\Database;
+use Config\Migrations;
 use Config\Services as AppServices;
 use Error;
+use Maniaba\Translatable\Attributes\Translatable as TranslationAttribute;
 use Maniaba\Translatable\Config\Translatable;
 use Maniaba\Translatable\Contracts\ConnectionAwareTranslationRepositoryInterface;
 use Maniaba\Translatable\Database\StorageMigrations;
@@ -108,7 +110,7 @@ final class ManualTranslationTest extends CIUnitTestCase
             // Each source connection holds its own translation table. The portal group shares the tests database,
             // and localization serves a custom resolver that stores translations on another connection.
             foreach (['tests', 'erp', 'localization'] as $group) {
-                (new StorageMigrations(Database::connect($group)))->migrate();
+                (new StorageMigrations(Database::connect($group), $group))->migrate();
             }
         }
     }
@@ -308,6 +310,100 @@ final class ManualTranslationTest extends CIUnitTestCase
         }
 
         $this->assertSame($stored->id, $this->service->find($reference, 'de', 'title')->id);
+    }
+
+    public function testFailedWritesNameTheMissingTable(): void
+    {
+        $model          = new PortalModel();
+        $id             = $this->sourceRecords();
+        $reference      = $this->service->reference($model, $id);
+        $missing        = clone $this->translations;
+        $missing->table = 'unmigrated_translations';
+        $service        = new TranslationService(new TranslationRepositoryResolver($missing), $missing);
+        $expected       = lang('Translatable.storageTableMissing', [$model->db->prefixTable('unmigrated_translations'), 'translatable_portal']);
+        $writes         = [
+            'upsert'        => static fn () => $service->put($reference, 'de', 'title', 'Titel'),
+            'guarded write' => static fn () => $service->putIfMissing($reference, 'de', 'title', 'Titel'),
+            'batch'         => static fn () => $service->putBatch($model, 'de', [$id => ['title' => 'Titel']]),
+        ];
+
+        // Each write runs in a package transaction, where CI4 returns false instead of throwing.
+        foreach ($writes as $path => $write) {
+            try {
+                $write();
+                $this->fail("The {$path} succeeded without a table.");
+            } catch (BatchTranslationFailed|StorageFailure $e) {
+                $failure = $e instanceof BatchTranslationFailed ? $e->getPrevious() : $e;
+                $this->assertInstanceOf(StorageFailure::class, $failure, $path);
+                $this->assertSame($expected, $failure->getMessage(), $path);
+                $this->assertSame(0, $model->db->transDepth, $path);
+            }
+        }
+    }
+
+    public function testATablePrefixSwitchUsesTheTableOfTheCurrentPrefix(): void
+    {
+        $model     = new PortalModel();
+        $id        = $this->sourceRecords();
+        $reference = $this->service->reference($model, $id);
+        $this->service->put($reference, 'de', 'title', 'Mandant A');
+        $db     = $model->db;
+        $prefix = $db->DBPrefix;
+
+        // A second tenant uses the same connection with its own prefix, source table and translation table.
+        $db->setPrefix($prefix . 't2_');
+
+        try {
+            $forge = Database::forge($db);
+            $forge->addField([
+                'article_id' => ['type' => 'BIGINT'],
+                'title'      => ['type' => 'TEXT'],
+                'body'       => ['type' => 'TEXT', 'null' => true],
+                'language'   => ['type' => 'VARCHAR', 'constraint' => 64],
+                'deleted_at' => ['type' => 'DATETIME', 'null' => true],
+            ]);
+            $forge->addPrimaryKey('article_id');
+            $this->assertTrue($forge->createTable('articles'));
+            $this->assertTrue($db->table('articles')->insert(['article_id' => $id, 'title' => 'Tenant', 'language' => 'bs']));
+            (new StorageMigrations($db, 'tests'))->migrate();
+
+            $this->assertNull($this->service->find($reference, 'de', 'title'));
+            $this->service->put($reference, 'de', 'title', 'Mandant B');
+            $this->assertSame('Mandant B', $this->service->find($reference, 'de', 'title')?->translated_value);
+            // A CI4 model keeps its prefixed table too, so each tenant reads its source through a fresh model.
+            $tenant = new PortalModel();
+            $this->assertSame('Mandant B', $this->service->dataset($tenant, [$tenant->asArray()->find($id)])->localized('de')[0]['title']);
+
+            $db->setPrefix($prefix);
+            $this->assertSame('Mandant A', $this->service->find($reference, 'de', 'title')?->translated_value);
+            $first = new PortalModel();
+            $this->assertSame('Mandant A', $this->service->dataset($first, [$first->asArray()->find($id)])->localized('de')[0]['title']);
+        } finally {
+            $db->setPrefix($prefix . 't2_');
+
+            foreach (['articles', $this->translations->table, config(Migrations::class)->table] as $table) {
+                Database::forge($db)->dropTable($table, true);
+            }
+            $db->setPrefix($prefix);
+        }
+    }
+
+    public function testSourcesSharingALogicalNameKeepTheirOwnConnections(): void
+    {
+        $id     = $this->sourceRecords();
+        $portal = CatalogPortalArticle::bind();
+        $erp    = CatalogErpArticle::bind();
+        $this->service->put($this->service->reference($portal, $id), 'de', 'title', 'Portal DE');
+        $this->service->put($this->service->reference($erp, $id), 'de', 'title', 'ERP DE');
+
+        $dataset = $this->service->datasetFrom([
+            ['model' => $portal, 'rows' => [$portal->asArray()->find($id)]],
+            ['model' => $erp, 'rows' => [$erp->asArray()->find($id)]],
+        ]);
+        $this->assertSame(['Portal DE', 'ERP DE'], array_column($dataset->localized('de'), 'title'));
+
+        $connections = $this->service->storageConnections([CatalogPortalArticle::class, CatalogErpArticle::class]);
+        $this->assertSame([['catalog', $portal->db], ['catalog', $erp->db]], $connections);
     }
 
     public function testModelReadPropagatesApplicationErrors(): void
@@ -2405,5 +2501,23 @@ final class ManualTranslationTest extends CIUnitTestCase
         }
 
         return $id;
+    }
+}
+
+#[TranslationAttribute(key: 'portal_catalog', fields: ['title', 'body'], sourceLocaleField: 'language', sourceConnection: 'catalog', sourceFactory: [self::class, 'bind'])]
+final class CatalogPortalArticle extends PortalModel
+{
+    public static function bind(): self
+    {
+        return new self(Database::connect('portal'));
+    }
+}
+
+#[TranslationAttribute(key: 'erp_catalog', fields: ['title', 'body'], sourceLocaleField: 'language', sourceConnection: 'catalog', sourceFactory: [self::class, 'bind'])]
+final class CatalogErpArticle extends PortalModel
+{
+    public static function bind(): self
+    {
+        return new self(Database::connect('erp'));
     }
 }

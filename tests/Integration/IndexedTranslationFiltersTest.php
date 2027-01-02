@@ -6,12 +6,17 @@ namespace Maniaba\Translatable\Tests\Integration;
 
 use CodeIgniter\Config\Factories;
 use CodeIgniter\Database\BaseConnection;
+use CodeIgniter\Database\MigrationRunner;
 use CodeIgniter\Test\CIUnitTestCase;
 use CodeIgniter\Test\Filters\CITestStreamFilter;
 use Config\Database;
+use Config\Migrations;
 use Config\Services;
 use InvalidArgumentException;
 use Maniaba\Translatable\Config\Translatable;
+use Maniaba\Translatable\Database\Migrations\CreateTranslationsTable;
+use Maniaba\Translatable\Database\Migrations\RemoveTranslationConnection;
+use Maniaba\Translatable\Database\StorageMigrations;
 use Maniaba\Translatable\Definition\EntityRegistry;
 use Maniaba\Translatable\Enums\FilterDriverEnum;
 use Maniaba\Translatable\Enums\PrimaryKeyTypeEnum;
@@ -317,17 +322,6 @@ final class IndexedTranslationFiltersTest extends CIUnitTestCase
     }
 
     /**
-     * @return iterable<string, array{string}>
-     */
-    public static function provideFiltersUseTheTypedIdentityIndexes(): iterable
-    {
-        // The CI4 tests group selects the driver through database.tests.*; its default is SQLite in memory.
-        $driver = (new Database())->tests['DBDriver'];
-
-        yield $driver => [$driver];
-    }
-
-    /**
      * Drivers whose localized SQL values are verified for each stale policy.
      *
      * @return list<string>
@@ -353,6 +347,103 @@ final class IndexedTranslationFiltersTest extends CIUnitTestCase
         $plan = (string) $db->query('EXPLAIN FORMAT=JSON ' . $sql)->getRowArray()['EXPLAIN'];
         $this->assertMatchesRegularExpression('/"used_key_parts":\s*\[[^\]]*"locale"[^\]]*"field_name"/', $plan, $plan);
         $this->assertStringNotContainsString('"using_filesort": true', $plan, $plan);
+    }
+
+    #[DataProvider('provideFiltersUseTheTypedIdentityIndexes')]
+    #[PreserveGlobalState(false)]
+    #[RunInSeparateProcess]
+    public function testPackageMigrationsUpgradeRollBackAndInstall(string $driver): void
+    {
+        $config = $this->installDatabaseConfig($driver);
+        $db     = Database::connect('indexedFilters');
+        $this->createSchema($db, legacy: true);
+        Factories::injectMock('config', Translatable::class, $config);
+        Services::resetSingle('translatable');
+        $migrations = new StorageMigrations($db, 'indexedFilters');
+        $tables     = dirname(__DIR__, 2) . '/src/Database/Migrations/';
+        require_once $tables . '2026-12-18-000001_CreateTranslationsTable.php';
+        require_once $tables . '2027-01-03-000001_RemoveTranslationConnection.php';
+        if ($driver === 'MySQLi') {
+            (new CreateTranslationsTable(Database::forge($db)))->up();
+        }
+
+        // A 2.x table holds rows of its source connection.
+        $db->table('probe_text')->insert(['source_id' => '00042', 'title' => 'Original']);
+        $this->assertTrue($db->table('translations')->insert([
+            'db_connection' => 'indexedFilters', 'entity_type' => 'probe_text', 'entity_id' => null, 'entity_id_string' => '00042',
+            'locale'        => 'de', 'field_name' => 'title', 'translated_value' => 'Titel', 'source_locale' => 'bs',
+            'source_hash'   => TranslationService::sourceHash('bs', 'Original'), 'version' => str_repeat('a', 32),
+            'created_at'    => '2027-01-03 00:00:00.000000', 'updated_at' => '2027-01-03 00:00:00.000000',
+        ]));
+        $this->assertSame([RemoveTranslationConnection::class], array_values(array_diff($migrations->pending(), [CreateTranslationsTable::class])));
+
+        $migrations->migrate();
+        $this->assertSame([], $migrations->pending());
+        $this->assertStorage($db, $config, false);
+
+        $removal = new RemoveTranslationConnection(Database::forge($db));
+        $removal->down();
+        $this->assertTrue(in_array('db_connection', array_map(strtolower(...), $this->freshFieldNames($db)), true));
+        $this->assertSame(['indexedFilters'], array_column($db->table('translations')->select('db_connection')->get()->getResultArray(), 'db_connection'));
+        $removal->up();
+        $this->assertStorage($db, $config, false);
+
+        // A full rollback drops the table, and a fresh installation creates the 3.0 layout.
+        (new MigrationRunner(config(Migrations::class), $db))->setNamespace(StorageMigrations::NAMESPACE)->regress(0);
+        $this->assertFalse($db->tableExists($db->DBPrefix . 'translations', false));
+        $this->assertSame([CreateTranslationsTable::class, RemoveTranslationConnection::class], $migrations->pending());
+        $migrations->migrate();
+        $this->assertSame([], $migrations->pending());
+        $this->assertStorage($db, $config, true);
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function provideFiltersUseTheTypedIdentityIndexes(): iterable
+    {
+        // The CI4 tests group selects the driver through database.tests.*; its default is SQLite in memory.
+        $driver = (new Database())->tests['DBDriver'];
+
+        yield $driver => [$driver];
+    }
+
+    /**
+     * The migrated table has no db_connection, passes the ID schema check and serves reads, writes and filters.
+     *
+     * @param BaseConnection<mixed, mixed> $db
+     */
+    private function assertStorage(BaseConnection $db, Translatable $config, bool $fresh): void
+    {
+        $this->assertFalse(in_array('db_connection', array_map(strtolower(...), $this->freshFieldNames($db)), true));
+        $repository = new TranslationRepository(new TranslationModel($db, $config));
+        $registry   = new EntityRegistry($config);
+        $service    = new TranslationService(new FixedRepositoryResolver($repository), $config);
+        $text       = new IndexedTextSource();
+        $reference  = $service->reference($text, '00042');
+
+        foreach ([$text, new IndexedNumberSource()] as $model) {
+            $repository->checkIdSchema($registry->forModel($model)->filterSource());
+        }
+        if ($fresh) {
+            $this->assertNull($service->find($reference, 'de', 'title'));
+            $service->put($reference, 'de', 'title', 'Titel');
+        }
+        $this->assertSame('Titel', $service->find($reference, 'de', 'title')?->translated_value);
+        $this->assertSame(['00042'], array_column($text->whereTranslation('title', 'Titel', 'de')->asArray()->findAll(), 'source_id'));
+        $this->assertNull($service->putIfMissing($reference, 'de', 'title', 'Duplicate'));
+    }
+
+    /**
+     * @param BaseConnection<mixed, mixed> $db
+     *
+     * @return list<string>
+     */
+    private function freshFieldNames(BaseConnection $db): array
+    {
+        $db->resetDataCache();
+
+        return $db->getFieldNames('translations');
     }
 
     #[PreserveGlobalState(false)]
@@ -474,7 +565,7 @@ final class IndexedTranslationFiltersTest extends CIUnitTestCase
     /**
      * @param BaseConnection<mixed, mixed> $db
      */
-    private function createSchema(BaseConnection $db): void
+    private function createSchema(BaseConnection $db, bool $legacy = false): void
     {
         $driver = $db->getPlatform();
         if ($driver === 'MySQLi') {
@@ -503,10 +594,18 @@ final class IndexedTranslationFiltersTest extends CIUnitTestCase
             $db->query("CREATE TABLE {$name} (\"source_id\" {$keyType} PRIMARY KEY, \"title\" {$value} NOT NULL{$check})");
         }
 
+        // The 2.x layout of MySQL is the package migration. Other drivers used this application-managed table.
+        if ($legacy && $driver === 'MySQLi') {
+            return;
+        }
+
         $table        = $db->escapeIdentifiers($db->prefixTable('translations'));
-        $oracleUnique = $isOracle ? ', UNIQUE ("entity_type", "entity_id", "entity_id_string", "locale", "field_name")' : '';
+        $leading      = $legacy ? '"db_connection", ' : '';
+        $connection   = $legacy ? "\"db_connection\" {$strType}(64) NOT NULL," : '';
+        $oracleUnique = $isOracle ? ", UNIQUE ({$leading}\"entity_type\", \"entity_id\", \"entity_id_string\", \"locale\", \"field_name\")" : '';
         $db->query("CREATE TABLE {$table} (
             \"id\" {$serial},
+            {$connection}
             \"entity_type\" {$strType}(128) NOT NULL,
             \"entity_id\" {$number} NULL,
             \"entity_id_string\" {$text} NULL,
@@ -527,7 +626,7 @@ final class IndexedTranslationFiltersTest extends CIUnitTestCase
         foreach (['ix_probe_num' => 'entity_id', 'ix_probe_text' => 'entity_id_string'] as $name => $column) {
             $index  = $db->escapeIdentifiers($db->prefixTable($name));
             $filter = $isSqlSrv ? " WHERE {$column} IS NOT NULL" : '';
-            $db->query("CREATE {$unique}INDEX {$index} ON {$table} (\"entity_type\", \"{$column}\", \"locale\", \"field_name\"){$filter}");
+            $db->query("CREATE {$unique}INDEX {$index} ON {$table} ({$leading}\"entity_type\", \"{$column}\", \"locale\", \"field_name\"){$filter}");
         }
     }
 

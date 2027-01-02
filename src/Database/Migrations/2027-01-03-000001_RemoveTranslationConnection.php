@@ -7,6 +7,7 @@ namespace Maniaba\Translatable\Database\Migrations;
 use CodeIgniter\Database\BaseConnection;
 use Config\Database;
 use Maniaba\Translatable\Database\BaseMigration;
+use Maniaba\Translatable\Database\TranslationSchema;
 use Maniaba\Translatable\Exceptions\StorageFailure;
 
 /**
@@ -23,15 +24,20 @@ final class RemoveTranslationConnection extends BaseMigration
 
     public function up(): void
     {
-        if ($this->db->getPlatform() !== 'MySQLi') {
-            throw StorageFailure::because('storageDriver');
-        }
-
         $table = $this->connection()->prefixTable($this->table);
         // The key reads at most two values, so a table with rows for several connections stops before any change.
-        $connections = $this->db->table($this->table)->select('db_connection')->distinct()->limit(2)->get()->getResultArray();
-        if (count($connections) > 1) {
+        $rows = $this->db->table($this->table)->select('db_connection')->distinct()->limit(2)->get();
+        if ($rows === false) {
+            throw StorageFailure::because('storageFailure');
+        }
+        if (count($rows->getResultArray()) > 1) {
             throw StorageFailure::because('storageConnectionSplit', [$table]);
+        }
+
+        if ($this->db->getPlatform() !== 'MySQLi') {
+            (new TranslationSchema($this->connection(), $this->table))->removeConnection();
+
+            return;
         }
 
         // One online ALTER rebuilds the table once instead of once per key.
@@ -41,11 +47,19 @@ final class RemoveTranslationConnection extends BaseMigration
     public function down(): void
     {
         $name = $this->connectionName();
-        $this->db->query(
+        if ($this->db->getPlatform() !== 'MySQLi') {
+            (new TranslationSchema($this->connection(), $this->table))->restoreConnection($name);
+
+            return;
+        }
+
+        $this->run(
             'ALTER TABLE ' . $this->connection()->escapeIdentifiers($this->connection()->prefixTable($this->table))
             . " ADD COLUMN `db_connection` VARCHAR(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL DEFAULT '' AFTER `id`",
         );
-        $this->db->table($this->table)->set('db_connection', $name)->update();
+        if ($this->db->table($this->table)->set('db_connection', $name)->update() === false) {
+            throw StorageFailure::because('storageFailure');
+        }
         $this->alter(['ALTER COLUMN `db_connection` DROP DEFAULT'], true);
     }
 
@@ -69,10 +83,20 @@ final class RemoveTranslationConnection extends BaseMigration
             $clauses[] = "ADD {$type} `{$name}` ({$prefix}{$columns})";
         }
 
-        $this->db->query(
+        $this->run(
             'ALTER TABLE ' . $this->connection()->escapeIdentifiers($this->connection()->prefixTable($this->table)) . ' '
             . implode(', ', $clauses) . ', ALGORITHM=INPLACE, LOCK=NONE',
         );
+    }
+
+    /**
+     * With DBDebug disabled CI4 returns false instead of throwing, so CI4 must not record an incomplete change.
+     */
+    private function run(string $sql): void
+    {
+        if ($this->db->query($sql) === false) {
+            throw StorageFailure::because('storageFailure');
+        }
     }
 
     /**

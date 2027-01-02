@@ -31,8 +31,8 @@ final class CheckStorage extends BaseCommand
         $status = EXIT_SUCCESS;
 
         try {
-            foreach (service('translatable')->storageConnections($params) as $name => $db) {
-                $pending = (new StorageMigrations($db))->pending();
+            foreach (service('translatable')->storageConnections($params) as [$name, $db]) {
+                $pending = (new StorageMigrations($db, $name))->pending();
                 if ($pending === []) {
                     CLI::write(lang('Translatable.storageCurrent', [$name, $db->getDatabase()]), 'green');
 
