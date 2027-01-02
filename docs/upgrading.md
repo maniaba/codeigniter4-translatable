@@ -1,10 +1,16 @@
 # Upgrading
 
-## Unreleased
+## Version 2.0.0
 
-The translation table is unchanged. Every installation must upgrade its stored source hashes. Review the other points below if you use `localizedValue()`, a custom repository or `sourceLocaleField`.
+Version 2.0.0 keeps the translation table from 1.2.1, so no schema migration is needed. Every installation must upgrade its stored source hashes. Review the other points below if you use `localizedValue()`, a custom repository or `sourceLocaleField`.
 
-- **Source hash format:** `sourceHash()` now produces the [v2 fingerprint](reference.md#values-and-freshness). A stored 1.x hash never matches it, so until the upgrade every existing translation reads as stale: the `fallback` policy displays originals and `use_stale` still displays the translation. After normalizing any `sourceLocaleField` values (see below) and deploying, run the upgrade once for every translatable model:
+Upgrade in this order:
+
+1. If a model declares `sourceLocaleField`, [normalize the stored languages](#canonical-source-languages) to canonical tags.
+2. Update the Composer package to `^2.0` and adapt custom repositories and `localizedValue()` calls as described below.
+3. Deploy, then run `translatable:upgrade-hashes` for every translatable model. Until then, existing translations read as stale.
+
+- **Source hash format:** `sourceHash()` now produces the [v2 fingerprint](reference.md#values-and-freshness). A stored 1.x hash never matches it, so until the upgrade every existing translation reads as stale: the `fallback` policy displays originals and `use_stale` still displays the translation. After [normalizing any `sourceLocaleField` values](#canonical-source-languages) and deploying, run the upgrade once for every translatable model:
 
     ```sh
     php spark translatable:upgrade-hashes 'App\Models\ArticleModel' 'App\Models\ProductModel'
@@ -18,7 +24,7 @@ The translation table is unchanged. Every installation must upgrade its stored s
 - **Custom repositories:** `upgradeSourceHashes()` needs the new optional `SourceHashUpgradeRepositoryInterface`. Without it, the method raises `InvalidTranslation` with the `sourceHashUpgradeRepository` message.
 - **Original conversion:** `localizedValue()` uses the original column as is. A source column with the character set and collation of `translated_value` needs no change. For a column with another collation, a comparison such as `like()` now fails with a collation error, so pass `convertOriginal: true` for that column to keep the previous behavior. See [Query the displayed value](usage.md#query-the-displayed-value).
 - **Custom repositories:** an implementation of `LocalizedValueRepositoryInterface` must add the `bool $convertOriginal = false` parameter to `localizedValue()`.
-- **Canonical source languages:** a [per-record source language](database-layouts.md#store-the-source-language-per-record) must now be stored as its canonical tag, such as `en`, `de-CH` or `sr-Latn-RS`. The package no longer normalizes the column in SQL, and it raises `InvalidTranslation` with the `nonCanonicalSourceLocale` message for a row such as `DE_ch`. Normalize the values before upgrading and canonicalize them when your application writes the column.
+- <a id="canonical-source-languages"></a>**Canonical source languages:** a [per-record source language](database-layouts.md#store-the-source-language-per-record) must now be stored as its canonical tag, such as `en`, `de-CH` or `sr-Latn-RS`. The package no longer normalizes the column in SQL, and it raises `InvalidTranslation` with the `nonCanonicalSourceLocale` message for a row such as `DE_ch`. Normalize the values before upgrading and canonicalize them when your application writes the column.
 
 List the stored spellings first. `BINARY` keeps a case-insensitive MySQL collation from hiding case differences:
 
