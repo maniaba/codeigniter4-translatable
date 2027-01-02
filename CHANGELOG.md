@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- On Oracle, a translated value longer than the 4000 bytes of the package column now raises `InvalidTranslation` (`storeValueLimit`) before the write, instead of a generic `StorageFailure` from the database. The limit comes from the translation store through the new optional `ValueLimitedTranslationRepositoryInterface`, so a custom resolver that stores translations on another driver gets that driver's limit. `maxValueBytes` still applies on every driver.
 - Development: the new `CrossDriverTranslationTest` runs model writes, transactions, events, datasets, guarded batch deletions, a concurrent edit and the storage commands on MySQL, SQLite, PostgreSQL, SQL Server and Oracle. The CI driver matrix runs the PHPUnit group `drivers`. See [Verification](docs/verification.md).
 
 ## 3.0.0

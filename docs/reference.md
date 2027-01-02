@@ -11,7 +11,7 @@
 | `fallbackLocales` | `[]` | Ordered locale lists. Normalize and deduplicate entries, with a maximum of 16 entries per list and no cycles. |
 | `batchSize` | `500` | Maximum number of source identities per translation query. |
 | `stalePolicy` | `fallback` | Use `StalePolicyEnum::UseStale->value` in PHP or `use_stale` in `.env` to display stored translations from previous source versions. |
-| `maxValueBytes` | `1048576` | Maximum translated UTF-8 bytes per field. |
+| `maxValueBytes` | `1048576` | Maximum translated UTF-8 bytes per field. On Oracle the package column also limits a value to 4000 bytes. |
 | `requestedTranslationsLimit` | `1000` | Number of [requested translations](events.md#requested-translations) collected before `translation.requested` is sent early. Since 2.1.0. |
 
 See [Configuration](configuration.md) for application overrides and CI4 discovery.
@@ -135,6 +135,7 @@ The built-in repository implements these optional capabilities. Custom implement
 | `BatchTranslationRepositoryInterface` | Extends `ConnectionAwareTranslationRepositoryInterface`. Within the service transaction, `writeBatch()` receives a chunk of prepared translations and version guards keyed by canonical ID and field. Enforce guards in the write and return every saved translation by the same keys, or throw on failure. |
 | `BatchTranslationDeletionRepositoryInterface` | Extends `ConnectionAwareTranslationRepositoryInterface`. Within the service transaction, `deleteBatch()` receives a chunk of source references, one locale, the fields to remove and the version guards keyed by canonical ID. It returns the removed fields. It never removes a row that changed after its read, and it raises `BatchTranslationFailed` for a guard conflict. |
 | `GuardedTranslationRepositoryInterface` | `putIfMissing()` and version-checked `put()`. Persist a fresh opaque `version` on every successful write so older edits can detect changes. |
+| `ValueLimitedTranslationRepositoryInterface` | `valueByteLimit()` returns the largest value in bytes that the store holds, or `null` when only `maxValueBytes` applies. The service rejects a longer value before writing the original. The built-in repository returns 4000 on Oracle. Since 3.0.1. |
 | `SourceHashUpgradeRepositoryInterface` | `upgradeSourceHashes()`, since 2.0.0. `fetchAllLocales()` reads the row ID, typed source ID, field name, source hash and version for each matching translation across all locales without loading its text, and `replaceSourceHashes()` replaces the hash of each row whose `version` is unchanged, without changing its version or value. |
 | `CommitAwareTranslationRepositoryInterface` | Dispatch [translation events](events.md) once the store confirms its write committed. |
 
