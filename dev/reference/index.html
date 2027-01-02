@@ -1320,6 +1320,10 @@
 <td>Exact usable translation or <code>null</code> for a member of the dataset.</td>
 </tr>
 <tr>
+<td><code>stored($reference, $field, $locale = null)</code></td>
+<td>The stored <code>Translation</code> for the exact locale, current or stale, or <code>null</code>. No fallback and no requested-translation report. Reads the dataset's batch. See <a href="../reading/#read-the-stored-row-before-a-write">Read the stored row before a write</a>. Since 3.1.0.</td>
+</tr>
+<tr>
 <td><code>coverage($reference, $field, $locale = null)</code></td>
 <td>Exact translation status and display locale. Available on trait entities as <code>translationCoverage($field, $locale = null)</code>.</td>
 </tr>

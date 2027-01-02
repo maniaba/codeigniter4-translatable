@@ -563,6 +563,17 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#read-the-stored-row-before-a-write" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Read the stored row before a write
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -926,6 +937,17 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#read-the-stored-row-before-a-write" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Read the stored row before a write
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -1071,6 +1093,24 @@
 <span class="x">$coverage-&gt;displayLocale; // e.g. de when German supplies the fallback</span>
 </code></pre></div>
 <p>The status describes the exact requested locale. With <code>use_stale</code>, a stale translation can still supply the display locale. An intentionally empty current translation counts as current. When the lookup falls back to the original, <code>displayLocale</code> is the source language. Use <code>$dataset-&gt;coverage($reference, 'title', 'de-CH')</code> for an explicit dataset. Coverage shares the same lazy batches as localized reads.</p>
+<h3 id="read-the-stored-row-before-a-write">Read the stored row before a write</h3>
+<p>A write flow needs the row that is actually stored, including a stale one: to remove a field an editor cleared, or to pass its <code>version</code> as a guard. <code>stored()</code> returns that <code>Translation</code> from the dataset's batch, with no per-record query. It is available since 3.1.0.</p>
+<div class="highlight"><pre><span></span><code><span class="x">$dataset          = $translations-&gt;dataset($model, $rows);</span>
+<span class="x">$expectedVersions = [];</span>
+
+<span class="x">foreach ($rows as $row) {</span>
+<span class="x">    // The dataset identifies each row by its primary key, not by its position in $rows.</span>
+<span class="x">    $id        = $row['id'];</span>
+<span class="x">    $reference = $translations-&gt;reference($model, $id);</span>
+<span class="x">    $stored    = $dataset-&gt;stored($reference, 'title', 'de');</span>
+
+<span class="x">    if ($stored !== null) {</span>
+<span class="x">        $expectedVersions[$id]['title'] = $stored-&gt;version;</span>
+<span class="x">        $isStale = $stored-&gt;source_hash !== TranslationService::sourceHash('bs', $row['title']);</span>
+<span class="x">    }</span>
+<span class="x">}</span>
+</code></pre></div>
+<p>The returned entity is a copy, so editing it does not change the dataset's later reads. <code>stored()</code> reads only the exact locale, so a <code>de-CH</code> read does not return a <code>de</code> row. It returns <code>null</code> for the source locale and for a field without a row. It ignores the source hash and the stale policy, so compare <code>source_hash</code> with <code>TranslationService::sourceHash()</code> or use <code>coverage()</code> to tell a stale row from a current one. Unlike <code>getTranslation()</code> and <code>localized()</code>, it records no <a href="../events/#requested-translations">requested translation</a>, so preparing a write does not dispatch <code>translation.requested</code> for the fields being saved. Member, field and projection checks match the other dataset reads.</p>
 <h2 id="localize-an-entity-page">Localize an entity page</h2>
 <p>A normal CI4 find or paginated query attaches one dataset to the selected entities when the model uses the <a href="../usage/#model-and-entity-integration">model trait</a>.</p>
 <div class="highlight"><pre><span></span><code><span class="x">$articles = model(ArticleModel::class)-&gt;orderBy('id', 'DESC')-&gt;paginate(20);</span>
