@@ -21,6 +21,7 @@ use Maniaba\Translatable\Contracts\SourceHashUpgradeRepositoryInterface;
 use Maniaba\Translatable\Contracts\TranslationFilterRepositoryInterface;
 use Maniaba\Translatable\Contracts\TranslationRepositoryInterface;
 use Maniaba\Translatable\Contracts\TranslationRepositoryResolverInterface;
+use Maniaba\Translatable\Database\TranslationSchema;
 use Maniaba\Translatable\Database\TranslationTransaction;
 use Maniaba\Translatable\Definition\EntityDefinition;
 use Maniaba\Translatable\Definition\EntityReference;
@@ -756,6 +757,8 @@ final readonly class TranslationService
     private function validateSubmissions(EntityDefinition $definition, array $translations): array
     {
         $submissions = [];
+        $platform    = $definition->database()->getPlatform();
+        $columnLimit = TranslationSchema::valueLimit($platform);
 
         foreach ($translations as $locale => $submission) {
             $target = $this->locales->target((string) $locale);
@@ -765,6 +768,10 @@ final readonly class TranslationService
                 $definition->assertField((string) $field);
                 if (! is_string($value) || strlen($value) > $this->config->maxValueBytes || ! mb_check_encoding($value, 'UTF-8')) {
                     throw InvalidTranslation::because('invalidValue', [(string) $field]);
+                }
+                // Reject a value the package column cannot hold before the write, instead of a generic storage failure.
+                if ($columnLimit !== null && strlen($value) > $columnLimit) {
+                    throw InvalidTranslation::because('driverValueLimit', [(string) $field, (string) $columnLimit, $platform]);
                 }
             }
 

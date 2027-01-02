@@ -60,6 +60,7 @@ return [
     'translationVersionConflict'   => 'The {1} translation for {0} changed or was removed. Reload it before saving.',
     'guardedTranslationRepository' => 'The configured translation repository does not support guarded writes.',
     'insertIfMissingDriver'        => 'Create-only translation writes are unsupported for the {0} database driver.',
+    'driverValueLimit'             => 'The translation for {0} exceeds the {1}-byte limit of the {2} translation column.',
     'invalidValue'                 => 'The translation for {0} must be UTF-8 text within the configured byte limit.',
     'noPendingTranslations'        => 'Supply translation values for this model write.',
     'modelWriteCallbacks'          => 'Initialize the model translation trait and enable model callbacks before submitting translations.',

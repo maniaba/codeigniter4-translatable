@@ -11,7 +11,7 @@
 | `fallbackLocales` | `[]` | Ordered locale lists. Normalize and deduplicate entries, with a maximum of 16 entries per list and no cycles. |
 | `batchSize` | `500` | Maximum number of source identities per translation query. |
 | `stalePolicy` | `fallback` | Use `StalePolicyEnum::UseStale->value` in PHP or `use_stale` in `.env` to display stored translations from previous source versions. |
-| `maxValueBytes` | `1048576` | Maximum translated UTF-8 bytes per field. |
+| `maxValueBytes` | `1048576` | Maximum translated UTF-8 bytes per field. On Oracle the package column also limits a value to 4000 bytes. |
 | `requestedTranslationsLimit` | `1000` | Number of [requested translations](events.md#requested-translations) collected before `translation.requested` is sent early. Since 2.1.0. |
 
 See [Configuration](configuration.md) for application overrides and CI4 discovery.

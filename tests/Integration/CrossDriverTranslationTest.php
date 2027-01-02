@@ -16,6 +16,8 @@ use Config\Database;
 use Config\Services;
 use Maniaba\Translatable\Attributes\Translatable as TranslationAttribute;
 use Maniaba\Translatable\Config\Translatable;
+use Maniaba\Translatable\Database\StorageMigrations;
+use Maniaba\Translatable\Database\TranslationSchema;
 use Maniaba\Translatable\Enums\FilterDriverEnum;
 use Maniaba\Translatable\Enums\TranslationStatusEnum;
 use Maniaba\Translatable\Events\TranslationDeleted;
@@ -217,6 +219,43 @@ final class CrossDriverTranslationTest extends CIUnitTestCase
 
         $this->assertSame('Concurrent', $service->find($reference, 'en', 'title')?->translated_value);
         $this->assertSame(0, $db->transDepth);
+    }
+
+    #[DataProvider('provideDrivers')]
+    #[PreserveGlobalState(false)]
+    #[RunInSeparateProcess]
+    public function testValuesBeyondTheColumnLimitAreRejectedBeforeTheWrite(string $driver): void
+    {
+        [$db, $service, $model] = $this->boot($driver);
+        // The package table, not the narrower fixture, defines the column limit.
+        Database::forge($db)->dropTable('translations');
+        (new StorageMigrations($db, 'indexedFilters'))->migrate();
+        $reference = $service->reference($model, 1);
+        // Multibyte text reaches the Oracle byte limit before its character count.
+        $fits  = str_repeat('ž', TranslationSchema::ORACLE_VALUE_BYTES / 2);
+        $large = $fits . 'a';
+
+        $this->assertSame($fits, $service->put($reference, 'de', 'title', $fits)->translated_value);
+        $this->assertSame($fits, $service->find($reference, 'de', 'title')?->translated_value);
+
+        if (TranslationSchema::valueLimit($driver) === null) {
+            $this->assertSame($large, $service->put($reference, 'de', 'title', $large)->translated_value);
+
+            return;
+        }
+
+        foreach (['put'   => static fn () => $service->put($reference, 'de', 'title', $large),
+            'model write' => static fn () => $model->withTranslations('de', ['title' => $large])->update(1, ['title' => 'Prvi novi']),
+        ] as $path => $write) {
+            try {
+                $write();
+                $this->fail("The {$path} accepted a value beyond the column limit.");
+            } catch (InvalidTranslation $e) {
+                $this->assertSame(lang('Translatable.driverValueLimit', ['title', (string) TranslationSchema::ORACLE_VALUE_BYTES, $driver]), $e->getMessage(), $path);
+            }
+        }
+        $this->assertSame($fits, $service->find($reference, 'de', 'title')?->translated_value);
+        $this->assertSame('Prvi', $this->original($db, 1));
     }
 
     #[DataProvider('provideDrivers')]
