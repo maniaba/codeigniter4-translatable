@@ -15,7 +15,9 @@ final class ArticleModel extends PortalModel
     protected $returnType = Article::class;
     protected $afterFind  = ['markInspected'];
 
-    /** @param array<string, mixed> $event
+    /**
+     * @param array<string, mixed> $event
+     *
      * @return array<string, mixed>
      */
     protected function markInspected(array $event): array

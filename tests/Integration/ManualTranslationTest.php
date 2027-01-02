@@ -11,6 +11,7 @@ use CodeIgniter\Database\Query;
 use CodeIgniter\Events\Events;
 use CodeIgniter\I18n\Time;
 use CodeIgniter\Test\CIUnitTestCase;
+use CodeIgniter\Test\Filters\CITestStreamFilter;
 use Config\App;
 use Config\Database;
 use Config\Services as AppServices;
@@ -91,6 +92,14 @@ final class ManualTranslationTest extends CIUnitTestCase
                 $forge->addPrimaryKey('article_id');
                 $this->assertTrue($forge->createTable('articles'));
             }
+
+            $forge = Database::forge('tests');
+            $forge->addField([
+                'external_id' => ['type' => 'VARCHAR(128) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_bin'],
+                'title'       => ['type' => 'TEXT CHARACTER SET utf8mb4 COLLATE utf8mb4_bin'],
+            ]);
+            $forge->addPrimaryKey('external_id');
+            $this->assertTrue($forge->createTable('search_articles'));
 
             $this->assertTrue(service('migrations')->setNamespace('Maniaba\\Translatable')->latest('localization'));
         }
@@ -595,6 +604,31 @@ final class ManualTranslationTest extends CIUnitTestCase
 
         $this->assertSame('erp-catalog', $reference->dbConnection);
         $this->assertSame(TranslationService::sourceHash('bs', 'ERP'), $row->source_hash);
+    }
+
+    public function testHashUpgradeCommandUsesTheRegisteredSourceFactory(): void
+    {
+        $id        = $this->sourceRecords();
+        $reference = $this->service->reference(InjectedPortalModel::forErpStorage(), $id);
+        $saved     = $this->service->put($reference, 'de', 'title', 'Ersatzteile');
+        $legacy    = hash('sha256', '["v1","bs","ERP"]');
+        $this->assertTrue(Database::connect('localization')->table($this->translations->table)
+            ->where('id', $saved->id)->update(['source_hash' => $legacy]));
+
+        CITestStreamFilter::registration();
+        CITestStreamFilter::addOutputFilter();
+
+        try {
+            $status = service('commands')->run('translatable:upgrade-hashes', [InjectedPortalModel::class]);
+            $this->assertSame(EXIT_SUCCESS, $status);
+            $this->assertStringContainsString(lang('Translatable.sourceHashUpgradePass', [InjectedPortalModel::class, 1]), CITestStreamFilter::$buffer);
+        } finally {
+            CITestStreamFilter::removeOutputFilter();
+        }
+
+        $stored = $this->service->find($reference, 'de', 'title');
+        $this->assertSame(TranslationService::sourceHash('bs', 'ERP'), $stored?->source_hash);
+        $this->assertSame($saved->version, $stored->version);
     }
 
     public function testSourceScopeAppliesToPersistedWrites(): void
@@ -1312,6 +1346,50 @@ final class ManualTranslationTest extends CIUnitTestCase
         $this->assertSame(1, $model->pager->getTotal('localized'));
     }
 
+    public function testLocalizedValueConvertsTheOriginalOnlyOnRequest(): void
+    {
+        $this->useSharedStorage();
+        $model = new PortalModel();
+        $id    = $this->sourceRecords();
+        $model->update($id, ['body' => 'Vrata']);
+        $value = $this->service->localizedValue($model, 'body', 'en');
+        // The fallback fingerprint still converts the original for hashing. The displayed original is not collated.
+        $this->assertStringNotContainsString('COLLATE', (string) $value);
+        $this->assertSame($id, (int) $model->where('article_id', $id)->like($value, 'vrata')->first()['article_id']);
+
+        $db    = $model->db;
+        $table = $db->escapeIdentifiers($db->prefixTable('articles'));
+        $db->query("ALTER TABLE {$table} MODIFY `body` TEXT CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL");
+
+        try {
+            try {
+                $model->where('article_id', $id)->like($value, 'vrata')->first();
+                $this->fail('MySQL must reject mixed collations without a conversion.');
+            } catch (DatabaseException $exception) {
+                $this->assertStringContainsString('Illegal mix of collations', $exception->getMessage());
+            }
+
+            $converted = $this->service->localizedValue($model, 'body', 'en', convertOriginal: true);
+            $this->assertStringContainsString('COLLATE utf8mb4_unicode_ci', (string) $converted);
+            // The failed query leaves its conditions on the model builder, so use a fresh model.
+            $this->assertSame($id, (int) (new PortalModel())->where('article_id', $id)->like($converted, 'vrata')->first()['article_id']);
+        } finally {
+            $db->query("ALTER TABLE {$table} MODIFY `body` TEXT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL");
+        }
+    }
+
+    public function testLocalizedValueConvertsTheOriginalForTheFixedSourceLocale(): void
+    {
+        $this->useSharedStorage();
+        $model = model(SearchKeyModel::class, false);
+        $this->assertTrue($model->builder()->insert(['external_id' => 'fixed', 'title' => 'Vrata']));
+
+        $plain     = $this->service->localizedValue($model, 'title', 'bs');
+        $converted = $this->service->localizedValue($model, 'title', 'bs', convertOriginal: true);
+        $this->assertNull($model->where('external_id', 'fixed')->like($plain, 'vrata')->first());
+        $this->assertSame('Vrata', $model->where('external_id', 'fixed')->like($converted, 'vrata')->first()['title']);
+    }
+
     public function testLocalizedValuePreservesAliasesBoundSearchAndJsonEncoding(): void
     {
         $this->useSharedStorage();
@@ -1319,7 +1397,7 @@ final class ManualTranslationTest extends CIUnitTestCase
         $id     = $this->sourceRecords();
         $second = $this->sourceRecords();
         $text   = "Čć 🏠 漢字\t\r\n\"a/b\" \x00\x1F\v\f\u{2028}\u{2029}\\u2028 \\";
-        $model->update([$id, $second], ['language' => 'BS_latn_BA', 'body' => $text]);
+        $model->update([$id, $second], ['language' => 'bs-Latn-BA', 'body' => $text]);
         $this->service->put($this->service->reference($model, $id), 'de-CH', 'body', "100%_! ' :language:");
         $this->service->put($this->service->reference($model, $second), 'de-CH', 'body', "100ab! ' :language:");
 
@@ -1329,7 +1407,7 @@ final class ManualTranslationTest extends CIUnitTestCase
         $this->assertSame($aliases, $model->db->aliasedTables);
         $rows = $builder->select($value->with("{$value} AS display_text"))
             ->whereIn('localized_row.article_id', [$id, $second])
-            ->where('language', 'BS_latn_BA')
+            ->where('language', 'bs-Latn-BA')
             ->like($value, "100!%!_!! ' :language:")
             ->get()->getResultArray();
 
@@ -1359,8 +1437,33 @@ final class ManualTranslationTest extends CIUnitTestCase
             $this->assertSame($expected, $model->select($value->with("{$value} AS display_text"))->find($id)['display_text']);
         }
 
-        $model->update($id, ['language' => 'DE_ch']);
+        // Only the outer CASE compares the requested locale; each fallback keeps its own skip.
+        $this->assertSame(1, substr_count((string) $value, "'de-CH' THEN"), (string) $value);
+        $this->assertSame(2, substr_count((string) $value, 'THEN NULL ELSE'), (string) $value);
+
+        $model->update($id, ['language' => 'de-CH']);
         $this->assertSame('Current', $model->select($value->with("{$value} AS display_text"))->find($id)['display_text']);
+    }
+
+    public function testNonCanonicalSourceLocaleIsRejected(): void
+    {
+        $this->useSharedStorage();
+        $model = new PortalModel();
+        $id    = $this->sourceRecords();
+        $model->update($id, ['language' => 'DE_ch']);
+        $message = lang('Translatable.nonCanonicalSourceLocale', ['language', 'DE_ch', 'de-CH']);
+
+        foreach ([
+            fn (): mixed => $this->service->dataset($model, $model->asArray()->where('article_id', $id)->findAll())->localized('en'),
+            fn (): mixed => $this->service->put($this->service->reference($model, $id), 'en', 'title', 'Title'),
+        ] as $operation) {
+            try {
+                $operation();
+                $this->fail('A non-canonical source locale must be rejected.');
+            } catch (InvalidTranslation $exception) {
+                $this->assertSame($message, $exception->getMessage());
+            }
+        }
     }
 
     public function testLocalizedValueDistinguishesMissingAndTranslatedNullSource(): void
@@ -1448,14 +1551,6 @@ final class ManualTranslationTest extends CIUnitTestCase
     public function testTranslationFiltersKeepTextualPrimaryKeysDistinct(): void
     {
         $this->useSharedStorage();
-        $forge = Database::forge('tests');
-        $forge->addField([
-            'external_id' => ['type' => 'VARCHAR(128) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_bin'],
-            'title'       => ['type' => 'TEXT'],
-        ]);
-        $forge->addPrimaryKey('external_id');
-        $this->assertTrue($forge->createTable('search_articles'));
-
         $model = new SearchKeyModel();
 
         foreach (['42', '00042', '42 ', 'Ž', 'ž'] as $id) {

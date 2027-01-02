@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.0.0
+
+This major release simplifies the SQL behind `localizedValue()` and replaces the JSON-based source fingerprint with a plain byte format. Stored translations keep their schema, but every installation must upgrade its stored source hashes after deploying, and models with `sourceLocaleField` must store canonical locale tags. See [Upgrading](docs/upgrading.md#version-200).
+
+- **Breaking:** source fingerprints use the v2 format, a SHA-256 over `v2`, NUL, the canonical source locale, NUL and a null marker followed by the raw UTF-8 text, instead of a JSON tuple. The `fallback` SQL in `localizedValue()` no longer needs `JSON_QUOTE`, `TO_JSON`, `STRING_ESCAPE` or the U+2028 and U+2029 replacements. Stored 1.x hashes no longer match, so run the new `translatable:upgrade-hashes` command, or `TranslationService::upgradeSourceHashes()`, after deploying. It upgrades only rows whose v1 hash matches the current original, so stale translations stay stale. The command accepts model class names and resolves them through a registered source factory. Each page of updates runs in a storage transaction and reads only translation metadata. Custom repositories implement the new optional `SourceHashUpgradeRepositoryInterface` to support it.
+- **Breaking:** `localizedValue()` no longer converts or collates the original by default. It was wrapped in `CONVERT(... USING utf8mb4) COLLATE utf8mb4_unicode_ci` on MySQL, `COLLATE "default"` on Postgre and `COLLATE DATABASE_DEFAULT` on SQL Server. Pass `convertOriginal: true` for a source column whose character set or collation differs from the translation column. The option also applies when the requested locale is a fixed source language. `LocalizedValueRepositoryInterface::localizedValue()` receives the new `bool $convertOriginal` parameter.
+- **Breaking:** a `sourceLocaleField` column must store canonical locale tags such as `de-CH`. `localizedValue()` compares the column directly instead of wrapping it in `LOWER(REPLACE(...))` with a MySQL `ASCII` conversion or a Postgre or SQL Server collation. The `fallback` policy hashes the row's own language instead of comparing it with the stored `source_locale`. A read or write of a row with another spelling raises `InvalidTranslation` with the new `nonCanonicalSourceLocale` message. See [Upgrading](docs/upgrading.md#version-200) for normalizing existing rows.
+- `localizedValue()` with a per-record source language no longer repeats the requested-locale check inside its `COALESCE`. The outer `CASE` already returns the original for a row in the requested locale, so only fallback locales keep their own skip. Results are unchanged.
+
 ## 1.2.1
 
 This patch release lets static analysis read the package migration without connecting to the translation database. The translation table schema is unchanged. See [Upgrading](docs/upgrading.md#version-121).

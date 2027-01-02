@@ -7,6 +7,7 @@ namespace Maniaba\Translatable\Tests\Integration;
 use CodeIgniter\Config\Factories;
 use CodeIgniter\Database\BaseConnection;
 use CodeIgniter\Test\CIUnitTestCase;
+use CodeIgniter\Test\Filters\CITestStreamFilter;
 use Config\Database;
 use Config\Services;
 use InvalidArgumentException;
@@ -14,6 +15,7 @@ use Maniaba\Translatable\Config\Translatable;
 use Maniaba\Translatable\Definition\EntityRegistry;
 use Maniaba\Translatable\Enums\FilterDriverEnum;
 use Maniaba\Translatable\Enums\PrimaryKeyTypeEnum;
+use Maniaba\Translatable\Enums\TranslationStatusEnum;
 use Maniaba\Translatable\Exceptions\BatchTranslationFailed;
 use Maniaba\Translatable\Exceptions\InvalidDefinition;
 use Maniaba\Translatable\Exceptions\InvalidTranslation;
@@ -175,6 +177,67 @@ final class IndexedTranslationFiltersTest extends CIUnitTestCase
     #[DataProvider('provideFiltersUseTheTypedIdentityIndexes')]
     #[PreserveGlobalState(false)]
     #[RunInSeparateProcess]
+    public function testUpgradeReplacesOnlyVerifiedLegacySourceHashes(string $driver): void
+    {
+        $config            = $this->installDatabaseConfig($driver);
+        $config->batchSize = 2;
+        $db                = Database::connect('indexedFilters');
+        $this->createSchema($db);
+        Factories::injectMock('config', Translatable::class, $config);
+        Services::resetSingle('translatable');
+
+        $model     = new IndexedNumberSource();
+        $service   = service('translatable');
+        $originals = [7 => 'Seven "a/b"', 8 => "Eight \u{2028}", 9 => 'Nine', 10 => 'Untranslated'];
+
+        foreach ($originals as $id => $title) {
+            $db->table('probe_num')->insert(['source_id' => $id, 'title' => $title]);
+        }
+
+        foreach ([7, 8, 9] as $id) {
+            $service->put($service->reference($model, $id), 'de', 'title', "Titel {$id}");
+            $service->put($service->reference($model, $id), 'en', 'title', "Title {$id}");
+        }
+
+        // Simulate 1.x storage: each row holds the v1 hash of the original it was translated from.
+        foreach ([7, 8, 9] as $id) {
+            $legacy = hash('sha256', json_encode(['v1', 'bs', $originals[$id]], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+            $db->table('translations')->where('entity_id', $id)->update(['source_hash' => $legacy]);
+        }
+        $version = $service->find($service->reference($model, 7), 'de', 'title')?->version;
+        $db->table('probe_num')->where('source_id', 9)->update(['title' => 'Nine changed']);
+        $rows = static fn (): array => array_map(
+            static fn (int $id): array => ['source_id' => $id, 'title' => (string) $db->table('probe_num')->where('source_id', $id)->get()->getRow()->title],
+            array_keys($originals),
+        );
+        $this->assertSame(TranslationStatusEnum::Stale, $service->dataset($model, $rows())->coverage($service->reference($model, 7), 'title', 'de')->status);
+
+        $this->assertSame(4, $service->upgradeSourceHashes($model));
+        CITestStreamFilter::registration();
+        CITestStreamFilter::addOutputFilter();
+
+        try {
+            command('translatable:upgrade-hashes ' . addslashes(IndexedNumberSource::class));
+            $this->assertStringContainsString(lang('Translatable.sourceHashUpgradePass', [IndexedNumberSource::class, 0]), CITestStreamFilter::$buffer);
+        } finally {
+            CITestStreamFilter::removeOutputFilter();
+        }
+
+        $dataset = $service->dataset($model, $rows());
+
+        foreach ([7 => TranslationStatusEnum::Current, 8 => TranslationStatusEnum::Current, 9 => TranslationStatusEnum::Stale] as $id => $status) {
+            foreach (['de', 'en'] as $locale) {
+                $this->assertSame($status, $dataset->coverage($service->reference($model, $id), 'title', $locale)->status, "{$id} {$locale}");
+            }
+        }
+        $stored = $service->find($service->reference($model, 7), 'de', 'title');
+        $this->assertSame(TranslationService::sourceHash('bs', $originals[7]), $stored?->source_hash);
+        $this->assertSame($version, $stored->version);
+    }
+
+    #[DataProvider('provideFiltersUseTheTypedIdentityIndexes')]
+    #[PreserveGlobalState(false)]
+    #[RunInSeparateProcess]
     public function testPutBatchWritesThroughTheTypedIdentityIndexes(string $driver): void
     {
         $config = $this->installDatabaseConfig($driver);
@@ -293,6 +356,76 @@ final class IndexedTranslationFiltersTest extends CIUnitTestCase
 
     #[PreserveGlobalState(false)]
     #[RunInSeparateProcess]
+    public function testUpgradeReadsOnlyMetadataAndSkipsAConcurrentEdit(): void
+    {
+        $config = $this->installDatabaseConfig('SQLite3');
+        $db     = Database::connect('indexedFilters');
+        $this->createSchema($db);
+        $repository = new TranslationRepository(new TranslationModel($config));
+        $service    = new TranslationService($repository, $config);
+        $reference  = $service->reference(new IndexedTextSource(), '00042');
+        $db->table('probe_text')->insert(['source_id' => '00042', 'title' => 'Original']);
+        $saved = $service->put($reference, 'de', 'title', 'Titel');
+
+        $rows = $repository->fetchAllLocales($reference->dbConnection, $reference->entityType, ['00042'], ['title'], $reference->primaryKeyType);
+        $this->assertCount(1, $rows);
+        $this->assertSame('00042', $rows[0]->entity_id);
+        $this->assertSame($saved->version, $rows[0]->version);
+        $this->assertArrayNotHasKey('translated_value', $rows[0]->toRawArray());
+
+        $edited = $service->put($reference, 'de', 'title', 'Neuer Titel');
+        $this->assertSame(0, $repository->replaceSourceHashes([['translation' => $rows[0], 'sourceHash' => str_repeat('0', 64)]]));
+        $full = $repository->fetchBatch($reference->dbConnection, $reference->entityType, ['00042'], 'de', ['title'], $reference->primaryKeyType);
+        $this->assertSame($edited->source_hash, $full[0]->source_hash);
+        $this->assertSame('Neuer Titel', $full[0]->translated_value);
+    }
+
+    #[PreserveGlobalState(false)]
+    #[RunInSeparateProcess]
+    public function testFailedUpgradeRollsBackThePageAndReportsCommandFailure(): void
+    {
+        $config = $this->installDatabaseConfig('SQLite3', debug: false);
+        $db     = Database::connect('indexedFilters');
+        $this->createSchema($db);
+        Factories::injectMock('config', Translatable::class, $config);
+        Services::resetSingle('translatable');
+
+        // CI4 splits updateBatch() after 100 rows. Reject the second statement in the same page.
+        $sources = [];
+        $values  = [];
+
+        foreach (range(1, 101) as $id) {
+            $sources[]   = ['source_id' => $id, 'title' => 'Original'];
+            $values[$id] = ['title' => 'Titel'];
+        }
+        $db->table('probe_num')->insertBatch($sources);
+        service('translatable')->putBatch(new IndexedNumberSource(), 'de', $values);
+        $legacy = hash('sha256', '["v1","bs","Original"]');
+        $this->assertTrue($db->table('translations')->update(['source_hash' => $legacy]));
+        $table = $db->prefixTable('translations');
+        $this->assertTrue($db->query("CREATE TRIGGER reject_hash BEFORE UPDATE OF source_hash ON {$table}
+            WHEN OLD.id = 101 BEGIN SELECT RAISE(ABORT, 'reject hash'); END"));
+
+        CITestStreamFilter::registration();
+        CITestStreamFilter::addErrorFilter();
+        CITestStreamFilter::addOutputFilter();
+
+        try {
+            $status = service('commands')->run('translatable:upgrade-hashes', [IndexedNumberSource::class]);
+            $this->assertSame(EXIT_ERROR, $status);
+            $this->assertStringContainsString(lang('Translatable.storageFailure'), CITestStreamFilter::$buffer);
+        } finally {
+            CITestStreamFilter::removeOutputFilter();
+            CITestStreamFilter::removeErrorFilter();
+        }
+
+        $this->assertSame(101, $db->table('translations')->where('source_hash', $legacy)->countAllResults());
+        $this->assertSame(0, $db->transDepth);
+        $this->assertTrue($db->transStatus());
+    }
+
+    #[PreserveGlobalState(false)]
+    #[RunInSeparateProcess]
     public function testSchemaCheckRejectsAnIncompatibleSourceCollation(): void
     {
         $config = $this->installDatabaseConfig('SQLite3');
@@ -307,7 +440,7 @@ final class IndexedTranslationFiltersTest extends CIUnitTestCase
         $repository->checkIdSchema((new EntityRegistry($config))->forModel($model)->filterSource());
     }
 
-    private function installDatabaseConfig(string $driver): Translatable
+    private function installDatabaseConfig(string $driver, bool $debug = true): Translatable
     {
         $database = new class () extends Database {
             public array $indexedFilters;
@@ -315,7 +448,7 @@ final class IndexedTranslationFiltersTest extends CIUnitTestCase
         $settings = [
             'DBDriver' => $driver,
             'DBPrefix' => 'it' . bin2hex(random_bytes(3)) . '_',
-            'DBDebug'  => true,
+            'DBDebug'  => $debug,
             'charset'  => match ($driver) {
                 'OCI8'   => 'AL32UTF8',
                 'MySQLi' => 'utf8mb4',

@@ -16,6 +16,7 @@ use Maniaba\Translatable\Contracts\CommitAwareTranslationRepositoryInterface;
 use Maniaba\Translatable\Contracts\ConnectionAwareTranslationRepositoryInterface;
 use Maniaba\Translatable\Contracts\GuardedTranslationRepositoryInterface;
 use Maniaba\Translatable\Contracts\LocalizedValueRepositoryInterface;
+use Maniaba\Translatable\Contracts\SourceHashUpgradeRepositoryInterface;
 use Maniaba\Translatable\Contracts\TranslationFilterRepositoryInterface;
 use Maniaba\Translatable\Contracts\TranslationRepositoryInterface;
 use Maniaba\Translatable\Database\TranslationTransaction;
@@ -139,10 +140,12 @@ final readonly class TranslationService
         return $this->registry->forModel($model)->reference($id);
     }
 
+    /** Build the raw localized field value for a projection, LIKE predicate or sort. */
     /**
-     * Build the raw localized field value for a projection, LIKE predicate or sort.
+     * @param bool $convertOriginal Convert or collate the original like the translation column. Enable it only when the
+     *                              source column's character set or collation differs from the translation column.
      */
-    public function localizedValue(Model $model, string $field, ?string $locale = null, ?string $tableAlias = null): RawSql
+    public function localizedValue(Model $model, string $field, ?string $locale = null, ?string $tableAlias = null, bool $convertOriginal = false): RawSql
     {
         if (! $this->repository instanceof LocalizedValueRepositoryInterface) {
             throw InvalidTranslation::because('localizedValueRepository');
@@ -166,6 +169,7 @@ final readonly class TranslationService
             $definition->sourceLocaleField,
             $this->stalePolicy,
             $tableAlias,
+            $convertOriginal,
         );
     }
 
@@ -222,10 +226,70 @@ final readonly class TranslationService
         return $this->repository;
     }
 
+    /**
+     * SHA-256 of the v2 fingerprint bytes: "v2", NUL, the canonical source locale, NUL, then NUL for SQL NULL
+     * or 0x01 followed by the raw UTF-8 source text.
+     */
     public static function sourceHash(string $sourceLocale, ?string $sourceValue): string
     {
+        return hash('sha256', "v2\0" . Locales::canonical($sourceLocale) . "\0" . ($sourceValue === null ? "\0" : "\1" . $sourceValue));
+    }
+
+    /**
+     * Replace the 1.x (v1) source hashes of a model's current translations with v2 hashes.
+     *
+     * A stored row is upgraded only when its v1 hash matches the current original, so a stale translation
+     * keeps its v1 hash and stays stale. Sources outside the source scope or soft deleted are skipped.
+     * Repeated runs are idempotent.
+     *
+     * @param class-string<Model>|Model $model
+     *
+     * @return int The number of upgraded translation rows.
+     */
+    public function upgradeSourceHashes(Model|string $model): int
+    {
+        if (! $this->repository instanceof SourceHashUpgradeRepositoryInterface) {
+            throw InvalidTranslation::because('sourceHashUpgradeRepository');
+        }
+
+        $definition = is_string($model) ? $this->registry->forModelClass($model) : $this->registry->forModel($model);
+        $upgraded   = 0;
+        $after      = null;
+
+        do {
+            $rows = $definition->persistedPage($definition->fields, $after, $this->config->batchSize);
+            if ($rows === []) {
+                break;
+            }
+
+            $ids          = array_map(strval(...), array_keys($rows));
+            $after        = $definition->reference($ids[array_key_last($ids)]);
+            $replacements = [];
+
+            $stored = $this->repository->fetchAllLocales($definition->connection, $definition->key, $ids, $definition->fields, $definition->primaryKeyType);
+
+            foreach ($stored as $translation) {
+                $row      = $rows[$translation->entity_id];
+                $locale   = $definition->localeFor($row);
+                $original = $this->sourceText($row, $translation->field_name);
+                if (hash_equals(self::legacySourceHash($locale, $original), $translation->source_hash)) {
+                    $replacements[] = ['translation' => $translation, 'sourceHash' => self::sourceHash($locale, $original)];
+                }
+            }
+
+            $upgraded += $this->repository->replaceSourceHashes($replacements);
+        } while (count($rows) === $this->config->batchSize);
+
+        return $upgraded;
+    }
+
+    /**
+     * The 1.x fingerprint, kept only to verify stored rows during upgradeSourceHashes().
+     */
+    private static function legacySourceHash(string $sourceLocale, ?string $sourceValue): string
+    {
         return hash('sha256', json_encode(
-            ['v1', Locales::canonical($sourceLocale), $sourceValue],
+            ['v1', $sourceLocale, $sourceValue],
             JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES,
         ));
     }
