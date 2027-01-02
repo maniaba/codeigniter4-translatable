@@ -5,9 +5,8 @@ declare(strict_types=1);
 namespace Maniaba\Translatable\Config;
 
 use CodeIgniter\Config\BaseService;
-use Maniaba\Translatable\Models\TranslationModel;
 use Maniaba\Translatable\Reading\RequestedTranslationCollector;
-use Maniaba\Translatable\Repositories\TranslationRepository;
+use Maniaba\Translatable\Repositories\TranslationRepositoryResolver;
 use Maniaba\Translatable\TranslationService;
 
 class Services extends BaseService
@@ -21,7 +20,7 @@ class Services extends BaseService
         /** @var Translatable $config */
         $config = config('Translatable');
 
-        return new TranslationService(new TranslationRepository(new TranslationModel($config)), $config, static::translatableRequests());
+        return new TranslationService(new TranslationRepositoryResolver($config), $config, static::translatableRequests());
     }
 
     public static function translatableRequests(bool $getShared = true): RequestedTranslationCollector

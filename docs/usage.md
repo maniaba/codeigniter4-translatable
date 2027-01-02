@@ -75,7 +75,7 @@ Use `whereHasTranslation('title', 'de')` to select records with a stored German 
 
 Filters include stored translations from previous source revisions. Fallback and stale display policies apply when you localize the returned records. Use the model's registered source table as the outer `FROM`.
 
-Both filters require the source model and translation storage to use the same shared `DBGroup`. A filter throws `InvalidTranslation` when the connections differ, even on the same server. The service can still store, retrieve and localize translations across independent database groups. The filter compares the source primary key directly with the indexed ID column selected by the model declaration.
+Both filters query the translation table on the source model's connection. A custom repository resolver that returns a repository on another connection makes a filter throw `InvalidTranslation` before any query. The filter compares the source primary key directly with the indexed ID column selected by the model declaration.
 
 ### Query the displayed value
 
@@ -122,7 +122,7 @@ $text = service('translatable')->localizedValue($model, 'note', 'de', convertOri
 
 #### Inspect a large query
 
-The expression contains one dependent scalar subquery per candidate locale. Each one compares every column of the typed identity key (`db_connection`, `entity_type`, `entity_id` or `entity_id_string`, `locale`, `field_name`) without a function, so it is a single-row probe of `uq_translation` or `uq_translation_string`, without `ORDER BY` or `LIMIT`. `COALESCE` stops at the first stored candidate. A per-row source language column is compared directly, without functions, so it must store [canonical tags](database-layouts.md#store-the-source-language-per-record).
+The expression contains one dependent scalar subquery per candidate locale. Each one compares every column of the typed identity key (`entity_type`, `entity_id` or `entity_id_string`, `locale`, `field_name`) without a function, so it is a single-row probe of `uq_translation` or `uq_translation_string`, without `ORDER BY` or `LIMIT`. `COALESCE` stops at the first stored candidate. A per-row source language column is compared directly, without functions, so it must store [canonical tags](database-layouts.md#store-the-source-language-per-record).
 
 Run `EXPLAIN` on the compiled list and count queries with representative data. For an indexed category filter and an integer source ID, an expected plan has a range or reference lookup on the category index, followed by single-row lookups on `uq_translation` that use all five key parts. The predicate on the localized value itself cannot use an index. Ordering by it requires evaluating every candidate row and usually a filesort, and a leading wildcard search evaluates each candidate. The `fallback` policy also hashes the original per evaluated row and candidate. To search translated text, prefer the indexed [`whereTranslation()` and `likeTranslation()` filters](#filter-records-by-stored-translations) and use `localizedValue()` to project or sort an already narrowed set. Apply selective indexed source predicates first and check examined rows on production-sized data.
 
@@ -154,7 +154,7 @@ For direct comparisons, configure source and storage as follows. Text types in e
 
 SQL Server pads text during equality comparisons, including with a binary collation. On each text source key, add an enabled, trusted `CHECK (DATALENGTH(source_id) = DATALENGTH(RTRIM(source_id)))`, substituting your primary-key column for `source_id`. Use `NVARCHAR(256)` for the storage column if keys may contain 128 supplementary Unicode characters.
 
-Both storage ID columns are nullable, with a check that exactly one is populated. Index `(db_connection, entity_type, entity_id, locale, field_name)` and the corresponding tuple with `entity_id_string`. On MySQL and SQLite these can be ordinary unique indexes. On PostgreSQL use ordinary unique indexes with the default null-distinct behavior. On SQL Server use a unique filtered index for each tuple with its ID column `IS NOT NULL`. On Oracle use both lookup indexes and one unique constraint over `(db_connection, entity_type, entity_id, entity_id_string, locale, field_name)`. Keep dataset indexes on `(db_connection, entity_type, locale, entity_id)` and its text counterpart where needed.
+Both storage ID columns are nullable, with a check that exactly one is populated. Index `(entity_type, entity_id, locale, field_name)` and the corresponding tuple with `entity_id_string`. On MySQL and SQLite these can be ordinary unique indexes. On PostgreSQL use ordinary unique indexes with the default null-distinct behavior. On SQL Server use a unique filtered index for each tuple with its ID column `IS NOT NULL`. On Oracle use both lookup indexes and one unique constraint over `(entity_type, entity_id, entity_id_string, locale, field_name)`. Keep dataset indexes on `(entity_type, locale, entity_id)` and its text counterpart where needed.
 
 From a development app, run the schema check for the models that use translation filters.
 
@@ -162,7 +162,7 @@ From a development app, run the schema check for the models that use translation
 CI_ENVIRONMENT=development php spark translatable:check-ids 'App\Models\ArticleModel' 'App\Models\ProductModel'
 ```
 
-The command checks column metadata and lookup indexes on the shared connection. It returns a nonzero exit status for an incompatible schema or an environment other than development. Regular filter queries use the declared type without running schema checks.
+The command checks column metadata and lookup indexes on the model's connection. It returns a nonzero exit status for an incompatible schema or an environment other than development. Regular filter queries use the declared type without running schema checks.
 
 ### Models with a custom initialize
 
@@ -231,7 +231,7 @@ The chain applies to one `insert()`, `update()` or `save()`. CI4 supplies the ge
 
 Use an explicit, unchanged primary key for `update()` and the model's default Builder for the chain. With custom Builder queries, batch writes, disabled model callbacks, or a translation-only edit, call the service explicitly with the known model and record IDs. An entity passed to `save()` must have data CI4 can save, such as a changed original field.
 
-With transactional source tables and a shared storage connection, the chain commits both writes together or joins an existing application transaction. The application transaction owner handles commit and rollback, including when the chain throws. With separate connections, the service verifies the source and commits it before writing translations. A storage failure can leave the original committed while the submitted translations roll back. If the application already owns a source transaction on a separate connection, use the explicit service after source commit.
+With transactional source tables, the chain commits both writes together or joins an existing application transaction on the model's connection. The application transaction owner handles commit and rollback, including when the chain throws. A custom repository resolver that stores translations on another connection makes the service commit the source before writing translations. A storage failure can then leave the original committed while the submitted translations roll back.
 
 ## Delete translations through the model
 

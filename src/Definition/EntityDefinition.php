@@ -140,9 +140,19 @@ final readonly class EntityDefinition
         }
     }
 
+    /**
+     * The source connection, which also holds the model's translation table.
+     *
+     * @return BaseConnection<mixed, mixed>
+     */
+    public function database(): BaseConnection
+    {
+        return $this->db;
+    }
+
     public function filterSource(): TranslationFilterSource
     {
-        return new TranslationFilterSource($this->db, $this->connection, $this->key, $this->table, $this->primaryKey, $this->primaryKeyType);
+        return new TranslationFilterSource($this->db, $this->key, $this->table, $this->primaryKey, $this->primaryKeyType);
     }
 
     public function reference(int|string $id): EntityReference

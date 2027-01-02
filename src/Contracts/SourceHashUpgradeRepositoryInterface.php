@@ -18,7 +18,7 @@ interface SourceHashUpgradeRepositoryInterface extends TranslationRepositoryInte
      *
      * @return list<Translation>
      */
-    public function fetchAllLocales(string $dbConnection, string $entityType, array $entityIds, array $fields, PrimaryKeyTypeEnum $primaryKeyType): array;
+    public function fetchAllLocales(string $entityType, array $entityIds, array $fields, PrimaryKeyTypeEnum $primaryKeyType): array;
 
     /**
      * Replace the source hash of each stored row whose version is unchanged. The version and value stay as they are.

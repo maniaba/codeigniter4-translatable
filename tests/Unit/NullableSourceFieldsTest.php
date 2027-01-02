@@ -9,6 +9,7 @@ use Maniaba\Translatable\Attributes\Translatable as TranslationAttribute;
 use Maniaba\Translatable\Config\Translatable;
 use Maniaba\Translatable\Contracts\TranslationRepositoryInterface;
 use Maniaba\Translatable\Exceptions\InvalidDefinition;
+use Maniaba\Translatable\Tests\Support\FixedRepositoryResolver;
 use Maniaba\Translatable\Tests\Support\PortalModel;
 use Maniaba\Translatable\TranslationService;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -21,7 +22,7 @@ final class NullableSourceFieldsTest extends CIUnitTestCase
     #[DataProvider('provideRejectsInvalidDeclarations')]
     public function testRejectsInvalidDeclarations(string $model): void
     {
-        $service = new TranslationService($this->createStub(TranslationRepositoryInterface::class), new Translatable());
+        $service = new TranslationService(new FixedRepositoryResolver($this->createStub(TranslationRepositoryInterface::class)), new Translatable());
         $this->expectException(InvalidDefinition::class);
         $service->reference(model($model, false), 1);
     }

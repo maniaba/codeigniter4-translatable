@@ -18,7 +18,7 @@ abstract class BaseMigration extends Migration
     public const string MYSQL_TEXT_COLLATION = 'utf8mb4_unicode_ci';
 
     /**
-     * The constructor replaces this default with the configured storage group.
+     * The constructor clears this default when a migration runner supplies its connection.
      *
      * CI4 opens the group connection in the Migration constructor. A non-null default lets tools
      * that inspect migrations without constructing them, such as phpstan-codeigniter schema
@@ -36,9 +36,10 @@ abstract class BaseMigration extends Migration
     public function __construct(?Forge $forge = null)
     {
         /** @var Translatable $config */
-        $config        = config('Translatable');
-        $this->table   = $config->table;
-        $this->DBGroup = $config->DBGroup ?? config(Database::class)->defaultGroup;
+        $config      = config('Translatable');
+        $this->table = $config->table;
+        // Each source connection holds its own translation table, so run on the runner's connection.
+        $this->DBGroup = $forge === null ? config(Database::class)->defaultGroup : null;
 
         parent::__construct($forge);
     }

@@ -11,7 +11,6 @@ use Maniaba\Translatable\Enums\PrimaryKeyTypeEnum;
 
 /**
  * @property Time|null   $created_at
- * @property string      $db_connection
  * @property string      $entity_id
  * @property string|null $entity_id_string
  * @property string      $entity_type
@@ -29,13 +28,13 @@ final class Translation extends Entity
     protected $dates = ['created_at', 'updated_at'];
 
     /**
-     * @internal
+     * @internal The stored row identifies its source within the connection that holds the table.
      */
-    public function reference(): EntityReference
+    public function reference(string $dbConnection): EntityReference
     {
         $type = isset($this->attributes['entity_id_string']) ? PrimaryKeyTypeEnum::String : PrimaryKeyTypeEnum::Integer;
 
-        return new EntityReference($this->db_connection, $this->entity_type, $this->getEntityId(), primaryKeyType: $type);
+        return new EntityReference($dbConnection, $this->entity_type, $this->getEntityId(), primaryKeyType: $type);
     }
 
     protected function getEntityId(): string

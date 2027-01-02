@@ -8,6 +8,9 @@ use Maniaba\Translatable\Definition\EntityReference;
 use Maniaba\Translatable\Entities\Translation;
 use Maniaba\Translatable\Enums\PrimaryKeyTypeEnum;
 
+/**
+ * A translation table on one connection. Every row belongs to a source on that same connection.
+ */
 interface TranslationRepositoryInterface
 {
     /**
@@ -16,7 +19,7 @@ interface TranslationRepositoryInterface
      *
      * @return list<Translation>
      */
-    public function fetchBatch(string $dbConnection, string $entityType, array $entityIds, string $locale, array $fields, PrimaryKeyTypeEnum $primaryKeyType): array;
+    public function fetchBatch(string $entityType, array $entityIds, string $locale, array $fields, PrimaryKeyTypeEnum $primaryKeyType): array;
 
     public function find(EntityReference $reference, string $locale, string $field): ?Translation;
 

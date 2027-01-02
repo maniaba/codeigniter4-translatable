@@ -1,5 +1,62 @@
 # Upgrading
 
+## Unreleased
+
+This major version stores translations on each source model's connection. Each database that holds translatable models gets its own translation table without the `db_connection` column, and `Translatable::$DBGroup` is removed. A new migration changes the table, so plan a short maintenance window: 2.x code cannot use the migrated table, and this version needs it.
+
+Upgrade in this order:
+
+1. Find the source connections stored in each existing translation table:
+
+    ```sql
+    SELECT db_connection, COUNT(*) FROM translations GROUP BY db_connection;
+    ```
+
+    A table that holds only the connection of its own database, such as the default layout without a separate storage group, is migrated in place. A separate storage group, or a table with rows of several connections, must first be [split by connection](#split-a-shared-translation-table).
+2. Remove `$DBGroup` from `app/Config/Translatable.php` and any `translatable.DBGroup` value from `.env`. If the property remains, creating the service raises `InvalidTranslation` with the `removedStorageGroup` message.
+3. Adapt [custom repositories](#custom-repositories) and service factories.
+4. Stop queue workers and writes, deploy, and run the migration for every translatable model. Then check every connection:
+
+    ```sh
+    php spark translatable:migrate 'App\Models\ArticleModel' 'App\Models\ProductModel'
+    php spark translatable:check-storage 'App\Models\ArticleModel' 'App\Models\ProductModel'
+    ```
+
+The migration `RemoveTranslationConnection` first reads at most two `db_connection` values. With more than one it raises `StorageFailure` (`storageConnectionSplit`) and changes nothing, because the new identity keys would merge records of different connections. Otherwise one `ALTER TABLE ... ALGORITHM=INPLACE, LOCK=NONE` drops the column and rebuilds the two unique keys and two dataset keys without it. The table is rebuilt once, so the duration grows with its size. Use `translatable:migrate` rather than `php spark migrate -g`, which keeps CI4's runner on the default connection.
+
+- **SQL features on every connection:** because the table lives next to its originals, `localizedValue()`, `whereTranslation()`, `likeTranslation()`, `putBatch()`, `deleteBatch()` and a shared `withTranslations()` transaction work for models in any database group. The `translationFilterConnection`, `batchTranslationStorage` and `batchDeletionStorage` errors now apply only to a custom resolver that returns a repository on another connection.
+- **Identity:** `EntityReference::$dbConnection` and event payloads still carry the logical source connection. `Translation` entities no longer have a `db_connection` property. Two groups that point to the same database share its table.
+- **Rollback:** the migration's `down()` restores `db_connection` with the name of the configured group whose shared connection runs the rollback, then restores the 2.x keys. Rows of a model with an explicit `sourceConnection` need that name set manually before 2.x can read them.
+- **Requested translations:** the new [`translation.requested`](events.md#requested-translations) event is part of this version.
+
+### Split a shared translation table
+
+With a separate storage group, or rows of several connections in one table, move each connection's rows into the table in that connection's database before the drop migration runs there. With writes stopped:
+
+1. Run `translatable:migrate` for the models of each source database. It creates the new table there without `db_connection`. Because the new table is empty, the drop migration succeeds immediately.
+2. Copy the rows of that connection. When both databases are on the same MySQL server, one statement per connection is enough:
+
+    ```sql
+    INSERT INTO erp.translations (entity_type, entity_id, entity_id_string, locale, field_name, translated_value,
+        source_locale, source_hash, version, created_at, updated_at)
+    SELECT entity_type, entity_id, entity_id_string, locale, field_name, translated_value,
+        source_locale, source_hash, version, created_at, updated_at
+    FROM localization.translations
+    WHERE db_connection = 'erp';
+    ```
+
+    Otherwise export and import the same columns. Keep `version` so open editor forms and queued jobs still detect changes.
+3. Compare the row counts per connection, then remove the old storage table once nothing reads it. If the storage database also holds translatable models, keep only that connection's rows and run `translatable:migrate` for those models.
+
+A model with an explicit `sourceConnection` stores that name in `db_connection`. Copy its rows into the database that its `sourceFactory` connects to.
+
+### Custom repositories
+
+- `TranslationService::__construct()` receives a `TranslationRepositoryResolverInterface` instead of a repository. Its `forConnection($db)` returns the repository for the translation table on that source connection. The default is `TranslationRepositoryResolver`. A custom `translatable()` service factory passes `new TranslationRepositoryResolver($config)`. See [Override the service](configuration.md#override-the-service).
+- `fetchBatch()` and `SourceHashUpgradeRepositoryInterface::fetchAllLocales()` no longer receive `$dbConnection`. Each repository reads and writes the rows of one connection, identified by `entity_type`, the typed ID, `locale` and `field_name`.
+- `TranslationModel` and `BaseModel` take the connection as their first constructor argument: `new TranslationModel($db, $config)`.
+- An application-managed table on another driver drops `db_connection` from its columns, unique keys and dataset indexes. See the [identifier schema](usage.md#identifier-schema).
+
 ## Version 2.0.0
 
 Version 2.0.0 keeps the translation table from 1.2.1, so no schema migration is needed. Every installation must upgrade its stored source hashes. Review the other points below if you use `localizedValue()`, a custom repository or `sourceLocaleField`.

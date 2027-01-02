@@ -14,7 +14,6 @@ final class TranslationModel extends BaseModel
 {
     protected $returnType    = Translation::class;
     protected $allowedFields = [
-        'db_connection',
         'entity_type',
         'entity_id',
         'entity_id_string',
@@ -28,7 +27,6 @@ final class TranslationModel extends BaseModel
     public function whereEntityReference(EntityReference $reference): static
     {
         return $this->where([
-            'db_connection'                      => $reference->dbConnection,
             'entity_type'                        => $reference->entityType,
             $reference->primaryKeyType->column() => $reference->idForQuery($this->db->getPlatform()),
         ]);

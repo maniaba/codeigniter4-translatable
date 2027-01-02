@@ -11,6 +11,9 @@ use CodeIgniter\Test\CIUnitTestCase;
 use Config\Database;
 use Maniaba\Translatable\Config\Translatable;
 use Maniaba\Translatable\Database\BaseMigration;
+use Maniaba\Translatable\Exceptions\InvalidTranslation;
+use Maniaba\Translatable\Repositories\TranslationRepositoryResolver;
+use Maniaba\Translatable\TranslationService;
 use PHPUnit\Framework\Attributes\RequiresPhpExtension;
 use ReflectionClass;
 
@@ -48,26 +51,33 @@ final class MigrationGroupTest extends CIUnitTestCase
         $this->assertSame('default', (new ReflectionClass(BaseMigration::class))->getDefaultProperties()['DBGroup']);
     }
 
-    public function testConstructionResolvesTheConfiguredGroupOverAnInjectedForge(): void
+    public function testARunnerForgeSelectsTheRunnersConnection(): void
     {
-        $config          = new Translatable();
-        $config->DBGroup = 'storageSqlite';
-        Factories::injectMock('config', Translatable::class, $config);
+        $migration = $this->migration(Database::forge('storageSqlite'));
 
-        $migration = $this->migration(Database::forge('analysisSqlite'));
-
-        $this->assertSame('storageSqlite', $migration->getDBGroup());
+        // Without a group of its own, CI4's runner applies its group filter and history to this connection.
+        $this->assertNull($migration->getDBGroup());
         $this->assertSame(Database::connect('storageSqlite'), $this->getPrivateProperty($migration, 'db'));
     }
 
-    public function testConstructionFallsBackToTheConfiguredDefaultGroup(): void
+    public function testConstructionWithoutARunnerUsesTheDefaultGroup(): void
     {
-        Factories::injectMock('config', Translatable::class, new Translatable());
-
         $migration = $this->migration();
 
         $this->assertSame('analysisSqlite', $migration->getDBGroup());
         $this->assertSame(Database::connect('analysisSqlite'), $this->getPrivateProperty($migration, 'db'));
+    }
+
+    public function testTheRemovedStorageGroupIsRejected(): void
+    {
+        $config = new class () extends Translatable {
+            public ?string $DBGroup = 'localization';
+        };
+
+        $this->expectException(InvalidTranslation::class);
+        $this->expectExceptionMessage(lang('Translatable.removedStorageGroup'));
+
+        new TranslationService(new TranslationRepositoryResolver($config), $config);
     }
 
     /**

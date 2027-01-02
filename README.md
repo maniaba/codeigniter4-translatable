@@ -1,19 +1,19 @@
 # CodeIgniter 4 Translatable
 
-Store translated titles, descriptions and other model content in one shared table. Use your existing CodeIgniter models to load originals and choose a locale when reading or editing translations.
+Store translated titles, descriptions and other model content in a translation table next to each model's own data. Use your existing CodeIgniter models to load originals and choose a locale when reading or editing translations.
 
 ## Set up
 
 Requires PHP 8.3 or newer and CodeIgniter 4.7.7 or newer in the 4.x series. The included migration uses MySQL 8.0.17 or newer, InnoDB and `utf8mb4`.
 
-Run these commands from your CodeIgniter app when using its default database group.
+Run these commands from your CodeIgniter app and list your translatable models. The migration command creates the translation table in the database of each model.
 
 ```sh
 composer require maniaba/codeigniter4-translatable
-php spark migrate -n 'Maniaba\Translatable'
+php spark translatable:migrate 'App\Models\ArticleModel'
 ```
 
-If translations use a dedicated database group or custom table name, configure it before migrating. [Installation guide](docs/installation.md)
+To use a custom table name, configure it before migrating. [Installation guide](docs/installation.md)
 
 ## Read and write an article translation
 

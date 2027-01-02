@@ -6,7 +6,7 @@ Subscribe to translation changes with CI4's native `Events` class. The service s
 | --- | --- | --- |
 | `translation.saved` | `TranslationSaved` | A translation write stores at least one field. Covers service writes, `saveLocalized()` in a target locale, and `withTranslations()`. |
 | `translation.deleted` | `TranslationDeleted` | A service or model delete actually removes translation rows. |
-| `translation.requested` | `TranslationsRequested` | A read during the request or command missed the current translation. Sent once at its end. See [Requested translations](#requested-translations). Since 2.1.0. |
+| `translation.requested` | `TranslationsRequested` | A read during the request or command missed the current translation. Sent once at its end. See [Requested translations](#requested-translations). Since 3.0.0. |
 
 ## Register listeners
 
@@ -39,7 +39,7 @@ Events::on(TranslationDeleted::name(), static function (TranslationDeleted $even
 
 ## Transaction timing
 
-With `withTranslations()` on one shared connection, listeners run after both the original and translations commit. With separate connections, the source commits first and listeners run after the translation commit. For an application-owned transaction, publish any application notification after the application commits. CI4 provides no event for the end of that transaction through the native transaction API.
+With `withTranslations()`, listeners run after both the original and translations commit. With a custom repository resolver that stores translations on another connection, the source commits first and listeners run after the translation commit. For an application-owned transaction, publish any application notification after the application commits. CI4 provides no event for the end of that transaction through the native transaction API.
 
 Listeners run synchronously. A listener exception can propagate after the data has committed, so handle recoverable listener errors in the application listener.
 

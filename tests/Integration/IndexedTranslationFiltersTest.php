@@ -22,6 +22,7 @@ use Maniaba\Translatable\Exceptions\InvalidTranslation;
 use Maniaba\Translatable\Exceptions\TranslationVersionConflict;
 use Maniaba\Translatable\Models\TranslationModel;
 use Maniaba\Translatable\Repositories\TranslationRepository;
+use Maniaba\Translatable\Tests\Support\FixedRepositoryResolver;
 use Maniaba\Translatable\Tests\Support\IndexedNumberSource;
 use Maniaba\Translatable\Tests\Support\IndexedTextSource;
 use Maniaba\Translatable\TranslationService;
@@ -34,7 +35,7 @@ use PHPUnit\Framework\Attributes\RunInSeparateProcess;
  */
 final class IndexedTranslationFiltersTest extends CIUnitTestCase
 {
-    private const string WRAPPED_IDENTITY = '/\b(?:LOWER|UPPER|CAST|CONVERT|REPLACE)\s*\(\s*[`"\[]?localized_\w+[`"\]]?\.[`"\[]?(?:db_connection|entity_type|entity_id|entity_id_string|locale|field_name)\b/i';
+    private const string WRAPPED_IDENTITY = '/\b(?:LOWER|UPPER|CAST|CONVERT|REPLACE)\s*\(\s*[`"\[]?localized_\w+[`"\]]?\.[`"\[]?(?:entity_type|entity_id|entity_id_string|locale|field_name)\b/i';
 
     #[DataProvider('provideFiltersUseTheTypedIdentityIndexes')]
     public function testFiltersUseTheTypedIdentityIndexes(string $driver): void
@@ -54,7 +55,7 @@ final class IndexedTranslationFiltersTest extends CIUnitTestCase
         ];
 
         $service    = service('translatable');
-        $repository = new TranslationRepository(new TranslationModel($config));
+        $repository = new TranslationRepository(new TranslationModel(Database::connect('indexedFilters'), $config));
         $registry   = new EntityRegistry($config);
 
         foreach ($cases as [$model, $id, $otherId, $column]) {
@@ -150,7 +151,7 @@ final class IndexedTranslationFiltersTest extends CIUnitTestCase
         Services::resetSingle('translatable');
 
         $model      = new IndexedNumberSource();
-        $repository = new TranslationRepository(new TranslationModel($config));
+        $repository = new TranslationRepository(new TranslationModel(Database::connect('indexedFilters'), $config));
         $service    = $this->localizedService($repository, $config, 'fallback');
         // PostgreSQL text cannot contain NUL. The MySQL suite covers it separately.
         $original = "Čć 🏠 漢字\t\r\n\"a/b\" \x1F\v\f\u{2028}\u{2029}\\u2028 \\/ end";
@@ -341,7 +342,7 @@ final class IndexedTranslationFiltersTest extends CIUnitTestCase
         $config              = clone $config;
         $config->stalePolicy = $policy;
 
-        return new TranslationService($repository, $config);
+        return new TranslationService(new FixedRepositoryResolver($repository), $config);
     }
 
     /**
@@ -361,13 +362,13 @@ final class IndexedTranslationFiltersTest extends CIUnitTestCase
         $config = $this->installDatabaseConfig('SQLite3');
         $db     = Database::connect('indexedFilters');
         $this->createSchema($db);
-        $repository = new TranslationRepository(new TranslationModel($config));
-        $service    = new TranslationService($repository, $config);
+        $repository = new TranslationRepository(new TranslationModel(Database::connect('indexedFilters'), $config));
+        $service    = new TranslationService(new FixedRepositoryResolver($repository), $config);
         $reference  = $service->reference(new IndexedTextSource(), '00042');
         $db->table('probe_text')->insert(['source_id' => '00042', 'title' => 'Original']);
         $saved = $service->put($reference, 'de', 'title', 'Titel');
 
-        $rows = $repository->fetchAllLocales($reference->dbConnection, $reference->entityType, ['00042'], ['title'], $reference->primaryKeyType);
+        $rows = $repository->fetchAllLocales($reference->entityType, ['00042'], ['title'], $reference->primaryKeyType);
         $this->assertCount(1, $rows);
         $this->assertSame('00042', $rows[0]->entity_id);
         $this->assertSame($saved->version, $rows[0]->version);
@@ -375,7 +376,7 @@ final class IndexedTranslationFiltersTest extends CIUnitTestCase
 
         $edited = $service->put($reference, 'de', 'title', 'Neuer Titel');
         $this->assertSame(0, $repository->replaceSourceHashes([['translation' => $rows[0], 'sourceHash' => str_repeat('0', 64)]]));
-        $full = $repository->fetchBatch($reference->dbConnection, $reference->entityType, ['00042'], 'de', ['title'], $reference->primaryKeyType);
+        $full = $repository->fetchBatch($reference->entityType, ['00042'], 'de', ['title'], $reference->primaryKeyType);
         $this->assertSame($edited->source_hash, $full[0]->source_hash);
         $this->assertSame('Neuer Titel', $full[0]->translated_value);
     }
@@ -433,7 +434,7 @@ final class IndexedTranslationFiltersTest extends CIUnitTestCase
         $db->query('CREATE TABLE ' . $db->prefixTable('probe_text') . ' (source_id TEXT COLLATE NOCASE PRIMARY KEY)');
         $db->query('CREATE TABLE ' . $db->prefixTable('translations') . ' (entity_id INTEGER, entity_id_string TEXT COLLATE BINARY)');
         $model      = new IndexedTextSource();
-        $repository = new TranslationRepository(new TranslationModel($config));
+        $repository = new TranslationRepository(new TranslationModel(Database::connect('indexedFilters'), $config));
 
         $this->expectException(InvalidDefinition::class);
         $this->expectExceptionMessage('text nocase');
@@ -464,9 +465,8 @@ final class IndexedTranslationFiltersTest extends CIUnitTestCase
         $database->indexedFilters = array_replace((new Database())->tests, $settings);
         Factories::injectMock('config', Database::class, $database);
 
-        $config          = new Translatable();
-        $config->DBGroup = 'indexedFilters';
-        $config->table   = 'translations';
+        $config        = new Translatable();
+        $config->table = 'translations';
 
         return $config;
     }
@@ -504,10 +504,9 @@ final class IndexedTranslationFiltersTest extends CIUnitTestCase
         }
 
         $table        = $db->escapeIdentifiers($db->prefixTable('translations'));
-        $oracleUnique = $isOracle ? ', UNIQUE ("db_connection", "entity_type", "entity_id", "entity_id_string", "locale", "field_name")' : '';
+        $oracleUnique = $isOracle ? ', UNIQUE ("entity_type", "entity_id", "entity_id_string", "locale", "field_name")' : '';
         $db->query("CREATE TABLE {$table} (
             \"id\" {$serial},
-            \"db_connection\" {$strType}(64) NOT NULL,
             \"entity_type\" {$strType}(128) NOT NULL,
             \"entity_id\" {$number} NULL,
             \"entity_id_string\" {$text} NULL,
@@ -528,7 +527,7 @@ final class IndexedTranslationFiltersTest extends CIUnitTestCase
         foreach (['ix_probe_num' => 'entity_id', 'ix_probe_text' => 'entity_id_string'] as $name => $column) {
             $index  = $db->escapeIdentifiers($db->prefixTable($name));
             $filter = $isSqlSrv ? " WHERE {$column} IS NOT NULL" : '';
-            $db->query("CREATE {$unique}INDEX {$index} ON {$table} (\"db_connection\", \"entity_type\", \"{$column}\", \"locale\", \"field_name\"){$filter}");
+            $db->query("CREATE {$unique}INDEX {$index} ON {$table} (\"entity_type\", \"{$column}\", \"locale\", \"field_name\"){$filter}");
         }
     }
 
@@ -541,7 +540,6 @@ final class IndexedTranslationFiltersTest extends CIUnitTestCase
 
         foreach (range(1, 1500) as $id) {
             $rows[] = [$column => $column === 'entity_id' ? $id : 'extra_' . $id] + [
-                'db_connection'    => 'indexedFilters',
                 'entity_type'      => $entityType,
                 'entity_id'        => null,
                 'entity_id_string' => null,

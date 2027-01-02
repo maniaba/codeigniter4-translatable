@@ -4,8 +4,7 @@
 
 | Setting | Default | Effect |
 | --- | --- | --- |
-| `DBGroup` | `null` | CI4 storage group, defaulting to the app's database `defaultGroup`. |
-| `table` | `translations` | Storage table name before the connection prefix. |
+| `table` | `translations` | Translation table name on each source connection, before that connection's prefix. |
 | `defaultLocale` | `null` | Package-specific requested locale, ahead of CI4's request locale or CLI app default. |
 | `defaultSourceLocale` | `null` | Locale of original text when omitted from a model's declaration. |
 | `supportedLocales` | `[]` | Optional allowlist of target locales. |
@@ -13,7 +12,7 @@
 | `batchSize` | `500` | Maximum number of source identities per translation query. |
 | `stalePolicy` | `fallback` | Use `StalePolicyEnum::UseStale->value` in PHP or `use_stale` in `.env` to display stored translations from previous source versions. |
 | `maxValueBytes` | `1048576` | Maximum translated UTF-8 bytes per field. |
-| `requestedTranslationsLimit` | `1000` | Number of [requested translations](events.md#requested-translations) collected before `translation.requested` is sent early. Since 2.1.0. |
+| `requestedTranslationsLimit` | `1000` | Number of [requested translations](events.md#requested-translations) collected before `translation.requested` is sent early. Since 3.0.0. |
 
 See [Configuration](configuration.md) for application overrides and CI4 discovery.
 
@@ -70,10 +69,10 @@ Obtain `Maniaba\Translatable\TranslationService` with `service('translatable')`.
 | `deleteLocale($reference, $locale)` | Number of rows removed for the specified locale. |
 | `deleteAll($reference)` | Number of rows removed for the source identity across all locales. |
 | `dataset($model, $rows)` | Deferred dataset for an explicit selection on one model. |
-| `localizedValue($model, $field, $locale = null, $tableAlias = null, $convertOriginal = false)` | CI4 `RawSql` for the [displayed text](usage.md#query-the-displayed-value) on a supported shared connection. `convertOriginal` converts or collates the original like the translation column. `convertOriginal` since 2.0.0. |
+| `localizedValue($model, $field, $locale = null, $tableAlias = null, $convertOriginal = false)` | CI4 `RawSql` for the [displayed text](usage.md#query-the-displayed-value) on a supported driver. `convertOriginal` converts or collates the original like the translation column. `convertOriginal` since 2.0.0. |
 | `datasetFrom($selections)` | Deferred dataset for a list of `['model' => $model, 'rows' => $rows]` selections in output order. |
 | `attach($model, $entities)` | Deferred dataset bound to the supplied eligible CI4 entities. |
-| `flushRequestedTranslations()` | Send the [requested translations](events.md#requested-translations) collected so far in one `translation.requested` event. Returns the number of entries sent. Since 2.1.0. |
+| `flushRequestedTranslations()` | Send the [requested translations](events.md#requested-translations) collected so far in one `translation.requested` event. Returns the number of entries sent. Since 3.0.0. |
 
 ## Model trait
 
@@ -120,7 +119,9 @@ On a persisted `Translation` entity, `created_at` and `updated_at` use CI4's sta
 
 ## Storage extension
 
-Implement `Maniaba\Translatable\Contracts\TranslationRepositoryInterface` to change persistence or inject a test repository. The service performs locale, identity, field and source validation. The repository implements `fetchBatch()`, `find()`, `listTranslations()`, `upsertMany()` and `delete()`. A batch fetch receives one source connection, entity key and locale, the IDs and fields, and the required `PrimaryKeyTypeEnum`. IDs arrive as canonical strings for both types. For example, a string ID of `'00042'` retains its leading zeros. `upsertMany()` must persist the prepared batch atomically, including batches with multiple locales. A field-specific delete must also specify the locale.
+Implement `Maniaba\Translatable\Contracts\TranslationRepositoryResolverInterface` to change persistence or inject a test store. The service calls `forConnection($db)` with the source model's CI4 connection and uses the returned `TranslationRepositoryInterface` for that model. The default `TranslationRepositoryResolver` creates one SQL repository per connection on its translation table. Since 3.0.0.
+
+The service performs locale, identity, field and source validation. A repository implements `fetchBatch()`, `find()`, `listTranslations()`, `upsertMany()` and `delete()` for the rows of one connection. A batch fetch receives one entity key and locale, the IDs and fields, and the required `PrimaryKeyTypeEnum`. IDs arrive as canonical strings for both types. For example, a string ID of `'00042'` retains its leading zeros. `upsertMany()` must persist the prepared batch atomically, including batches with multiple locales. A field-specific delete must also specify the locale.
 
 Custom repositories receive prepared `Translation` entities populated with the same ID columns as persisted entities. Use `$translation->entity_id` for the canonical ID or `toRawArray()` for the separate numeric and string storage columns.
 
@@ -130,7 +131,7 @@ The built-in repository implements these optional capabilities. Custom implement
 | --- | --- |
 | `LocalizedValueRepositoryInterface` | SQL display values with the registered source, field, ordered locale list, source language, staleness policy, optional outer alias and the `convertOriginal` flag. The default repository supports every filter driver with `use_stale`, and MySQLi, Postgre and SQLSRV with `fallback`. |
 | `TranslationFilterRepositoryInterface` | Model SQL filters and `translatable:check-ids`. The service supplies validated `Maniaba\Translatable\Definition\TranslationFilterSource` metadata with the native connection, logical identity, source table and key type. |
-| `ConnectionAwareTranslationRepositoryInterface` | Join the source transaction in `withTranslations()`. Report a shared connection only when translation writes participate in transactions on the exact supplied CI4 instance. |
+| `ConnectionAwareTranslationRepositoryInterface` | Join the source transaction in `withTranslations()`, batch writes and SQL filters. Report the connection only when translation writes participate in transactions on the exact supplied CI4 instance. A repository that stores translations on another connection commits the original first. |
 | `BatchTranslationRepositoryInterface` | Extends `ConnectionAwareTranslationRepositoryInterface`. Within the service transaction, `writeBatch()` receives a chunk of prepared translations and version guards keyed by canonical ID and field. Enforce guards in the write and return every saved translation by the same keys, or throw on failure. |
 | `BatchTranslationDeletionRepositoryInterface` | Extends `ConnectionAwareTranslationRepositoryInterface`. Within the service transaction, `deleteBatch()` receives a chunk of source references, one locale, the fields to remove and the version guards keyed by canonical ID. It returns the removed fields. It never removes a row that changed after its read, and it raises `BatchTranslationFailed` for a guard conflict. |
 | `GuardedTranslationRepositoryInterface` | `putIfMissing()` and version-checked `put()`. Persist a fresh opaque `version` on every successful write so older edits can detect changes. |

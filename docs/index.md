@@ -26,4 +26,4 @@ The first localized lookup for a locale loads the relevant stored translations i
 | Look up service methods, return types and exceptions | [Package API](reference.md) |
 | Diagnose migration, locale, binding or filter problems | [Troubleshooting](troubleshooting.md) |
 
-Translatable is a standalone CI4 library. Manual translation workflows require the application, its source models and a translation storage connection.
+Translatable is a standalone CI4 library. Manual translation workflows require the application, its source models and a translation table in each database that holds them.

@@ -1,6 +1,6 @@
 # Translate an article
 
-This example creates a Bosnian source record, stores its German translation and reads a localized view. It uses the default MySQL storage group for both tables. Complete [installation](installation.md) and the package migration first.
+This example creates a Bosnian source record, stores its German translation and reads a localized view. It uses the default MySQL database group for both tables. Complete [installation](installation.md) first.
 
 ## 1. Create the source table
 
@@ -78,6 +78,12 @@ class ArticleModel extends Model
     protected $returnType = Article::class;
     protected $allowedFields = ['title', 'body'];
 }
+```
+
+Create the translation table in the model's database.
+
+```sh
+php spark translatable:migrate 'App\Models\ArticleModel'
 ```
 
 ## 3. Insert and translate a record

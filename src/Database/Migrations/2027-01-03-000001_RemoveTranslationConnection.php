@@ -1,0 +1,101 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Maniaba\Translatable\Database\Migrations;
+
+use CodeIgniter\Database\BaseConnection;
+use Config\Database;
+use Maniaba\Translatable\Database\BaseMigration;
+use Maniaba\Translatable\Exceptions\StorageFailure;
+
+/**
+ * Removes db_connection, because each source connection now holds its own translation table.
+ */
+final class RemoveTranslationConnection extends BaseMigration
+{
+    private const array KEYS = [
+        'uq_translation'                => ['UNIQUE KEY', 'entity_id', true],
+        'uq_translation_string'         => ['UNIQUE KEY', 'entity_id_string', true],
+        'ix_translation_dataset'        => ['KEY', 'entity_id', false],
+        'ix_translation_dataset_string' => ['KEY', 'entity_id_string', false],
+    ];
+
+    public function up(): void
+    {
+        if ($this->db->getPlatform() !== 'MySQLi') {
+            throw StorageFailure::because('storageDriver');
+        }
+
+        $table = $this->connection()->prefixTable($this->table);
+        // The key reads at most two values, so a table with rows for several connections stops before any change.
+        $connections = $this->db->table($this->table)->select('db_connection')->distinct()->limit(2)->get()->getResultArray();
+        if (count($connections) > 1) {
+            throw StorageFailure::because('storageConnectionSplit', [$table]);
+        }
+
+        // One online ALTER rebuilds the table once instead of once per key.
+        $this->alter(['DROP COLUMN `db_connection`'], false);
+    }
+
+    public function down(): void
+    {
+        $name = $this->connectionName();
+        $this->db->query(
+            'ALTER TABLE ' . $this->connection()->escapeIdentifiers($this->connection()->prefixTable($this->table))
+            . " ADD COLUMN `db_connection` VARCHAR(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL DEFAULT '' AFTER `id`",
+        );
+        $this->db->table($this->table)->set('db_connection', $name)->update();
+        $this->alter(['ALTER COLUMN `db_connection` DROP DEFAULT'], true);
+    }
+
+    /**
+     * Rebuild the identity keys with or without the leading db_connection column.
+     *
+     * @param list<string> $change
+     */
+    private function alter(array $change, bool $withConnection): void
+    {
+        $clauses = [];
+
+        foreach (array_keys(self::KEYS) as $name) {
+            $clauses[] = "DROP INDEX `{$name}`";
+        }
+        $clauses = [...$clauses, ...$change];
+        $prefix  = $withConnection ? '`db_connection`, ' : '';
+
+        foreach (self::KEYS as $name => [$type, $idColumn, $identity]) {
+            $columns   = $identity ? "`entity_type`, `{$idColumn}`, `locale`, `field_name`" : "`entity_type`, `locale`, `{$idColumn}`";
+            $clauses[] = "ADD {$type} `{$name}` ({$prefix}{$columns})";
+        }
+
+        $this->db->query(
+            'ALTER TABLE ' . $this->connection()->escapeIdentifiers($this->connection()->prefixTable($this->table)) . ' '
+            . implode(', ', $clauses) . ', ALGORITHM=INPLACE, LOCK=NONE',
+        );
+    }
+
+    /**
+     * @return BaseConnection<mixed, mixed>
+     */
+    private function connection(): BaseConnection
+    {
+        return $this->forge->getConnection();
+    }
+
+    /**
+     * The configured group whose shared connection runs this rollback, stored as the 2.x source connection.
+     */
+    private function connectionName(): string
+    {
+        $config = config(Database::class);
+
+        foreach (get_object_vars($config) as $name => $group) {
+            if (is_array($group) && isset($group['DBDriver']) && Database::connect($name) === $this->db) {
+                return $name;
+            }
+        }
+
+        throw StorageFailure::because('storageConnectionName', [$this->connection()->prefixTable($this->table)]);
+    }
+}

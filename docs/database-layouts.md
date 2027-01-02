@@ -1,23 +1,19 @@
 # Database layouts
 
-Translatable stores rows for many models in one table. It uses the original's **source connection**, **entity key** and **primary key** to identify a record. The storage connection decides where the translation table lives. Each row adds a target locale and field to that identity.
+Each database that holds translatable models has its own translation table. Within that table, the **entity key** and **primary key** identify a record, and each row adds a target locale and field. The **source connection** name identifies the record in PHP references and events; the table itself does not store it.
 
-## Share one database connection
+## One translation table per connection
 
-Use the app's default route to the database for both the source model and translation storage, or set both to the same named group. The source model still queries its own table. For example, `articles.id = 42` can have one German translation for `title` and another for `body`.
-
-This layout supports the model's [SQL filters](usage.md#filter-records-by-stored-translations), subject to [compatible column types and indexes](usage.md#identifier-schema). It also lets the source model and translations join the same application transaction when the tables are transactional.
-
-## Use dedicated translation storage
-
-An application can have one `articles` table in the `portal` database group and another in `erp`. Suppose both source models declare `key: 'articles'`, and each table has a record with ID `42`. Their references remain independent.
+An application can have one `articles` table in the `portal` database group and another in `erp`. Suppose both source models declare `key: 'articles'`, and each table has a record with ID `42`. Their translations stay independent because each lives next to its own original.
 
 | Source model group | Entity key | ID | Where the translation is stored |
 | --- | --- | --- | --- |
-| `portal` | `articles` | `42` | `localization` group's translation table |
-| `erp` | `articles` | `42` | The same translation table, under the `erp` identity |
+| `portal` | `articles` | `42` | The translation table in the `portal` database |
+| `erp` | `articles` | `42` | The translation table in the `erp` database |
 
-Set `protected $DBGroup = 'portal';` on the first model, `protected $DBGroup = 'erp';` on the second and `public ?string $DBGroup = 'localization';` in the package config override. Migrate the translation table via `php spark migrate -g localization -n 'Maniaba\Translatable'`. Each model still owns its original data. The service reads, writes and localizes results from either source. SQL translation filters require the same shared CI4 connection for the original and storage, even when the groups are on the same server.
+Set `protected $DBGroup = 'portal';` on the first model and `protected $DBGroup = 'erp';` on the second, then run `php spark translatable:migrate` with both models. Every model supports [SQL filters](usage.md#filter-records-by-stored-translations), subject to [compatible column types and indexes](usage.md#identifier-schema), batch writes and deletions, and a shared application transaction with its original when the tables are transactional.
+
+Two groups that point to the same database share its table. Models in that database must still declare distinct entity keys for distinct tables.
 
 The default entity key is the model's table name. Choose an explicit key when a table might be renamed. Keep the source identity stable across PHP class renames. If a logical source is moved or renamed, plan a data migration for its stored identity before deploying the changed declaration.
 
@@ -102,7 +98,7 @@ Store each language as its canonical tag: a lowercase language, a title-case scr
 
 ## Application-managed storage
 
-The bundled migration creates a MySQL/InnoDB table with a surrogate row key `id`. `db_connection` and `entity_type` identify the registered source. The model's key type determines which of the two indexed columns holds the primary key.
+The bundled migrations create a MySQL/InnoDB table with a surrogate row key `id`. `entity_type` identifies the registered source within the table's database. The model's key type determines which of the two indexed columns holds the primary key.
 
 | Column | Stored value |
 | --- | --- |
@@ -118,4 +114,4 @@ Exactly one ID column is populated per row. Each type has its own indexed transl
 
 Oracle treats an empty string literal as SQL NULL. Supply a nonempty translation when using the Oracle fixture layout.
 
-Before enabling SQL filters, run `translatable:check-ids` in a development app against every model that uses them. It checks the declared key type against the source and storage schema and verifies suitable indexes on the shared connection. Regular application queries use the model's declaration and direct key comparison.
+Before enabling SQL filters, run `translatable:check-ids` in a development app against every model that uses them. It checks the declared key type against the source and translation schema and verifies suitable indexes on the model's connection. Regular application queries use the model's declaration and direct key comparison.

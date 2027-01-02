@@ -4,19 +4,21 @@ declare(strict_types=1);
 
 namespace Maniaba\Translatable\Models;
 
+use CodeIgniter\Database\BaseConnection;
 use CodeIgniter\Model;
-use Config\Database;
 use Maniaba\Translatable\Config\Translatable;
 
 abstract class BaseModel extends Model
 {
-    public function __construct(?Translatable $config = null)
+    /**
+     * @param BaseConnection<mixed, mixed> $db The source connection that holds the translation table.
+     */
+    public function __construct(BaseConnection $db, ?Translatable $config = null)
     {
         $config ??= config('Translatable');
-        $this->table   = $config->table;
-        $this->DBGroup = $config->DBGroup ?? config(Database::class)->defaultGroup;
+        $this->table = $config->table;
 
-        parent::__construct();
+        parent::__construct($db);
     }
 
     public function getTableName(): string

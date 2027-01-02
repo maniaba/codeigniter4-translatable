@@ -14,7 +14,6 @@ final readonly class TranslationFilterSource
      */
     public function __construct(
         public BaseConnection $database,
-        public string $dbConnection,
         public string $entityType,
         public string $table,
         public string $primaryKey,

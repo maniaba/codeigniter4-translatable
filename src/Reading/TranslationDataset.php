@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Maniaba\Translatable\Reading;
 
 use Maniaba\Translatable\Contracts\TranslationRepositoryInterface;
+use Maniaba\Translatable\Contracts\TranslationRepositoryResolverInterface;
 use Maniaba\Translatable\Definition\EntityDefinition;
 use Maniaba\Translatable\Definition\EntityReference;
 use Maniaba\Translatable\Entities\Translation;
@@ -36,10 +37,15 @@ final class TranslationDataset
     private array $loaded = [];
 
     /**
+     * @var array<string, TranslationRepositoryInterface> Translation stores keyed by source connection.
+     */
+    private array $stores = [];
+
+    /**
      * @internal Construct datasets with TranslationService.
      */
     public function __construct(
-        private readonly TranslationRepositoryInterface $repository,
+        private readonly TranslationRepositoryResolverInterface $repositories,
         private readonly Locales $locales,
         private readonly int $batchSize,
         private readonly StalePolicyEnum $stalePolicy,
@@ -81,6 +87,7 @@ final class TranslationDataset
             throw InvalidTranslation::because('inconsistentProjection');
         }
 
+        $this->stores[$reference->dbConnection] ??= $this->repositories->forConnection($definition->database());
         $this->entries[$key] = [
             'reference'    => $reference,
             'original'     => $original,
@@ -302,10 +309,10 @@ final class TranslationDataset
         foreach ($groups as $connection => $types) {
             foreach ($types as $type => $group) {
                 foreach (array_chunk($group['ids'], $this->batchSize) as $ids) {
-                    $rows = $this->repository->fetchBatch((string) $connection, (string) $type, $ids, $locale, array_keys($group['fields']), $group['primaryKeyType']);
+                    $rows = $this->stores[$connection]->fetchBatch((string) $type, $ids, $locale, array_keys($group['fields']), $group['primaryKeyType']);
 
                     foreach ($rows as $row) {
-                        $reference                                        = new EntityReference($row->db_connection, $row->entity_type, $row->entity_id, primaryKeyType: $group['primaryKeyType']);
+                        $reference                                        = $row->reference((string) $connection);
                         $values[$this->key($reference)][$row->field_name] = $row;
                     }
                 }

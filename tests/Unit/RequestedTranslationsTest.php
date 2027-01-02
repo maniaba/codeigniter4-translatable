@@ -19,6 +19,7 @@ use Maniaba\Translatable\Exceptions\InvalidTranslation;
 use Maniaba\Translatable\Reading\RequestedTranslation;
 use Maniaba\Translatable\Reading\RequestedTranslationCollector;
 use Maniaba\Translatable\Reading\TranslationDataset;
+use Maniaba\Translatable\Tests\Support\FixedRepositoryResolver;
 use Maniaba\Translatable\Tests\Support\PortalModel;
 use Maniaba\Translatable\TranslationService;
 
@@ -130,13 +131,13 @@ final class RequestedTranslationsTest extends CIUnitTestCase
         $config->supportedLocales = ['bs', 'de', 'fr'];
         $repository               = $this->createMock(TranslationRepositoryInterface::class);
         $repository->method('fetchBatch')->willReturnCallback(
-            static fn (string $group, string $type, array $ids, string $locale): array => $locale !== 'de' ? [] : [
-                new Translation(['db_connection' => $group, 'entity_type' => $type, 'entity_id' => '1', 'field_name' => 'title', 'translated_value' => 'Erste', 'source_hash' => TranslationService::sourceHash('bs', 'First'), 'version' => 'version-1']),
-                new Translation(['db_connection' => $group, 'entity_type' => $type, 'entity_id' => '2', 'field_name' => 'title', 'translated_value' => 'Alt', 'source_hash' => TranslationService::sourceHash('bs', 'Earlier'), 'version' => 'version-2']),
+            static fn (string $type, array $ids, string $locale): array => $locale !== 'de' ? [] : [
+                new Translation(['entity_type' => $type, 'entity_id' => '1', 'field_name' => 'title', 'translated_value' => 'Erste', 'source_hash' => TranslationService::sourceHash('bs', 'First'), 'version' => 'version-1']),
+                new Translation(['entity_type' => $type, 'entity_id' => '2', 'field_name' => 'title', 'translated_value' => 'Alt', 'source_hash' => TranslationService::sourceHash('bs', 'Earlier'), 'version' => 'version-2']),
             ],
         );
 
-        return new TranslationService($repository, $config, $collector);
+        return new TranslationService(new FixedRepositoryResolver($repository), $config, $collector);
     }
 
     private function dataset(TranslationService $service): TranslationDataset
