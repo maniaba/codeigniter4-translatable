@@ -607,6 +607,17 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#requested-translations" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Requested translations
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -864,6 +875,17 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#requested-translations" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Requested translations
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -910,6 +932,11 @@
 <td><code>TranslationDeleted</code></td>
 <td>A service or model delete actually removes translation rows.</td>
 </tr>
+<tr>
+<td><code>translation.requested</code></td>
+<td><code>TranslationsRequested</code></td>
+<td>A read during the request or command missed the current translation. Sent once at its end. See <a href="#requested-translations">Requested translations</a>. Since 2.1.0.</td>
+</tr>
 </tbody>
 </table>
 <h2 id="register-listeners">Register listeners</h2>
@@ -939,6 +966,71 @@
 <p>With <code>withTranslations()</code> on one shared connection, listeners run after both the original and translations commit. With separate connections, the source commits first and listeners run after the translation commit. For an application-owned transaction, publish any application notification after the application commits. CI4 provides no event for the end of that transaction through the native transaction API.</p>
 <p>Listeners run synchronously. A listener exception can propagate after the data has committed, so handle recoverable listener errors in the application listener.</p>
 <p>The built-in SQL repository supports post-commit notifications from the service. A custom store implements <a href="../reference/#storage-extension"><code>CommitAwareTranslationRepositoryInterface</code></a> to publish after its actual commit.</p>
+<h2 id="requested-translations">Requested translations</h2>
+<p><code>translation.requested</code> reports which translations the application actually needed, so a queued job can translate those instead of every record. It is collected only while a listener is registered; without one, reads record nothing.</p>
+<p>A read records a field when it displays a value for a target locale whose own translation is missing or stale. This covers the entity methods <code>getTranslation()</code>, <code>translated()</code> and <code>toLocalizedArray()</code>, and the dataset methods <code>getTranslation()</code> and <code>localized()</code>. It records the requested locale even when a fallback locale supplied the displayed text. The following reads record nothing:</p>
+<ul>
+<li><code>coverage()</code> and <code>translationCoverage()</code>, so an editor overview of many locales does not count as a request;</li>
+<li>a read in the record's source locale;</li>
+<li>an original that is <code>null</code> or an empty string;</li>
+<li>a stale row whose <code>version</code> is not the 32-character hexadecimal token the guarded write expects. A custom store that returns stale rows without that token leaves those fields to editors, because a write without the version guard could overwrite a later manual edit;</li>
+<li>a read inside a <code>translation.requested</code> listener, so a listener that checks a field again is not dispatched recursively;</li>
+<li>SQL from <code>localizedValue()</code> and <code>translationExists()</code>, because the database resolves those values.</li>
+</ul>
+<p>Each field and locale is reported once per collection. A repeated read keeps the newest state, and a later display read that finds the current translation, for example after <code>refresh()</code>, withdraws the pending entry. The package registers listeners for CI4's <code>post_system</code> and <code>post_command</code> events that send the collected entries in one <code>TranslationsRequested</code> event. <code>post_system</code> runs before CI4 sends the response, so keep the listener short: store the entries or push a queue job, and translate in the job.</p>
+<div class="highlight"><pre><span></span><code><span class="x">use CodeIgniter\Events\Events;</span>
+<span class="x">use Maniaba\Translatable\Events\TranslationsRequested;</span>
+
+<span class="x">Events::on(TranslationsRequested::name(), static function (TranslationsRequested $event): void {</span>
+<span class="x">    foreach ($event-&gt;translations as $requested) {</span>
+<span class="x">        // $requested-&gt;reference, field, locale, status, sourceLocale, sourceHash, storedVersion</span>
+<span class="x">    }</span>
+<span class="x">});</span>
+</code></pre></div>
+<p>Each entry is a <code>Maniaba\Translatable\Reading\RequestedTranslation</code>:</p>
+<table>
+<thead>
+<tr>
+<th>Property</th>
+<th>Content</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>reference</code></td>
+<td>Source <code>EntityReference</code>. Its <code>modelClass</code> names the registered model.</td>
+</tr>
+<tr>
+<td><code>field</code>, <code>locale</code></td>
+<td>Translatable field and canonical requested locale.</td>
+</tr>
+<tr>
+<td><code>status</code></td>
+<td><code>TranslationStatusEnum::Missing</code> or <code>TranslationStatusEnum::Stale</code>.</td>
+</tr>
+<tr>
+<td><code>sourceLocale</code></td>
+<td>Language of the original that was read.</td>
+</tr>
+<tr>
+<td><code>sourceHash</code></td>
+<td><a href="../reference/#values-and-freshness">Fingerprint</a> of that original.</td>
+</tr>
+<tr>
+<td><code>storedVersion</code></td>
+<td><code>version</code> of the stale row, always set for <code>Stale</code>, or <code>null</code> for a missing translation.</td>
+</tr>
+</tbody>
+</table>
+<p>The payload carries no original or translated text. A job reloads the current original, translates it, and writes with the reported guards: <code>put($reference, $locale, $field, $value, $sourceHash, $storedVersion)</code> for a stale row, or <code>putIfMissing($reference, $locale, $field, $value, $sourceHash)</code> for a missing one. A <code>putBatch()</code> call takes the same values in <code>expectedSourceHashes</code> and <code>expectedVersions</code>. If an editor or another job wrote the field first, or the original changed after the read, the write raises <code>TranslationVersionConflict</code> or <code>SourceRevisionConflict</code>, or <code>putIfMissing()</code> returns <code>null</code>. The manual value is preserved. Deduplicate entries across requests in the application, for example with a cache key or a unique key in its own demand table.</p>
+<p>A long-running process has no <code>post_system</code> event and reaches <code>post_command</code> only when the command exits. A queue worker should call <code>service('translatable')-&gt;flushRequestedTranslations()</code> at the end of each job. When the collection reaches <code>requestedTranslationsLimit</code> entries (1000 by default), it is sent immediately and collection starts again. The entries are cleared before listeners run, so a listener exception does not resend them, and collection resumes after it.</p>
+<p><code>service('translatable')</code> shares one collector, the <code>translatableRequests</code> service, with the package's service factory. A <code>TranslationService</code> constructed directly without a collector uses its own, limited by the <code>requestedTranslationsLimit</code> of the config passed to it. The end-of-request flush sends the entries of every collector that holds any, without resolving a service, so it also works when CI4 service discovery is disabled.</p>
+<p>The package's <code>Config/Events.php</code> registers that flush through CI4 event discovery. If the application disables discovery for events or for this package, add the same listeners to <code>app/Config/Events.php</code>:</p>
+<div class="highlight"><pre><span></span><code><span class="x">use Maniaba\Translatable\Reading\RequestedTranslationCollector;</span>
+
+<span class="x">Events::on('post_system', [RequestedTranslationCollector::class, 'flushAll']);</span>
+<span class="x">Events::on('post_command', [RequestedTranslationCollector::class, 'flushAll']);</span>
+</code></pre></div>
 
 
 
