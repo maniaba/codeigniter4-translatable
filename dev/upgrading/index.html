@@ -783,6 +783,17 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#version-210" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Version 2.1.0
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#version-200" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -949,6 +960,17 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#version-210" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Version 2.1.0
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#version-200" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1106,6 +1128,14 @@
 
 
 <h1 id="upgrading">Upgrading</h1>
+<h2 id="version-210">Version 2.1.0</h2>
+<p>Version 2.1.0 keeps the translation table from 2.0.0, so no migration is needed. Update the Composer package. Without a <code>translation.requested</code> listener, reads behave as before and collect nothing.</p>
+<ul>
+<li><strong>Requested translations:</strong> register a listener for <a href="../events/#requested-translations"><code>translation.requested</code></a> to receive the missing and stale fields that reads displayed, once per request or Spark command. A queue worker calls <code>service('translatable')-&gt;flushRequestedTranslations()</code> at the end of each job. The new <code>requestedTranslationsLimit</code> setting (1000) sends a full collection early.</li>
+<li><strong>Service factories:</strong> <code>TranslationService</code> accepts an optional third <code>RequestedTranslationCollector</code> argument. An application <code>translatable()</code> factory that builds the service itself can pass <code>\Maniaba\Translatable\Config\Services::translatableRequests()</code> to share the package collector. Without it, the service collects with its own config's limit, and the end-of-request flush still sends its entries.</li>
+<li><strong>Event discovery:</strong> the package registers its flush in <code>Config/Events.php</code>. If the application disables CI4 event discovery for the package, add the <a href="../events/#requested-translations">listeners</a> for <code>post_system</code> and <code>post_command</code> to <code>app/Config/Events.php</code>.</li>
+<li><strong>Custom repositories:</strong> stale rows are reported only with their 32-character hexadecimal <code>version</code>. A custom store that omits it leaves those fields to editors.</li>
+</ul>
 <h2 id="version-200">Version 2.0.0</h2>
 <p>Version 2.0.0 keeps the translation table from 1.2.1, so no schema migration is needed. Every installation must upgrade its stored source hashes. Review the other points below if you use <code>localizedValue()</code>, a custom repository or <code>sourceLocaleField</code>.</p>
 <p>Upgrade in this order:</p>
