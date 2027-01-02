@@ -13,6 +13,7 @@ use CodeIgniter\Model;
 use CodeIgniter\Test\CIUnitTestCase;
 use CodeIgniter\Test\Filters\CITestStreamFilter;
 use Config\Database;
+use Config\Migrations;
 use Config\Services;
 use Maniaba\Translatable\Attributes\Translatable as TranslationAttribute;
 use Maniaba\Translatable\Config\Translatable;
@@ -31,6 +32,8 @@ use Maniaba\Translatable\Models\TranslationModel;
 use Maniaba\Translatable\Repositories\TranslationRepository;
 use Maniaba\Translatable\Tests\Support\Article;
 use Maniaba\Translatable\Tests\Support\DriverFixtureTrait;
+use Maniaba\Translatable\Tests\Support\FixedRepositoryResolver;
+use Maniaba\Translatable\Tests\Support\LimitedStore;
 use Maniaba\Translatable\Traits\UseTranslatableModelTrait;
 use Maniaba\Translatable\TranslationService;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -252,7 +255,7 @@ final class CrossDriverTranslationTest extends CIUnitTestCase
                 $write();
                 $this->fail("The {$path} accepted a value beyond the column limit.");
             } catch (InvalidTranslation $e) {
-                $this->assertSame(lang('Translatable.driverValueLimit', ['title', (string) TranslationSchema::ORACLE_VALUE_BYTES, $driver]), $e->getMessage(), $path);
+                $this->assertSame(lang('Translatable.storeValueLimit', ['title', (string) TranslationSchema::ORACLE_VALUE_BYTES]), $e->getMessage(), $path);
             }
         }
         $this->assertSame($fits, $service->find($reference, 'de', 'title')?->translated_value);
@@ -264,44 +267,95 @@ final class CrossDriverTranslationTest extends CIUnitTestCase
     #[RunInSeparateProcess]
     public function testLongTableNamesGetDistinctKeyNamesWithinTheLimit(string $driver): void
     {
+        // A 62-byte ASCII name exceeds the MySQL and PostgreSQL limits once suffixed. The multibyte name has 62 bytes
+        // but fewer characters, so MySQL and SQL Server keep the names that 3.0.0 created, while PostgreSQL shortens
+        // them at a character boundary.
         [$db, , $model, $config] = $this->boot($driver);
-        // With the test prefix the table name is 62 bytes, so every suffixed key name exceeds the MySQL and PostgreSQL limits.
-        $config->table = 'translations_' . str_repeat('x', 62 - strlen($db->DBPrefix) - strlen('translations_'));
-        Services::resetSingle('translatable');
-        $service    = service('translatable');
-        $migrations = new StorageMigrations($db, 'indexedFilters');
-        $migrations->migrate();
 
-        $keys  = $this->packageKeys($db, $config->table);
-        $limit = TranslationSchema::NAME_LIMITS[$driver] ?? PHP_INT_MAX;
-        // Oracle adds the index of its unique constraint over both ID columns.
-        $this->assertCount($driver === 'OCI8' ? 5 : 4, array_unique($keys));
-        $this->assertSame([], array_filter($keys, static fn (string $key): bool => strlen($key) > $limit), implode(', ', $keys));
+        foreach (['x' => 1, 'č' => 2] as $character => $width) {
+            $config->table = 'translations_' . str_repeat($character, intdiv(62 - strlen($db->DBPrefix) - strlen('translations_'), $width));
+            Services::resetSingle('translatable');
+            $service    = service('translatable');
+            $migrations = new StorageMigrations($db, 'indexedFilters');
+            $migrations->migrate();
 
-        $reference = $service->reference($model, 1);
-        $service->put($reference, 'de', 'title', 'Titel');
-        $this->assertNull($service->putIfMissing($reference, 'de', 'title', 'Duplicate'));
+            $table = $db->prefixTable($config->table);
+            $keys  = $this->packageKeys($db, $config->table);
+            // Oracle adds the index of its unique constraint over both ID columns.
+            $this->assertCount($driver === 'OCI8' ? 5 : 4, array_unique($keys), $character);
 
-        // The rollback and the removal find the same shortened names.
-        require_once dirname(__DIR__, 2) . '/src/Database/Migrations/2027-01-03-000001_RemoveTranslationConnection.php';
-        $removal = new RemoveTranslationConnection(Database::forge($db));
-        $removal->down();
-        $removal->up();
-        $this->assertSame($keys, $this->packageKeys($db, $config->table));
-        $this->assertSame([], $migrations->pending());
-        $this->assertSame('Titel', $service->find($reference, 'de', 'title')?->translated_value);
+            foreach ($keys as $key) {
+                $this->assertTrue(mb_check_encoding($key, 'UTF-8'), $key);
+                $this->assertTrue(TranslationSchema::identifierFits($driver, $key), $key);
+                // A name within the limit is the 3.0.0 name, so existing tables keep theirs.
+                $plain = $table . substr($key, strrpos($key, '_'));
+                if (TranslationSchema::identifierFits($driver, $plain)) {
+                    $this->assertSame($plain, $key);
+                }
+            }
+
+            $reference = $service->reference($model, 1);
+            $service->put($reference, 'de', 'title', 'Titel');
+            $this->assertNull($service->putIfMissing($reference, 'de', 'title', 'Duplicate'));
+
+            // The rollback starts from the names the table has and restores the same ones.
+            require_once dirname(__DIR__, 2) . '/src/Database/Migrations/2027-01-03-000001_RemoveTranslationConnection.php';
+            $removal = new RemoveTranslationConnection(Database::forge($db));
+            $removal->down();
+            $removal->up();
+            $this->assertSame($keys, $this->packageKeys($db, $config->table), $character);
+            $this->assertSame([], $migrations->pending());
+            $this->assertSame('Titel', $service->find($reference, 'de', 'title')?->translated_value);
+            Database::forge($db)->dropTable($config->table);
+        }
     }
 
     #[DataProvider('provideDrivers')]
     #[PreserveGlobalState(false)]
     #[RunInSeparateProcess]
-    public function testStorageCommandsReportMissingPackageColumns(string $driver): void
+    public function testTheTranslationStoreDefinesTheValueLimit(string $driver): void
     {
-        [$db] = $this->boot($driver);
-        // An application-managed table without the version and timestamp columns.
+        [$db, , $model, $config] = $this->boot($driver);
+        $native                  = new TranslationRepository(new TranslationModel($db, $config));
+
+        // A store that holds 8 bytes, like an Oracle store behind a source on another driver.
+        $limited = new TranslationService(new FixedRepositoryResolver(new LimitedStore($native, 8)), $config);
+        Services::injectMock('translatable', $limited);
+        $reference = $limited->reference($model, 1);
+
+        try {
+            $model->withTranslations('de', ['title' => 'Neunbytes'])->update(1, ['title' => 'Prvi novi']);
+            $this->fail('The model write accepted a value beyond the store limit.');
+        } catch (InvalidTranslation $e) {
+            $this->assertSame(lang('Translatable.storeValueLimit', ['title', '8']), $e->getMessage());
+        }
+        // The value is rejected before the original is written.
+        $this->assertSame('Prvi', $this->original($db, 1));
+        $this->assertNull($limited->find($reference, 'de', 'title'));
+        $this->assertSame('Achtbyte', $limited->put($reference, 'de', 'title', 'Achtbyte')->translated_value);
+
+        // A store without a limit receives what maxValueBytes allows, whatever the source driver.
+        $unlimited = new TranslationService(new FixedRepositoryResolver(new LimitedStore($native, null)), $config);
+        $long      = str_repeat('a', TranslationSchema::ORACLE_VALUE_BYTES + 1);
+        if ($driver !== 'OCI8') {
+            $this->assertSame($long, $unlimited->put($reference, 'de', 'title', $long)->translated_value);
+
+            return;
+        }
+
+        // The Oracle fixture column itself is narrower, so the store, not the service, rejects the value.
+        $this->expectException(StorageFailure::class);
+        $unlimited->put($reference, 'de', 'title', $long);
+    }
+
+    #[DataProvider('provideDrivers')]
+    #[PreserveGlobalState(false)]
+    #[RunInSeparateProcess]
+    public function testStorageCommandsRejectMissingPackageColumnsWithoutChanges(string $driver): void
+    {
+        [$db]  = $this->boot($driver);
         $forge = Database::forge($db);
-        $forge->dropTable('translations');
-        $forge->addField([
+        $base  = [
             'id'               => ['type' => 'INT', 'auto_increment' => true],
             'entity_type'      => ['type' => 'VARCHAR', 'constraint' => 128],
             'entity_id'        => ['type' => 'INT', 'null' => true],
@@ -311,14 +365,42 @@ final class CrossDriverTranslationTest extends CIUnitTestCase
             'translated_value' => ['type' => 'VARCHAR', 'constraint' => 1000],
             'source_locale'    => ['type' => 'VARCHAR', 'constraint' => 64],
             'source_hash'      => ['type' => 'VARCHAR', 'constraint' => 64],
-        ]);
-        $forge->addPrimaryKey('id');
-        $this->assertTrue($forge->createTable('translations'));
-        $expected = lang('Translatable.storageColumns', ['indexedFilters', $db->getDatabase(), 'version, created_at, updated_at']);
+        ];
+        $row = ['entity_type' => 'probe_num', 'entity_id' => 1, 'locale' => 'de', 'field_name' => 'title', 'translated_value' => 'Titel', 'source_locale' => 'bs', 'source_hash' => str_repeat('a', 64)];
 
-        $this->assertSame([EXIT_ERROR, $expected], $this->spark('translatable:check-storage'));
-        $this->assertSame([EXIT_ERROR, $expected], $this->spark('translatable:migrate'));
-        $this->assertSame(['version', 'created_at', 'updated_at'], (new StorageMigrations($db, 'indexedFilters'))->missingColumns());
+        // An application-managed table without the version and timestamps, and a 2.x table that also keeps db_connection.
+        foreach (['application' => false, '2.x' => true] as $layout => $legacy) {
+            $forge->dropTable('translations', true);
+            $forge->addField($legacy ? ['db_connection' => ['type' => 'VARCHAR', 'constraint' => 64]] + $base : $base);
+            $forge->addPrimaryKey('id');
+            $forge->addKey($legacy ? ['db_connection', 'entity_type', 'entity_id'] : ['entity_type', 'entity_id'], false, false, 'lookup');
+            $this->assertTrue($forge->createTable('translations'), $layout);
+            $this->assertTrue($db->table('translations')->insert(($legacy ? ['db_connection' => 'indexedFilters'] : []) + $row), $layout);
+            $before = $this->tableState($db);
+
+            $expected = lang('Translatable.storageColumns', ['indexedFilters', $db->getDatabase(), 'version, created_at, updated_at']);
+            $this->assertSame([EXIT_ERROR, $expected], $this->spark('translatable:check-storage'), $layout);
+            $this->assertSame([EXIT_ERROR, $expected], $this->spark('translatable:migrate'), $layout);
+            // The rejected table keeps its columns, data, indexes and migration history.
+            $this->assertSame($before, $this->tableState($db), $layout);
+        }
+
+        if ($driver !== 'Postgre') {
+            return;
+        }
+
+        // PostgreSQL: a same-named table with every column in another schema, or a quoted "VERSION", is not the table.
+        $schema = 'other_' . bin2hex(random_bytes(3));
+        $other  = $db->escapeIdentifiers($schema) . '.' . $db->escapeIdentifiers($db->prefixTable('translations'));
+        $db->query('CREATE SCHEMA ' . $db->escapeIdentifiers($schema));
+
+        try {
+            $db->query("CREATE TABLE {$other} (" . implode(', ', array_map(static fn (string $column): string => '"' . $column . '" TEXT', TranslationSchema::COLUMNS)) . ')');
+            $db->query('ALTER TABLE ' . $db->escapeIdentifiers($db->prefixTable('translations')) . ' ADD COLUMN "VERSION" TEXT');
+            $this->assertSame(['version', 'created_at', 'updated_at'], (new StorageMigrations($db, 'indexedFilters'))->missingColumns());
+        } finally {
+            $db->query('DROP SCHEMA ' . $db->escapeIdentifiers($schema) . ' CASCADE');
+        }
     }
 
     #[DataProvider('provideDrivers')]
@@ -374,6 +456,30 @@ final class CrossDriverTranslationTest extends CIUnitTestCase
         ]) === 3);
 
         return [$db, service('translatable'), new CrossDriverNote(), $config];
+    }
+
+    /**
+     * Columns, rows, index names and package history of the translation table, to compare before and after a command.
+     *
+     * @param BaseConnection<mixed, mixed> $db
+     *
+     * @return array<string, mixed>
+     */
+    private function tableState(BaseConnection $db): array
+    {
+        $db->resetDataCache();
+        $history = config(Migrations::class)->table;
+        $indexes = array_keys($db->getIndexData('translations'));
+        sort($indexes);
+
+        return [
+            'columns' => $db->getFieldNames('translations'),
+            'rows'    => $db->table('translations')->orderBy('id')->get()->getResultArray(),
+            'indexes' => $indexes,
+            'history' => $db->tableExists($db->DBPrefix . $history, false)
+                ? $db->table($history)->where('namespace', StorageMigrations::NAMESPACE)->countAllResults()
+                : 0,
+        ];
     }
 
     /**

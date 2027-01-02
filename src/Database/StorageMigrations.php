@@ -37,6 +37,8 @@ final readonly class StorageMigrations
      */
     public function migrate(): void
     {
+        // Reject an existing table with another layout before the history or the table changes.
+        $this->assertColumns();
         $runner = $this->runner();
         $runner->setSilent(false);
         $this->reconcile($runner);
@@ -51,7 +53,11 @@ final readonly class StorageMigrations
             throw StorageFailure::because('storageIncomplete', [$this->group, $this->db->getDatabase(), implode(', ', $pending)]);
         }
 
-        // An adopted application-managed table counts as created, so its layout is checked as well.
+        $this->assertColumns();
+    }
+
+    private function assertColumns(): void
+    {
         $missing = $this->missingColumns();
         if ($missing !== []) {
             throw StorageFailure::because('storageColumns', [$this->group, $this->db->getDatabase(), implode(', ', $missing)]);
