@@ -16,10 +16,12 @@ use Config\Database;
 use Config\Services;
 use Maniaba\Translatable\Attributes\Translatable as TranslationAttribute;
 use Maniaba\Translatable\Config\Translatable;
+use Maniaba\Translatable\Enums\FilterDriverEnum;
 use Maniaba\Translatable\Enums\TranslationStatusEnum;
 use Maniaba\Translatable\Events\TranslationDeleted;
 use Maniaba\Translatable\Events\TranslationSaved;
 use Maniaba\Translatable\Exceptions\BatchTranslationFailed;
+use Maniaba\Translatable\Exceptions\InvalidTranslation;
 use Maniaba\Translatable\Exceptions\StorageFailure;
 use Maniaba\Translatable\Exceptions\TranslationVersionConflict;
 use Maniaba\Translatable\Models\TranslationModel;
@@ -203,6 +205,10 @@ final class CrossDriverTranslationTest extends CIUnitTestCase
                     $this->fail("The {$path} ignored the later edit.");
                 } catch (BatchTranslationFailed $e) {
                     $this->assertInstanceOf(TranslationVersionConflict::class, $e->getPrevious(), $path);
+                } catch (InvalidTranslation $e) {
+                    // Oracle cannot update the matched version in the MERGE that CI4 compiles, as documented.
+                    $this->assertSame(['update', lang('Translatable.batchVersionDriver', [$driver])], [$path, $e->getMessage()]);
+                    $this->assertFalse(FilterDriverEnum::supportsVersionedBatchUpdate($driver));
                 }
             }
         } finally {
