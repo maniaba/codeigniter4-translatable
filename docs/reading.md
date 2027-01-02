@@ -47,9 +47,12 @@ The status describes the exact requested locale. With `use_stale`, a stale trans
 A write flow needs the row that is actually stored, including a stale one: to remove a field an editor cleared, or to pass its `version` as a guard. `stored()` returns that `Translation` from the dataset's batch, with no per-record query. It is available since 3.1.0.
 
 ```php
-$dataset = $translations->dataset($model, $rows);
+$dataset          = $translations->dataset($model, $rows);
+$expectedVersions = [];
 
-foreach ($rows as $id => $row) {
+foreach ($rows as $row) {
+    // The dataset identifies each row by its primary key, not by its position in $rows.
+    $id        = $row['id'];
     $reference = $translations->reference($model, $id);
     $stored    = $dataset->stored($reference, 'title', 'de');
 
@@ -60,7 +63,7 @@ foreach ($rows as $id => $row) {
 }
 ```
 
-`stored()` reads only the exact locale, so a `de-CH` read does not return a `de` row. It returns `null` for the source locale and for a field without a row. It ignores the source hash and the stale policy, so compare `source_hash` with `TranslationService::sourceHash()` or use `coverage()` to tell a stale row from a current one. Unlike `getTranslation()` and `localized()`, it records no [requested translation](events.md#requested-translations), so preparing a write does not dispatch `translation.requested` for the fields being saved. Member, field and projection checks match the other dataset reads.
+The returned entity is a copy, so editing it does not change the dataset's later reads. `stored()` reads only the exact locale, so a `de-CH` read does not return a `de` row. It returns `null` for the source locale and for a field without a row. It ignores the source hash and the stale policy, so compare `source_hash` with `TranslationService::sourceHash()` or use `coverage()` to tell a stale row from a current one. Unlike `getTranslation()` and `localized()`, it records no [requested translation](events.md#requested-translations), so preparing a write does not dispatch `translation.requested` for the fields being saved. Member, field and projection checks match the other dataset reads.
 
 ## Localize an entity page
 

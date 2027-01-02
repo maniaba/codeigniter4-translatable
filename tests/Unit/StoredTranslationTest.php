@@ -48,6 +48,22 @@ final class StoredTranslationTest extends CIUnitTestCase
         $this->assertSame(TranslationStatusEnum::Stale, $dataset->coverage($service->reference(new StoredModel(), 2), 'title', 'de')->status);
     }
 
+    public function testEditsToTheReturnedRowDoNotChangeTheDataset(): void
+    {
+        [$service, $dataset] = $this->dataset();
+        $first               = $service->reference(new StoredModel(), 1);
+        $draft               = $dataset->stored($first, 'title', 'de');
+        $this->assertNotNull($draft);
+        $draft->translated_value = 'Unpublished';
+        $draft->version          = str_repeat('f', 32);
+
+        $this->assertSame('Erste', $dataset->getTranslation($first, 'title', 'de'));
+        $again = $dataset->stored($first, 'title', 'de');
+        $this->assertSame(['Erste', self::CURRENT_VERSION], [$again?->translated_value, $again?->version]);
+        $this->assertNotSame($draft, $again);
+        $this->assertSame(['de'], $this->fetched);
+    }
+
     public function testStoredAppliesNoFallbackAndIgnoresTheSourceLocale(): void
     {
         [$service, $dataset] = $this->dataset();
