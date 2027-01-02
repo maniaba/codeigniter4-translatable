@@ -31,6 +31,12 @@ final readonly class TranslationSchema
      */
     public const int ORACLE_VALUE_BYTES = 4000;
 
+    /**
+     * Identifier limits in bytes. PostgreSQL silently truncates a longer name, which could merge two key names.
+     * SQLite has no practical limit.
+     */
+    public const array NAME_LIMITS = ['MySQLi' => 64, 'Postgre' => 63, 'SQLSRV' => 128, 'OCI8' => 128];
+
     private string $driver;
     private string $table;
 
@@ -83,9 +89,11 @@ final readonly class TranslationSchema
         foreach ($columns as $column => $type) {
             $definitions[] = $this->quote($column) . ' ' . $type;
         }
-        $id            = $this->quote('entity_id');
-        $string        = $this->quote('entity_id_string');
-        $definitions[] = "CHECK (({$id} IS NULL AND {$string} IS NOT NULL) OR ({$id} IS NOT NULL AND {$string} IS NULL))";
+        $id     = $this->quote('entity_id');
+        $string = $this->quote('entity_id_string');
+        // A named check keeps MySQL from generating `{table}_chk_1`, which exceeds its limit for a long table name.
+        $definitions[] = 'CONSTRAINT ' . $this->quote($this->keyName('ck'))
+            . " CHECK (({$id} IS NULL AND {$string} IS NOT NULL) OR ({$id} IS NOT NULL AND {$string} IS NULL))";
         // MySQL compares the translated text with the collation that localized SQL values use for originals.
         $options = $this->driver === 'MySQLi' ? ' ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE ' . BaseMigration::MYSQL_TEXT_COLLATION : '';
 
@@ -211,9 +219,22 @@ final readonly class TranslationSchema
         $this->run('DROP INDEX ' . $this->quote($key) . (in_array($this->driver, ['MySQLi', 'SQLSRV'], true) ? ' ON ' . $this->quote($this->table) : ''));
     }
 
+    /**
+     * The key name for the prefixed table. A name beyond the driver's identifier limit keeps the start of the table
+     * name and adds a hash of the whole name, so the four keys stay distinct and every migration finds the same names.
+     * Names within the limit are unchanged, as 3.0.0 created them.
+     */
     private function keyName(string $suffix): string
     {
-        return $this->table . '_' . $suffix;
+        $name  = $this->table . '_' . $suffix;
+        $limit = self::NAME_LIMITS[$this->driver] ?? null;
+        if ($limit === null || strlen($name) <= $limit) {
+            return $name;
+        }
+
+        $hash = substr(hash('sha256', $this->table), 0, 10);
+
+        return substr($this->table, 0, $limit - strlen($hash) - strlen($suffix) - 2) . '_' . $hash . '_' . $suffix;
     }
 
     /**

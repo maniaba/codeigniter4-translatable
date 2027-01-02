@@ -16,6 +16,7 @@ use Config\Database;
 use Config\Services;
 use Maniaba\Translatable\Attributes\Translatable as TranslationAttribute;
 use Maniaba\Translatable\Config\Translatable;
+use Maniaba\Translatable\Database\Migrations\RemoveTranslationConnection;
 use Maniaba\Translatable\Database\StorageMigrations;
 use Maniaba\Translatable\Database\TranslationSchema;
 use Maniaba\Translatable\Enums\FilterDriverEnum;
@@ -261,6 +262,38 @@ final class CrossDriverTranslationTest extends CIUnitTestCase
     #[DataProvider('provideDrivers')]
     #[PreserveGlobalState(false)]
     #[RunInSeparateProcess]
+    public function testLongTableNamesGetDistinctKeyNamesWithinTheLimit(string $driver): void
+    {
+        [$db, , $model, $config] = $this->boot($driver);
+        // With the test prefix the table name is 62 bytes, so every suffixed key name exceeds the MySQL and PostgreSQL limits.
+        $config->table = 'translations_' . str_repeat('x', 62 - strlen($db->DBPrefix) - strlen('translations_'));
+        Services::resetSingle('translatable');
+        $service    = service('translatable');
+        $migrations = new StorageMigrations($db, 'indexedFilters');
+        $migrations->migrate();
+
+        $keys  = $this->packageKeys($db, $config->table);
+        $limit = TranslationSchema::NAME_LIMITS[$driver] ?? PHP_INT_MAX;
+        $this->assertCount(4, array_unique($keys));
+        $this->assertSame([], array_filter($keys, static fn (string $key): bool => strlen($key) > $limit), implode(', ', $keys));
+
+        $reference = $service->reference($model, 1);
+        $service->put($reference, 'de', 'title', 'Titel');
+        $this->assertNull($service->putIfMissing($reference, 'de', 'title', 'Duplicate'));
+
+        // The rollback and the removal find the same shortened names.
+        require_once dirname(__DIR__, 2) . '/src/Database/Migrations/2027-01-03-000001_RemoveTranslationConnection.php';
+        $removal = new RemoveTranslationConnection(Database::forge($db));
+        $removal->down();
+        $removal->up();
+        $this->assertSame($keys, $this->packageKeys($db, $config->table));
+        $this->assertSame([], $migrations->pending());
+        $this->assertSame('Titel', $service->find($reference, 'de', 'title')?->translated_value);
+    }
+
+    #[DataProvider('provideDrivers')]
+    #[PreserveGlobalState(false)]
+    #[RunInSeparateProcess]
     public function testSparkCommandsAdoptCreateAndCheckTheTable(string $driver): void
     {
         [$db, $service, $model] = $this->boot($driver);
@@ -311,6 +344,28 @@ final class CrossDriverTranslationTest extends CIUnitTestCase
         ]) === 3);
 
         return [$db, service('translatable'), new CrossDriverNote(), $config];
+    }
+
+    /**
+     * The package key names on the table, without the primary key.
+     *
+     * @param BaseConnection<mixed, mixed> $db
+     *
+     * @return list<string>
+     */
+    private function packageKeys(BaseConnection $db, string $table): array
+    {
+        $db->resetDataCache();
+        $keys = [];
+
+        foreach ($db->getIndexData($table) as $name => $index) {
+            if (! in_array('id', $index->fields, true)) {
+                $keys[] = (string) $name;
+            }
+        }
+        sort($keys);
+
+        return $keys;
     }
 
     /**
