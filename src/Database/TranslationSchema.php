@@ -31,6 +31,13 @@ final readonly class TranslationSchema
      */
     public const int ORACLE_VALUE_BYTES = 4000;
 
+    /**
+     * Identifier limits and whether the driver counts them in characters rather than bytes. MySQL and SQL Server
+     * count characters, PostgreSQL and Oracle count bytes. PostgreSQL silently truncates a longer name, which could
+     * merge two key names. SQLite has no practical limit.
+     */
+    public const array NAME_LIMITS = ['MySQLi' => [64, true], 'Postgre' => [63, false], 'SQLSRV' => [128, true], 'OCI8' => [128, false]];
+
     private string $driver;
     private string $table;
 
@@ -83,9 +90,11 @@ final readonly class TranslationSchema
         foreach ($columns as $column => $type) {
             $definitions[] = $this->quote($column) . ' ' . $type;
         }
-        $id            = $this->quote('entity_id');
-        $string        = $this->quote('entity_id_string');
-        $definitions[] = "CHECK (({$id} IS NULL AND {$string} IS NOT NULL) OR ({$id} IS NOT NULL AND {$string} IS NULL))";
+        $id     = $this->quote('entity_id');
+        $string = $this->quote('entity_id_string');
+        // A named check keeps MySQL from generating `{table}_chk_1`, which exceeds its limit for a long table name.
+        $definitions[] = 'CONSTRAINT ' . $this->quote($this->keyName('ck'))
+            . " CHECK (({$id} IS NULL AND {$string} IS NOT NULL) OR ({$id} IS NOT NULL AND {$string} IS NULL))";
         // MySQL compares the translated text with the collation that localized SQL values use for originals.
         $options = $this->driver === 'MySQLi' ? ' ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE ' . BaseMigration::MYSQL_TEXT_COLLATION : '';
 
@@ -211,9 +220,39 @@ final readonly class TranslationSchema
         $this->run('DROP INDEX ' . $this->quote($key) . (in_array($this->driver, ['MySQLi', 'SQLSRV'], true) ? ' ON ' . $this->quote($this->table) : ''));
     }
 
+    /**
+     * The key name for the prefixed table. A name beyond the driver's identifier limit keeps the start of the table
+     * name and adds a hash of the whole name, so the four keys stay distinct and every migration finds the same names.
+     * Names within the limit are unchanged, as 3.0.0 created them.
+     */
     private function keyName(string $suffix): string
     {
-        return $this->table . '_' . $suffix;
+        $name = $this->table . '_' . $suffix;
+        if (self::identifierFits($this->driver, $name)) {
+            return $name;
+        }
+
+        [$limit, $characters] = self::NAME_LIMITS[$this->driver];
+        $hash                 = substr(hash('sha256', $this->table), 0, 10);
+        // The hash and the suffix are ASCII, so the room left for the table name is the same in both units.
+        $room = $limit - strlen($hash) - strlen($suffix) - 2;
+        // Cut at a character boundary so the name stays valid UTF-8.
+        $start = $characters ? mb_substr($this->table, 0, $room, 'UTF-8') : mb_strcut($this->table, 0, $room, 'UTF-8');
+
+        return $start . '_' . $hash . '_' . $suffix;
+    }
+
+    /**
+     * Whether an identifier is within the driver's limit, counted in the unit that driver uses.
+     */
+    public static function identifierFits(string $driver, string $name): bool
+    {
+        if (! isset(self::NAME_LIMITS[$driver])) {
+            return true;
+        }
+        [$limit, $characters] = self::NAME_LIMITS[$driver];
+
+        return ($characters ? mb_strlen($name, 'UTF-8') : strlen($name)) <= $limit;
     }
 
     /**

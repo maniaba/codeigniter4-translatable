@@ -16,6 +16,7 @@ use Config\Database;
 use Config\Services;
 use Maniaba\Translatable\Attributes\Translatable as TranslationAttribute;
 use Maniaba\Translatable\Config\Translatable;
+use Maniaba\Translatable\Database\Migrations\RemoveTranslationConnection;
 use Maniaba\Translatable\Database\StorageMigrations;
 use Maniaba\Translatable\Database\TranslationSchema;
 use Maniaba\Translatable\Enums\FilterDriverEnum;
@@ -263,6 +264,54 @@ final class CrossDriverTranslationTest extends CIUnitTestCase
     #[DataProvider('provideDrivers')]
     #[PreserveGlobalState(false)]
     #[RunInSeparateProcess]
+    public function testLongTableNamesGetDistinctKeyNamesWithinTheLimit(string $driver): void
+    {
+        // A 62-byte ASCII name exceeds the MySQL and PostgreSQL limits once suffixed. The multibyte name has 62 bytes
+        // but fewer characters, so MySQL and SQL Server keep the names that 3.0.0 created, while PostgreSQL shortens
+        // them at a character boundary.
+        [$db, , $model, $config] = $this->boot($driver);
+
+        foreach (['x' => 1, 'č' => 2] as $character => $width) {
+            $config->table = 'translations_' . str_repeat($character, intdiv(62 - strlen($db->DBPrefix) - strlen('translations_'), $width));
+            Services::resetSingle('translatable');
+            $service    = service('translatable');
+            $migrations = new StorageMigrations($db, 'indexedFilters');
+            $migrations->migrate();
+
+            $table = $db->prefixTable($config->table);
+            $keys  = $this->packageKeys($db, $config->table);
+            // Oracle adds the index of its unique constraint over both ID columns.
+            $this->assertCount($driver === 'OCI8' ? 5 : 4, array_unique($keys), $character);
+
+            foreach ($keys as $key) {
+                $this->assertTrue(mb_check_encoding($key, 'UTF-8'), $key);
+                $this->assertTrue(TranslationSchema::identifierFits($driver, $key), $key);
+                // A name within the limit is the 3.0.0 name, so existing tables keep theirs.
+                $plain = $table . substr($key, strrpos($key, '_'));
+                if (TranslationSchema::identifierFits($driver, $plain)) {
+                    $this->assertSame($plain, $key);
+                }
+            }
+
+            $reference = $service->reference($model, 1);
+            $service->put($reference, 'de', 'title', 'Titel');
+            $this->assertNull($service->putIfMissing($reference, 'de', 'title', 'Duplicate'));
+
+            // The rollback starts from the names the table has and restores the same ones.
+            require_once dirname(__DIR__, 2) . '/src/Database/Migrations/2027-01-03-000001_RemoveTranslationConnection.php';
+            $removal = new RemoveTranslationConnection(Database::forge($db));
+            $removal->down();
+            $removal->up();
+            $this->assertSame($keys, $this->packageKeys($db, $config->table), $character);
+            $this->assertSame([], $migrations->pending());
+            $this->assertSame('Titel', $service->find($reference, 'de', 'title')?->translated_value);
+            Database::forge($db)->dropTable($config->table);
+        }
+    }
+
+    #[DataProvider('provideDrivers')]
+    #[PreserveGlobalState(false)]
+    #[RunInSeparateProcess]
     public function testTheTranslationStoreDefinesTheValueLimit(string $driver): void
     {
         [$db, , $model, $config] = $this->boot($driver);
@@ -351,6 +400,28 @@ final class CrossDriverTranslationTest extends CIUnitTestCase
         ]) === 3);
 
         return [$db, service('translatable'), new CrossDriverNote(), $config];
+    }
+
+    /**
+     * The package key names on the table, without the primary key.
+     *
+     * @param BaseConnection<mixed, mixed> $db
+     *
+     * @return list<string>
+     */
+    private function packageKeys(BaseConnection $db, string $table): array
+    {
+        $db->resetDataCache();
+        $keys = [];
+
+        foreach ($db->getIndexData($table) as $name => $index) {
+            if (! in_array('id', $index->fields, true)) {
+                $keys[] = (string) $name;
+            }
+        }
+        sort($keys);
+
+        return $keys;
     }
 
     /**
