@@ -1196,7 +1196,7 @@
 </tr>
 <tr>
 <td><code>upgradeSourceHashes($model)</code></td>
-<td>Replace the 1.x source hashes of current translations with v2 hashes. Pass a model instance or its class name to use the registered source factory. Returns the number of upgraded rows. See <a href="../upgrading/#unreleased">Upgrading</a>.</td>
+<td>Replace the 1.x source hashes of current translations with v2 hashes. Pass a model instance or its class name to use the registered source factory. Returns the number of upgraded rows. See <a href="../upgrading/#version-200">Upgrading</a>. Since 2.0.0.</td>
 </tr>
 <tr>
 <td><code>find($reference, $locale, $field)</code></td>
@@ -1244,7 +1244,7 @@
 </tr>
 <tr>
 <td><code>localizedValue($model, $field, $locale = null, $tableAlias = null, $convertOriginal = false)</code></td>
-<td>CI4 <code>RawSql</code> for the <a href="../usage/#query-the-displayed-value">displayed text</a> on a supported shared connection. <code>convertOriginal</code> converts or collates the original like the translation column.</td>
+<td>CI4 <code>RawSql</code> for the <a href="../usage/#query-the-displayed-value">displayed text</a> on a supported shared connection. <code>convertOriginal</code> converts or collates the original like the translation column. <code>convertOriginal</code> since 2.0.0.</td>
 </tr>
 <tr>
 <td><code>datasetFrom($selections)</code></td>
@@ -1340,7 +1340,7 @@
 <h2 id="values-and-freshness">Values and freshness</h2>
 <p>Locale tags support language, script, region and variant subtags. Underscores are normalized to hyphens and casing is canonicalized. Extensions, private-use tags and extlang forms are outside the supported grammar. The configured lists do not invoke language negotiation or recursively traverse other fallback lists.</p>
 <p><code>getTranslation()</code> uses the exact locale. <code>translated()</code> and <code>toLocalizedArray()</code> try the exact locale, then the configured fallback list, then original values. A request for the source locale uses originals immediately. An empty string is a stored translation. A missing or excluded row returns <code>null</code> from exact lookup. The original field can also be <code>null</code>. To translate an optional field before the original has text, <a href="../writing/#translate-a-nullable-source-field">declare it in <code>nullableSourceFields</code></a>. Provide the source locale through <code>sourceLocale</code> or a persisted <code>sourceLocaleField</code>.</p>
-<p><code>sourceHash()</code> returns the hexadecimal SHA-256 of the v2 fingerprint bytes: <code>v2</code>, a NUL byte, the canonical source locale, a NUL byte, and then a NUL byte for SQL <code>NULL</code> or the byte <code>0x01</code> followed by the exact raw UTF-8 source text. Null and an empty string therefore differ, and quotes, line breaks and Unicode characters are hashed without an encoding step. Hashes written by 1.x use the JSON-based v1 format. <a href="../upgrading/#unreleased">Upgrade them</a> with <code>translatable:upgrade-hashes</code>. A source change stales only the rows whose field text or source language changed. A write checks the persisted source before upserting. A concurrent source change after this check can leave a detectable stale row, especially when storage and source are on different connections. When two writes match the same source revision, the last successful translation write wins.</p>
+<p><code>sourceHash()</code> returns the hexadecimal SHA-256 of the v2 fingerprint bytes: <code>v2</code>, a NUL byte, the canonical source locale, a NUL byte, and then a NUL byte for SQL <code>NULL</code> or the byte <code>0x01</code> followed by the exact raw UTF-8 source text. Null and an empty string therefore differ, and quotes, line breaks and Unicode characters are hashed without an encoding step. Hashes written by 1.x use the JSON-based v1 format. <a href="../upgrading/#version-200">Upgrade them</a> with <code>translatable:upgrade-hashes</code>. A source change stales only the rows whose field text or source language changed. A write checks the persisted source before upserting. A concurrent source change after this check can leave a detectable stale row, especially when storage and source are on different connections. When two writes match the same source revision, the last successful translation write wins.</p>
 <p>The package joins an existing storage transaction on the same CI4 connection. Its owner commits or rolls back. A package-owned transaction covers the entire <code>putMany()</code> operation. Source updates across different connections have their own transaction boundary.</p>
 <p>On a persisted <code>Translation</code> entity, <code>created_at</code> and <code>updated_at</code> use CI4's standard <code>$dates</code> handling. The repository writes timestamps in the application's timezone with microsecond precision. An upsert preserves <code>created_at</code> and refreshes <code>updated_at</code>. Use <code>toRawArray()</code> for the original database timestamp strings.</p>
 <h2 id="storage-extension">Storage extension</h2>
@@ -1381,7 +1381,7 @@
 </tr>
 <tr>
 <td><code>SourceHashUpgradeRepositoryInterface</code></td>
-<td><code>upgradeSourceHashes()</code>. <code>fetchAllLocales()</code> reads the row ID, typed source ID, field name, source hash and version for each matching translation across all locales without loading its text, and <code>replaceSourceHashes()</code> replaces the hash of each row whose <code>version</code> is unchanged, without changing its version or value.</td>
+<td><code>upgradeSourceHashes()</code>, since 2.0.0. <code>fetchAllLocales()</code> reads the row ID, typed source ID, field name, source hash and version for each matching translation across all locales without loading its text, and <code>replaceSourceHashes()</code> replaces the hash of each row whose <code>version</code> is unchanged, without changing its version or value.</td>
 </tr>
 <tr>
 <td><code>CommitAwareTranslationRepositoryInterface</code></td>
