@@ -405,6 +405,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Run the migration">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#add-a-database-connection" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Add a database connection
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
     </ul>
@@ -906,6 +923,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Run the migration">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#add-a-database-connection" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Add a database connection
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
     </ul>
@@ -938,36 +972,38 @@
 <ul>
 <li>An existing CI4 AppStarter application with Spark available.</li>
 <li>PHP 8.3 or newer and CodeIgniter 4.7.7 or newer in the 4.x series. The <a href="../verification/">CI matrix</a> covers PHP 8.3 through 8.5.</li>
-<li>A database connection accessible to the application and Spark. The bundled migration targets MySQL 8.0.17 or newer with MySQLi, InnoDB and <code>utf8mb4</code>.</li>
+<li>A database connection accessible to the application and Spark. The bundled migrations support MySQL 8.0.17 or newer (MySQLi with InnoDB and <code>utf8mb4</code>), PostgreSQL, SQL Server, SQLite 3.35 or newer and Oracle (OCI8).</li>
 </ul>
-<p>The source models can use other database groups. For an application-managed translation table, see the <a href="../database-layouts/#application-managed-storage">storage layout</a> and the <a href="../verification/">tested database drivers</a>.</p>
+<p>The source models can use other database groups. The <a href="../database-layouts/#translation-table-layout">storage layout</a> describes the table on each driver, and the <a href="../verification/">verification page</a> lists the tested database versions.</p>
 <h2 id="install-with-composer">Install with Composer</h2>
 <p>Run this command from your CodeIgniter application.</p>
 <div class="highlight"><pre><span></span><code>composer<span class="w"> </span>require<span class="w"> </span>maniaba/codeigniter4-translatable
 </code></pre></div>
 <h2 id="choose-translation-storage">Choose translation storage</h2>
-<p>The defaults use the application's default database group and a table named <code>translations</code>. Choose the group, table and connection prefix before migrating. CI4 applies the storage connection's prefix when creating and accessing the table.</p>
-<p>For dedicated storage, define a <code>localization</code> group in your application's database configuration, then add this file.</p>
+<p>Translations live in the database of their source model. Each CI4 connection that holds a translatable model gets its own table, named <code>translations</code> by default, and CI4 applies that connection's prefix when creating and accessing it. A model's reads, writes, SQL filters and transactions therefore always use one connection. A database in which the application cannot create tables cannot hold translations.</p>
+<p>To choose another table name, add this file before migrating.</p>
 <div class="highlight"><span class="filename">app/Config/Translatable.php</span><pre><span></span><code><span class="cp">&lt;?php</span>
 
 <span class="k">namespace</span> <span class="nx">Config</span><span class="p">;</span>
 
 <span class="k">class</span> <span class="nc">Translatable</span> <span class="k">extends</span> <span class="nx">\Maniaba\Translatable\Config\Translatable</span>
 <span class="p">{</span>
-    <span class="k">public</span> <span class="o">?</span><span class="nx">string</span> <span class="nv">$DBGroup</span> <span class="o">=</span> <span class="s1">'localization'</span><span class="p">;</span>
-    <span class="k">public</span> <span class="nx">string</span> <span class="nv">$table</span> <span class="o">=</span> <span class="s1">'translations'</span><span class="p">;</span>
+    <span class="k">public</span> <span class="nx">string</span> <span class="nv">$table</span> <span class="o">=</span> <span class="s1">'content_translations'</span><span class="p">;</span>
 <span class="p">}</span>
 </code></pre></div>
 <p>CI4 discovers the package service, config, language files and migration from its Composer namespace. Use <code>config('Translatable')</code> and <code>service('translatable')</code> so CI4 can resolve application overrides. See <a href="../configuration/">Configuration</a> for Registrar and service examples.</p>
 <h2 id="run-the-migration">Run the migration</h2>
-<p>Run this command for the default database group.</p>
-<div class="highlight"><pre><span></span><code>php<span class="w"> </span>spark<span class="w"> </span>migrate<span class="w"> </span>-n<span class="w"> </span><span class="s1">'Maniaba\Translatable'</span>
+<p>List every translatable model of the application. The command resolves each model's connection, including a registered <a href="../database-layouts/#bind-a-custom-source">source factory</a>, and applies the missing package migrations once per connection.</p>
+<div class="highlight"><pre><span></span><code>php<span class="w"> </span>spark<span class="w"> </span>translatable:migrate<span class="w"> </span><span class="s1">'App\Models\ArticleModel'</span><span class="w"> </span><span class="s1">'App\Models\ProductModel'</span>
 </code></pre></div>
-<p>Use the group name explicitly for dedicated storage.</p>
-<div class="highlight"><pre><span></span><code>php<span class="w"> </span>spark<span class="w"> </span>migrate<span class="w"> </span>-g<span class="w"> </span>localization<span class="w"> </span>-n<span class="w"> </span><span class="s1">'Maniaba\Translatable'</span>
+<p>Each database keeps its own CI4 migration history, so the command is safe to repeat. Source tables belong to the application and are created by its own migrations. In a deployment, check that no connection lags behind:</p>
+<div class="highlight"><pre><span></span><code>php<span class="w"> </span>spark<span class="w"> </span>translatable:check-storage<span class="w"> </span><span class="s1">'App\Models\ArticleModel'</span><span class="w"> </span><span class="s1">'App\Models\ProductModel'</span>
 </code></pre></div>
-<p>The package migration creates one shared data table. CI4 tracks migration history in its own migration table. Source tables belong to the application and are created by its own migrations.</p>
-<p>The migration always runs on the configured storage group, even when Spark or another tool passes it a different connection. The class declares <code>$DBGroup = 'default'</code>, and the constructor replaces it with <code>Translatable::$DBGroup</code> or the application's configured default group. Tools that read the declared value without constructing the migration see a migration with its own group. This lets <a href="https://github.com/CodeIgniter/phpstan-codeigniter">phpstan-codeigniter</a> build its SQLite analysis schema without connecting to the storage database. The translation table is then absent from that schema. Application migrations are still analysed as usual.</p>
+<p>It exits with an error and names each connection, database and missing migration. It reads the migration history without creating it. Two models with the same logical connection name on different CI4 connections are checked and migrated separately. If another process holds CI4's migration lock, <code>translatable:migrate</code> fails for that connection instead of reporting success. A read or write on a MySQL connection without the table raises <code>StorageFailure</code> with the table, the database and this command.</p>
+<p><code>php spark migrate -n 'Maniaba\Translatable'</code> and <code>migrate --all</code> migrate only the default connection. Do not pass <code>-g</code> for the package namespace: CI4 keeps its migration runner on the default connection, so the history would be recorded in the default database under the other group. <code>translatable:migrate</code> reconciles such a history, as left by 2.x, with the tables that actually exist: an existing table counts as created, and history of a table that is absent from the database is replaced.</p>
+<h3 id="add-a-database-connection">Add a database connection</h3>
+<p>When the application adds a connection, define its group, set <code>protected $DBGroup</code> on the models stored there, and run <code>translatable:migrate</code> with those models. The new database receives the table and its migration history, including every later package migration. Add the models to the <code>translatable:check-storage</code> call of the deployment.</p>
+<p>The migration runs on the connection its runner supplies. The class declares <code>$DBGroup = 'default'</code>, and the constructor clears it when a runner passes its connection. Tools that read the declared value without constructing the migration see a migration with its own group. This lets <a href="https://github.com/CodeIgniter/phpstan-codeigniter">phpstan-codeigniter</a> build its SQLite analysis schema without connecting to a database. The translation table is then absent from that schema. Application migrations are still analysed as usual.</p>
 <p>Continue with the <a href="../quick-start/">article quick start</a> or add <code>#[Translatable]</code> to an existing <a href="../usage/#model-and-entity-integration">source model</a>.</p>
 
 

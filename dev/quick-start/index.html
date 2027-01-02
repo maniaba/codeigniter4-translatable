@@ -934,7 +934,7 @@
 
 
 <h1 id="translate-an-article">Translate an article</h1>
-<p>This example creates a Bosnian source record, stores its German translation and reads a localized view. It uses the default MySQL storage group for both tables. Complete <a href="../installation/">installation</a> and the package migration first.</p>
+<p>This example creates a Bosnian source record, stores its German translation and reads a localized view. It uses the default MySQL database group for both tables. Complete <a href="../installation/">installation</a> first.</p>
 <h2 id="1-create-the-source-table">1. Create the source table</h2>
 <p>Generate a migration with <code>php spark make:migration CreateArticles</code> and add the following code to the generated file.</p>
 <div class="highlight"><span class="filename">app/Database/Migrations/..._CreateArticles.php</span><pre><span></span><code><span class="cp">&lt;?php</span>
@@ -999,6 +999,9 @@
     <span class="k">protected</span> <span class="nv">$returnType</span> <span class="o">=</span> <span class="nx">Article</span><span class="o">::</span><span class="na">class</span><span class="p">;</span>
     <span class="k">protected</span> <span class="nv">$allowedFields</span> <span class="o">=</span> <span class="p">[</span><span class="s1">'title'</span><span class="p">,</span> <span class="s1">'body'</span><span class="p">];</span>
 <span class="p">}</span>
+</code></pre></div>
+<p>Create the translation table in the model's database.</p>
+<div class="highlight"><pre><span></span><code>php<span class="w"> </span>spark<span class="w"> </span>translatable:migrate<span class="w"> </span><span class="s1">'App\Models\ArticleModel'</span>
 </code></pre></div>
 <h2 id="3-insert-and-translate-a-record">3. Insert and translate a record</h2>
 <p>Run this in an application command or action where the caller is authorized to edit articles.</p>

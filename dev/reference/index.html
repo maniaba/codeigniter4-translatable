@@ -1055,14 +1055,9 @@
 </thead>
 <tbody>
 <tr>
-<td><code>DBGroup</code></td>
-<td><code>null</code></td>
-<td>CI4 storage group, defaulting to the app's database <code>defaultGroup</code>.</td>
-</tr>
-<tr>
 <td><code>table</code></td>
 <td><code>translations</code></td>
-<td>Storage table name before the connection prefix.</td>
+<td>Translation table name on each source connection, before that connection's prefix.</td>
 </tr>
 <tr>
 <td><code>defaultLocale</code></td>
@@ -1249,7 +1244,7 @@
 </tr>
 <tr>
 <td><code>localizedValue($model, $field, $locale = null, $tableAlias = null, $convertOriginal = false)</code></td>
-<td>CI4 <code>RawSql</code> for the <a href="../usage/#query-the-displayed-value">displayed text</a> on a supported shared connection. <code>convertOriginal</code> converts or collates the original like the translation column. <code>convertOriginal</code> since 2.0.0.</td>
+<td>CI4 <code>RawSql</code> for the <a href="../usage/#query-the-displayed-value">displayed text</a> on a supported driver. <code>convertOriginal</code> converts or collates the original like the translation column. <code>convertOriginal</code> since 2.0.0.</td>
 </tr>
 <tr>
 <td><code>datasetFrom($selections)</code></td>
@@ -1353,7 +1348,8 @@
 <p>The package joins an existing storage transaction on the same CI4 connection. Its owner commits or rolls back. A package-owned transaction covers the entire <code>putMany()</code> operation. Source updates across different connections have their own transaction boundary.</p>
 <p>On a persisted <code>Translation</code> entity, <code>created_at</code> and <code>updated_at</code> use CI4's standard <code>$dates</code> handling. The repository writes timestamps in the application's timezone with microsecond precision. An upsert preserves <code>created_at</code> and refreshes <code>updated_at</code>. Use <code>toRawArray()</code> for the original database timestamp strings.</p>
 <h2 id="storage-extension">Storage extension</h2>
-<p>Implement <code>Maniaba\Translatable\Contracts\TranslationRepositoryInterface</code> to change persistence or inject a test repository. The service performs locale, identity, field and source validation. The repository implements <code>fetchBatch()</code>, <code>find()</code>, <code>listTranslations()</code>, <code>upsertMany()</code> and <code>delete()</code>. A batch fetch receives one source connection, entity key and locale, the IDs and fields, and the required <code>PrimaryKeyTypeEnum</code>. IDs arrive as canonical strings for both types. For example, a string ID of <code>'00042'</code> retains its leading zeros. <code>upsertMany()</code> must persist the prepared batch atomically, including batches with multiple locales. A field-specific delete must also specify the locale.</p>
+<p>Implement <code>Maniaba\Translatable\Contracts\TranslationRepositoryResolverInterface</code> to change persistence or inject a test store. The service calls <code>forConnection($db)</code> with the source model's CI4 connection and uses the returned <code>TranslationRepositoryInterface</code> for that model. The default <code>TranslationRepositoryResolver</code> creates one SQL repository per connection on its translation table. Since 3.0.0.</p>
+<p>The service performs locale, identity, field and source validation. A repository implements <code>fetchBatch()</code>, <code>find()</code>, <code>listTranslations()</code>, <code>upsertMany()</code> and <code>delete()</code> for the rows of one connection. A batch fetch receives one entity key and locale, the IDs and fields, and the required <code>PrimaryKeyTypeEnum</code>. IDs arrive as canonical strings for both types. For example, a string ID of <code>'00042'</code> retains its leading zeros. <code>upsertMany()</code> must persist the prepared batch atomically, including batches with multiple locales. A field-specific delete must also specify the locale.</p>
 <p>Custom repositories receive prepared <code>Translation</code> entities populated with the same ID columns as persisted entities. Use <code>$translation-&gt;entity_id</code> for the canonical ID or <code>toRawArray()</code> for the separate numeric and string storage columns.</p>
 <p>The built-in repository implements these optional capabilities. Custom implementations can choose which to provide.</p>
 <table>
@@ -1374,7 +1370,7 @@
 </tr>
 <tr>
 <td><code>ConnectionAwareTranslationRepositoryInterface</code></td>
-<td>Join the source transaction in <code>withTranslations()</code>. Report a shared connection only when translation writes participate in transactions on the exact supplied CI4 instance.</td>
+<td>Join the source transaction in <code>withTranslations()</code>, batch writes and SQL filters. Report the connection only when translation writes participate in transactions on the exact supplied CI4 instance. A repository that stores translations on another connection commits the original first.</td>
 </tr>
 <tr>
 <td><code>BatchTranslationRepositoryInterface</code></td>

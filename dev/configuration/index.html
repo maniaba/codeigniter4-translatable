@@ -949,7 +949,7 @@
     <span class="k">public</span> <span class="nx">int</span> <span class="nv">$batchSize</span> <span class="o">=</span> <span class="mi">250</span><span class="p">;</span>
 <span class="p">}</span>
 </code></pre></div>
-<p>Use <code>config('Translatable')</code> to inspect the resolved config and <code>service('translatable')</code> to obtain the shared service. Set the <a href="../installation/#choose-translation-storage">storage group, table and prefix</a> before migrating. The <a href="../reference/#settings">configuration reference</a> lists every default.</p>
+<p>Use <code>config('Translatable')</code> to inspect the resolved config and <code>service('translatable')</code> to obtain the shared service. Set the <a href="../installation/#choose-translation-storage">table name and connection prefixes</a> before migrating. The <a href="../reference/#settings">configuration reference</a> lists every default.</p>
 <p>CI4 also supports environment overrides for scalar properties. For example, set these values in the application's <code>.env</code> during development.</p>
 <div class="highlight"><pre><span></span><code><span class="na">translatable.batchSize</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s">250</span>
 <span class="na">translatable.stalePolicy</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s">fallback</span>
@@ -977,9 +977,9 @@
 </code></pre></div>
 <p>Include <code>de-CH</code> and <code>de</code> in <code>supportedLocales</code> if the app restricts targets. Define each setting in one place where practical so its final value can be understood from the declarations. A clean AppStarter test exercises the package config, Registrar and CI4 config cache together.</p>
 <h2 id="override-the-service">Override the service</h2>
-<p>Most applications can use the discovered service directly. To supply a different repository, add a <code>translatable()</code> factory to the application's <code>Config\Services</code>. Use CI4's shared-instance branch and inject the repository and resolved config in the other branch. This example shows the default repository factory, which can also serve as a starting point in a test application.</p>
-<div class="highlight"><pre><span></span><code><span class="x">use Maniaba\Translatable\Models\TranslationModel;</span>
-<span class="x">use Maniaba\Translatable\Repositories\TranslationRepository;</span>
+<p>Most applications can use the discovered service directly. To supply a different store, add a <code>translatable()</code> factory to the application's <code>Config\Services</code>. Use CI4's shared-instance branch and inject a repository resolver and the resolved config in the other branch. This example shows the default factory, which can also serve as a starting point in a test application.</p>
+<div class="highlight"><pre><span></span><code><span class="x">use Maniaba\Translatable\Config\Services as PackageServices;</span>
+<span class="x">use Maniaba\Translatable\Repositories\TranslationRepositoryResolver;</span>
 <span class="x">use Maniaba\Translatable\TranslationService;</span>
 
 <span class="x">// Inside the application's Config\Services class.</span>
@@ -992,12 +992,13 @@
 <span class="x">    $config = config('Translatable');</span>
 
 <span class="x">    return new TranslationService(</span>
-<span class="x">        new TranslationRepository(new TranslationModel($config)),</span>
+<span class="x">        new TranslationRepositoryResolver($config),</span>
 <span class="x">        $config,</span>
+<span class="x">        PackageServices::translatableRequests(),</span>
 <span class="x">    );</span>
 <span class="x">}</span>
 </code></pre></div>
-<p>A custom repository implements <a href="../reference/#storage-extension"><code>TranslationRepositoryInterface</code></a> for persistence. Implement the optional filter capability to support model SQL filters and the development schema check.</p>
+<p>Passing the package's <code>translatableRequests()</code> collector keeps the shared <a href="../events/#requested-translations">requested-translation</a> collection. A custom store implements <a href="../reference/#storage-extension"><code>TranslationRepositoryResolverInterface</code></a>, whose <code>forConnection($db)</code> returns the <a href="../reference/#storage-extension"><code>TranslationRepositoryInterface</code></a> for the translation table on that source connection. Implement the optional filter capability to support model SQL filters and the development schema check.</p>
 
 
 
