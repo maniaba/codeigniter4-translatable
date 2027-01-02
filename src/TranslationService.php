@@ -10,7 +10,6 @@ use CodeIgniter\Database\RawSql;
 use CodeIgniter\Entity\Entity;
 use CodeIgniter\Events\Events;
 use CodeIgniter\Model;
-use Maniaba\Translatable\Config\Services;
 use Maniaba\Translatable\Config\Translatable;
 use Maniaba\Translatable\Contracts\BatchTranslationDeletionRepositoryInterface;
 use Maniaba\Translatable\Contracts\BatchTranslationRepositoryInterface;
@@ -61,7 +60,8 @@ final readonly class TranslationService
         if (property_exists($config, 'DBGroup')) {
             throw InvalidTranslation::because('removedStorageGroup');
         }
-        $this->requested = $requested ?? Services::translatableRequests();
+        // A service built with its own config collects with that config's limit. The CI4 factory shares one collector.
+        $this->requested = $requested ?? new RequestedTranslationCollector($config->requestedTranslationsLimit);
         $this->registry  = new EntityRegistry($config);
         $this->locales   = new Locales($config);
         if ($config->maxValueBytes < 1) {

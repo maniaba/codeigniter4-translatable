@@ -262,21 +262,39 @@ final class TranslationDataset
             }
         }
 
-        // Report a value read for display that lacks a current translation. An empty original needs none.
-        if ($request && $original !== null && $original !== '' && $result['status'] !== TranslationStatusEnum::Current
-            && $this->requested?->listening() === true) {
-            $this->requested->record(new RequestedTranslation(
-                $entry['reference'],
-                $field,
-                $target,
-                $result['status'],
-                $entry['sourceLocale'],
-                $hash,
-                $stored?->version,
-            ));
+        if ($request && $this->requested !== null) {
+            $this->report($this->requested, $entry['reference'], $field, $target, $result['status'], $entry['sourceLocale'], $original, $hash, $stored);
         }
 
         return $result;
+    }
+
+    /**
+     * Report a display read that lacks a current translation, or withdraw an earlier report that no longer applies.
+     */
+    private function report(
+        RequestedTranslationCollector $requested,
+        EntityReference $reference,
+        string $field,
+        string $locale,
+        TranslationStatusEnum $status,
+        string $sourceLocale,
+        ?string $original,
+        string $hash,
+        ?Translation $stored,
+    ): void {
+        $version = $status === TranslationStatusEnum::Stale ? $stored?->version : null;
+        // An empty original needs no translation. A stale row without the version format put() accepts cannot be
+        // replaced with a guarded write, so it is left to an editor instead of an unguarded automatic update.
+        $eligible = $original !== null && $original !== ''
+            && ($status === TranslationStatusEnum::Missing
+                || ($status === TranslationStatusEnum::Stale && is_string($version) && preg_match('/\A[0-9a-f]{32}\z/', $version) === 1));
+
+        if (! $eligible) {
+            $requested->forget($reference, $field, $locale);
+        } elseif ($requested->listening()) {
+            $requested->record(new RequestedTranslation($reference, $field, $locale, $status, $sourceLocale, $hash, $version));
+        }
     }
 
     private function load(string $locale): void

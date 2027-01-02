@@ -2370,12 +2370,20 @@ final class ManualTranslationTest extends CIUnitTestCase
             // ArticleModel is an alias, so the reference names the registered model.
             $this->assertSame([PortalModel::class, 'de'], [$body->reference->modelClass, $body->locale]);
 
+            // An editor updates the stale title before the worker runs. The source hash still matches.
+            $this->service->put($reference, 'de', 'title', 'Redaktion');
+
             // The reported fingerprint and version guard the translations a worker writes back.
-            $this->service->put($title->reference, $title->locale, $title->field, 'Portal neu DE', $title->sourceHash, $title->storedVersion);
+            try {
+                $this->service->put($title->reference, $title->locale, $title->field, 'Portal neu DE', $title->sourceHash, $title->storedVersion);
+                $this->fail('The worker overwrote the editor\'s translation.');
+            } catch (TranslationVersionConflict) {
+                $this->assertSame('Redaktion', $this->service->find($reference, 'de', 'title')?->translated_value);
+            }
             $this->assertNotNull($this->service->putIfMissing($body->reference, $body->locale, $body->field, 'Quelltext', $body->sourceHash));
 
             $article = $model->find($id);
-            $this->assertSame(['Portal neu DE', 'Quelltext'], [$article->getTranslation('title', 'de'), $article->getTranslation('body', 'de')]);
+            $this->assertSame(['Redaktion', 'Quelltext'], [$article->getTranslation('title', 'de'), $article->getTranslation('body', 'de')]);
             Events::trigger('post_system');
             $this->assertCount(1, $events);
         } finally {
