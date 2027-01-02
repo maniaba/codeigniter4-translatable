@@ -1,5 +1,14 @@
 # Upgrading
 
+## Version 2.1.0
+
+Version 2.1.0 keeps the translation table from 2.0.0, so no migration is needed. Update the Composer package. Without a `translation.requested` listener, reads behave as before and collect nothing.
+
+- **Requested translations:** register a listener for [`translation.requested`](events.md#requested-translations) to receive the missing and stale fields that reads displayed, once per request or Spark command. A queue worker calls `service('translatable')->flushRequestedTranslations()` at the end of each job. The new `requestedTranslationsLimit` setting (1000) sends a full collection early.
+- **Service factories:** `TranslationService` accepts an optional third `RequestedTranslationCollector` argument. An application `translatable()` factory that builds the service itself can pass `\Maniaba\Translatable\Config\Services::translatableRequests()` to share the package collector. Without it, the service collects with its own config's limit, and the end-of-request flush still sends its entries.
+- **Event discovery:** the package registers its flush in `Config/Events.php`. If the application disables CI4 event discovery for the package, add the [listeners](events.md#requested-translations) for `post_system` and `post_command` to `app/Config/Events.php`.
+- **Custom repositories:** stale rows are reported only with their 32-character hexadecimal `version`. A custom store that omits it leaves those fields to editors.
+
 ## Version 2.0.0
 
 Version 2.0.0 keeps the translation table from 1.2.1, so no schema migration is needed. Every installation must upgrade its stored source hashes. Review the other points below if you use `localizedValue()`, a custom repository or `sourceLocaleField`.
