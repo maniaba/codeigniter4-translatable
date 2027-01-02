@@ -18,8 +18,10 @@ use Maniaba\Translatable\Contracts\GuardedTranslationRepositoryInterface;
 use Maniaba\Translatable\Contracts\LocalizedValueRepositoryInterface;
 use Maniaba\Translatable\Contracts\SourceHashUpgradeRepositoryInterface;
 use Maniaba\Translatable\Contracts\TranslationFilterRepositoryInterface;
+use Maniaba\Translatable\Contracts\ValueLimitedTranslationRepositoryInterface;
 use Maniaba\Translatable\Database\IdentifierSchema;
 use Maniaba\Translatable\Database\LocalizedValueExpression;
+use Maniaba\Translatable\Database\TranslationSchema;
 use Maniaba\Translatable\Database\TranslationTransaction;
 use Maniaba\Translatable\Definition\EntityReference;
 use Maniaba\Translatable\Definition\TranslationFilterSource;
@@ -34,7 +36,7 @@ use Maniaba\Translatable\Exceptions\TranslationVersionConflict;
 use Maniaba\Translatable\Models\TranslationModel;
 use Throwable;
 
-final readonly class TranslationRepository implements BatchTranslationDeletionRepositoryInterface, BatchTranslationRepositoryInterface, CommitAwareTranslationRepositoryInterface, GuardedTranslationRepositoryInterface, LocalizedValueRepositoryInterface, SourceHashUpgradeRepositoryInterface, TranslationFilterRepositoryInterface
+final readonly class TranslationRepository implements BatchTranslationDeletionRepositoryInterface, BatchTranslationRepositoryInterface, CommitAwareTranslationRepositoryInterface, GuardedTranslationRepositoryInterface, LocalizedValueRepositoryInterface, SourceHashUpgradeRepositoryInterface, TranslationFilterRepositoryInterface, ValueLimitedTranslationRepositoryInterface
 {
     /**
      * Bound OR predicates and IN lists in batch deletions. Oracle accepts at most 1000 IN values.
@@ -55,6 +57,14 @@ final readonly class TranslationRepository implements BatchTranslationDeletionRe
 
     public function __construct(private TranslationModel $model)
     {
+    }
+
+    /**
+     * The limit of the package column on this repository's own connection.
+     */
+    public function valueByteLimit(): ?int
+    {
+        return TranslationSchema::valueLimit($this->model->db->getPlatform());
     }
 
     public function fetchBatch(string $entityType, array $entityIds, string $locale, array $fields, PrimaryKeyTypeEnum $primaryKeyType): array

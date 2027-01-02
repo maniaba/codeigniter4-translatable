@@ -30,6 +30,8 @@ use Maniaba\Translatable\Models\TranslationModel;
 use Maniaba\Translatable\Repositories\TranslationRepository;
 use Maniaba\Translatable\Tests\Support\Article;
 use Maniaba\Translatable\Tests\Support\DriverFixtureTrait;
+use Maniaba\Translatable\Tests\Support\FixedRepositoryResolver;
+use Maniaba\Translatable\Tests\Support\LimitedStore;
 use Maniaba\Translatable\Traits\UseTranslatableModelTrait;
 use Maniaba\Translatable\TranslationService;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -251,11 +253,49 @@ final class CrossDriverTranslationTest extends CIUnitTestCase
                 $write();
                 $this->fail("The {$path} accepted a value beyond the column limit.");
             } catch (InvalidTranslation $e) {
-                $this->assertSame(lang('Translatable.driverValueLimit', ['title', (string) TranslationSchema::ORACLE_VALUE_BYTES, $driver]), $e->getMessage(), $path);
+                $this->assertSame(lang('Translatable.storeValueLimit', ['title', (string) TranslationSchema::ORACLE_VALUE_BYTES]), $e->getMessage(), $path);
             }
         }
         $this->assertSame($fits, $service->find($reference, 'de', 'title')?->translated_value);
         $this->assertSame('Prvi', $this->original($db, 1));
+    }
+
+    #[DataProvider('provideDrivers')]
+    #[PreserveGlobalState(false)]
+    #[RunInSeparateProcess]
+    public function testTheTranslationStoreDefinesTheValueLimit(string $driver): void
+    {
+        [$db, , $model, $config] = $this->boot($driver);
+        $native                  = new TranslationRepository(new TranslationModel($db, $config));
+
+        // A store that holds 8 bytes, like an Oracle store behind a source on another driver.
+        $limited = new TranslationService(new FixedRepositoryResolver(new LimitedStore($native, 8)), $config);
+        Services::injectMock('translatable', $limited);
+        $reference = $limited->reference($model, 1);
+
+        try {
+            $model->withTranslations('de', ['title' => 'Neunbytes'])->update(1, ['title' => 'Prvi novi']);
+            $this->fail('The model write accepted a value beyond the store limit.');
+        } catch (InvalidTranslation $e) {
+            $this->assertSame(lang('Translatable.storeValueLimit', ['title', '8']), $e->getMessage());
+        }
+        // The value is rejected before the original is written.
+        $this->assertSame('Prvi', $this->original($db, 1));
+        $this->assertNull($limited->find($reference, 'de', 'title'));
+        $this->assertSame('Achtbyte', $limited->put($reference, 'de', 'title', 'Achtbyte')->translated_value);
+
+        // A store without a limit receives what maxValueBytes allows, whatever the source driver.
+        $unlimited = new TranslationService(new FixedRepositoryResolver(new LimitedStore($native, null)), $config);
+        $long      = str_repeat('a', TranslationSchema::ORACLE_VALUE_BYTES + 1);
+        if ($driver !== 'OCI8') {
+            $this->assertSame($long, $unlimited->put($reference, 'de', 'title', $long)->translated_value);
+
+            return;
+        }
+
+        // The Oracle fixture column itself is narrower, so the store, not the service, rejects the value.
+        $this->expectException(StorageFailure::class);
+        $unlimited->put($reference, 'de', 'title', $long);
     }
 
     #[DataProvider('provideDrivers')]
