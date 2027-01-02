@@ -37,7 +37,7 @@ CI4 discovers the package service, config, language files and migration from its
 
 ## Run the migration
 
-List every translatable model of the application. The command resolves each model's connection, including a registered [source factory](database-layouts.md#bind-a-custom-source), and applies the missing package migrations once per connection.
+List every translatable model of the application. `translatable:migrate` and `translatable:check-storage` are available since 3.0.0. The command resolves each model's connection, including a registered [source factory](database-layouts.md#bind-a-custom-source), and applies the missing package migrations once per connection.
 
 ```sh
 php spark translatable:migrate 'App\Models\ArticleModel' 'App\Models\ProductModel'

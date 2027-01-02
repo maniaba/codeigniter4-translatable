@@ -1,6 +1,6 @@
 # Upgrading
 
-## Unreleased
+## Version 3.0.0
 
 This major version stores translations on each source model's connection. Each database that holds translatable models gets its own translation table without the `db_connection` column, and `Translatable::$DBGroup` is removed. A new migration changes the table, so plan a short maintenance window: 2.x code cannot use the migrated table, and this version needs it.
 
