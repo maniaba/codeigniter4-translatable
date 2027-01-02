@@ -9,6 +9,7 @@ use Maniaba\Translatable\Attributes\Translatable as TranslationAttribute;
 use Maniaba\Translatable\Config\Translatable;
 use Maniaba\Translatable\Contracts\TranslationRepositoryInterface;
 use Maniaba\Translatable\Exceptions\StorageFailure;
+use Maniaba\Translatable\Tests\Support\FixedRepositoryResolver;
 use Maniaba\Translatable\Tests\Support\PortalModel;
 use Maniaba\Translatable\TranslationService;
 
@@ -24,7 +25,7 @@ final class DeferredDatasetTest extends CIUnitTestCase
         $repository        = $this->createMock(TranslationRepositoryInterface::class);
         $calls             = [];
         $repository->expects($this->exactly(4))->method('fetchBatch')->willReturnCallback(
-            static function (string $group, string $type, array $ids) use (&$calls): array {
+            static function (string $type, array $ids) use (&$calls): array {
                 $calls[] = $ids;
                 if (count($calls) === 2) {
                     throw StorageFailure::because('storageFailure');
@@ -33,7 +34,7 @@ final class DeferredDatasetTest extends CIUnitTestCase
                 return [];
             },
         );
-        $service = new TranslationService($repository, $config);
+        $service = new TranslationService(new FixedRepositoryResolver($repository), $config);
         $dataset = $service->dataset(new DeferredSourceModel(), [
             ['article_id' => 1, 'title' => 'First'],
             ['article_id' => 2, 'title' => 'Second'],

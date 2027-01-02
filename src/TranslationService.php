@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Maniaba\Translatable;
 
 use Closure;
+use CodeIgniter\Database\BaseConnection;
 use CodeIgniter\Database\RawSql;
 use CodeIgniter\Entity\Entity;
 use CodeIgniter\Events\Events;
@@ -19,6 +20,7 @@ use Maniaba\Translatable\Contracts\LocalizedValueRepositoryInterface;
 use Maniaba\Translatable\Contracts\SourceHashUpgradeRepositoryInterface;
 use Maniaba\Translatable\Contracts\TranslationFilterRepositoryInterface;
 use Maniaba\Translatable\Contracts\TranslationRepositoryInterface;
+use Maniaba\Translatable\Contracts\TranslationRepositoryResolverInterface;
 use Maniaba\Translatable\Database\TranslationTransaction;
 use Maniaba\Translatable\Definition\EntityDefinition;
 use Maniaba\Translatable\Definition\EntityReference;
@@ -50,10 +52,14 @@ final readonly class TranslationService
     private RequestedTranslationCollector $requested;
 
     public function __construct(
-        private TranslationRepositoryInterface $repository,
+        private TranslationRepositoryResolverInterface $repositories,
         private Translatable $config,
         ?RequestedTranslationCollector $requested = null,
     ) {
+        // 3.0 stores translations on each source model's connection. A leftover storage group would be ignored silently.
+        if (property_exists($config, 'DBGroup')) {
+            throw InvalidTranslation::because('removedStorageGroup');
+        }
         // A service built with its own config collects with that config's limit. The CI4 factory shares one collector.
         $this->requested = $requested ?? new RequestedTranslationCollector($config->requestedTranslationsLimit);
         $this->registry  = new EntityRegistry($config);
@@ -163,21 +169,22 @@ final readonly class TranslationService
      */
     public function localizedValue(Model $model, string $field, ?string $locale = null, ?string $tableAlias = null, bool $convertOriginal = false): RawSql
     {
-        if (! $this->repository instanceof LocalizedValueRepositoryInterface) {
+        $definition = $this->registry->forModel($model);
+        $repository = $this->repositoryFor($definition);
+        if (! $repository instanceof LocalizedValueRepositoryInterface) {
             throw InvalidTranslation::because('localizedValueRepository');
         }
         if ($tableAlias !== null && preg_match('/\A[a-zA-Z_][a-zA-Z_0-9]{0,63}\z/', $tableAlias) !== 1) {
             throw InvalidTranslation::because('invalidIdentifier', ['tableAlias']);
         }
 
-        $definition = $this->registry->forModel($model);
         $definition->assertField($field);
         $target = $this->locales->resolve($locale);
         if ($target !== $definition->sourceLocale) {
             $this->locales->target($target);
         }
 
-        return $this->repository->localizedValue(
+        return $repository->localizedValue(
             $definition->filterSource(),
             $field,
             [$target, ...$this->locales->fallbacks($target)],
@@ -205,7 +212,7 @@ final readonly class TranslationService
             }
         }
 
-        return $this->filterRepository()->matchingTranslation($definition->filterSource(), $locale, $field, $value, $likeSide, $negated);
+        return $this->filterRepository($definition)->matchingTranslation($definition->filterSource(), $locale, $field, $value, $likeSide, $negated);
     }
 
     /**
@@ -216,7 +223,8 @@ final readonly class TranslationService
         if (ENVIRONMENT !== 'development') {
             throw InvalidTranslation::because('idSchemaDevelopment');
         }
-        $this->filterRepository()->checkIdSchema($this->registry->forModelClass($modelClass)->filterSource());
+        $definition = $this->registry->forModelClass($modelClass);
+        $this->filterRepository($definition)->checkIdSchema($definition->filterSource());
     }
 
     /**
@@ -233,13 +241,45 @@ final readonly class TranslationService
         }
     }
 
-    private function filterRepository(): TranslationFilterRepositoryInterface
+    /**
+     * @internal The distinct source connections of the supplied models with their logical names.
+     * Two sources can share a logical name on different connections, so connections are compared by identity.
+     *
+     * @param list<string> $modelClasses
+     *
+     * @return list<array{string, BaseConnection<mixed, mixed>}>
+     */
+    public function storageConnections(array $modelClasses): array
     {
-        if (! $this->repository instanceof TranslationFilterRepositoryInterface) {
+        $registry    = new EntityRegistry($this->config);
+        $connections = [];
+
+        foreach ($modelClasses as $modelClass) {
+            $definition = $registry->forModelClass($modelClass);
+            $database   = $definition->database();
+
+            $connections[spl_object_id($database)] ??= [$definition->connection, $database];
+        }
+
+        return array_values($connections);
+    }
+
+    private function filterRepository(EntityDefinition $definition): TranslationFilterRepositoryInterface
+    {
+        $repository = $this->repositoryFor($definition);
+        if (! $repository instanceof TranslationFilterRepositoryInterface) {
             throw InvalidTranslation::because('translationFilterRepository');
         }
 
-        return $this->repository;
+        return $repository;
+    }
+
+    /**
+     * The translation store on the connection of the definition's source model.
+     */
+    private function repositoryFor(EntityDefinition $definition): TranslationRepositoryInterface
+    {
+        return $this->repositories->forConnection($definition->database());
     }
 
     /**
@@ -264,13 +304,14 @@ final readonly class TranslationService
      */
     public function upgradeSourceHashes(Model|string $model): int
     {
-        if (! $this->repository instanceof SourceHashUpgradeRepositoryInterface) {
+        $definition = is_string($model) ? $this->registry->forModelClass($model) : $this->registry->forModel($model);
+        $repository = $this->repositoryFor($definition);
+        if (! $repository instanceof SourceHashUpgradeRepositoryInterface) {
             throw InvalidTranslation::because('sourceHashUpgradeRepository');
         }
 
-        $definition = is_string($model) ? $this->registry->forModelClass($model) : $this->registry->forModel($model);
-        $upgraded   = 0;
-        $after      = null;
+        $upgraded = 0;
+        $after    = null;
 
         do {
             $rows = $definition->persistedPage($definition->fields, $after, $this->config->batchSize);
@@ -282,7 +323,7 @@ final readonly class TranslationService
             $after        = $definition->reference($ids[array_key_last($ids)]);
             $replacements = [];
 
-            $stored = $this->repository->fetchAllLocales($definition->connection, $definition->key, $ids, $definition->fields, $definition->primaryKeyType);
+            $stored = $repository->fetchAllLocales($definition->key, $ids, $definition->fields, $definition->primaryKeyType);
 
             foreach ($stored as $translation) {
                 $row      = $rows[$translation->entity_id];
@@ -293,7 +334,7 @@ final readonly class TranslationService
                 }
             }
 
-            $upgraded += $this->repository->replaceSourceHashes($replacements);
+            $upgraded += $repository->replaceSourceHashes($replacements);
         } while (count($rows) === $this->config->batchSize);
 
         return $upgraded;
@@ -336,9 +377,10 @@ final readonly class TranslationService
 
     public function find(EntityReference $reference, string $locale, string $field): ?Translation
     {
-        $this->registry->forReference($reference)->assertField($field);
+        $definition = $this->registry->forReference($reference);
+        $definition->assertField($field);
 
-        return $this->repository->find($reference, $this->locales->target($locale), $field);
+        return $this->repositoryFor($definition)->find($reference, $this->locales->target($locale), $field);
     }
 
     /**
@@ -346,9 +388,7 @@ final readonly class TranslationService
      */
     public function listTranslations(EntityReference $reference, ?string $locale = null): array
     {
-        $this->registry->forReference($reference);
-
-        return $this->repository->listTranslations($reference, $locale === null ? null : $this->locales->target($locale));
+        return $this->repositoryFor($this->registry->forReference($reference))->listTranslations($reference, $locale === null ? null : $this->locales->target($locale));
     }
 
     public function put(EntityReference $reference, string $locale, string $field, string $value, ?string $expectedSourceHash = null, ?string $expectedVersion = null): Translation
@@ -362,25 +402,30 @@ final readonly class TranslationService
             throw InvalidTranslation::because('invalidTranslationVersion');
         }
 
-        $saved = $this->guardedRepository()->updateIfVersion(
-            $this->prepareWrite($reference, $locale, $values, $hashes)[0],
+        $definition = $this->registry->forReference($reference);
+        $repository = $this->guardedRepository($definition);
+        $saved      = $repository->updateIfVersion(
+            $this->prepareWrite($definition, $reference, $locale, $values, $hashes)[0],
             $expectedVersion,
         );
-        $this->notifySaved($reference, [$saved], TranslationWriteKindEnum::Updated);
+        $this->notifySaved($repository, $reference, [$saved], TranslationWriteKindEnum::Updated);
 
         return $saved;
     }
 
     public function putIfMissing(EntityReference $reference, string $locale, string $field, string $value, ?string $expectedSourceHash = null): ?Translation
     {
-        $saved = $this->guardedRepository()->insertIfMissing($this->prepareWrite(
+        $definition = $this->registry->forReference($reference);
+        $repository = $this->guardedRepository($definition);
+        $saved      = $repository->insertIfMissing($this->prepareWrite(
+            $definition,
             $reference,
             $locale,
             [$field => $value],
             $expectedSourceHash === null ? [] : [$field => $expectedSourceHash],
         )[0]);
         if ($saved !== null) {
-            $this->notifySaved($reference, [$saved], TranslationWriteKindEnum::Created);
+            $this->notifySaved($repository, $reference, [$saved], TranslationWriteKindEnum::Created);
         }
 
         return $saved;
@@ -394,9 +439,10 @@ final readonly class TranslationService
      */
     public function putMany(EntityReference $reference, string $locale, array $values, array $expectedSourceHashes = []): array
     {
-        $prepared = $this->prepareWrite($reference, $locale, $values, $expectedSourceHashes);
+        $definition = $this->registry->forReference($reference);
+        $prepared   = $this->prepareWrite($definition, $reference, $locale, $values, $expectedSourceHashes);
 
-        return $prepared === [] ? [] : $this->upsertAndNotify($reference, $prepared);
+        return $prepared === [] ? [] : $this->upsertAndNotify($this->repositoryFor($definition), $reference, $prepared);
     }
 
     /**
@@ -412,7 +458,7 @@ final readonly class TranslationService
     {
         $definition = $this->registry->forModel($model);
         $target     = $this->locales->target($locale);
-        $repository = $this->repository;
+        $repository = $this->repositoryFor($definition);
         if (! $repository instanceof BatchTranslationRepositoryInterface || ! $repository->usesConnection($model->db)) {
             throw InvalidTranslation::because('batchTranslationStorage');
         }
@@ -505,7 +551,7 @@ final readonly class TranslationService
             }
 
             foreach ($byKind as $kind => $translations) {
-                $this->notifySaved($references[$key], $translations, TranslationWriteKindEnum::from($kind));
+                $this->notifySaved($repository, $references[$key], $translations, TranslationWriteKindEnum::from($kind));
             }
         }
 
@@ -517,10 +563,10 @@ final readonly class TranslationService
      *
      * @return list<Translation>
      */
-    private function upsertAndNotify(EntityReference $reference, array $prepared): array
+    private function upsertAndNotify(TranslationRepositoryInterface $repository, EntityReference $reference, array $prepared): array
     {
-        $saved = $this->repository->upsertMany($prepared);
-        $this->notifySaved($reference, $saved);
+        $saved = $repository->upsertMany($prepared);
+        $this->notifySaved($repository, $reference, $saved);
 
         return $saved;
     }
@@ -528,7 +574,7 @@ final readonly class TranslationService
     /**
      * @param list<Translation> $saved
      */
-    private function notifySaved(EntityReference $reference, array $saved, TranslationWriteKindEnum $kind = TranslationWriteKindEnum::Upserted): void
+    private function notifySaved(TranslationRepositoryInterface $repository, EntityReference $reference, array $saved, TranslationWriteKindEnum $kind = TranslationWriteKindEnum::Upserted): void
     {
         if ($saved === []) {
             return;
@@ -540,13 +586,13 @@ final readonly class TranslationService
             $fieldsByLocale[$translation->locale][] = $translation->field_name;
         }
 
-        $this->notify(new TranslationSaved($reference, $fieldsByLocale, $kind));
+        $this->notify($repository, new TranslationSaved($reference, $fieldsByLocale, $kind));
     }
 
-    private function notify(TranslationEventInterface $event): void
+    private function notify(TranslationRepositoryInterface $repository, TranslationEventInterface $event): void
     {
-        if ($this->repository instanceof CommitAwareTranslationRepositoryInterface) {
-            $this->repository->afterCommit(static function () use ($event): void {
+        if ($repository instanceof CommitAwareTranslationRepositoryInterface) {
+            $repository->afterCommit(static function () use ($event): void {
                 Events::trigger($event::name(), $event);
             });
         }
@@ -558,9 +604,8 @@ final readonly class TranslationService
      *
      * @return list<Translation>
      */
-    private function prepareWrite(EntityReference $reference, string $locale, array $values, array $expectedSourceHashes): array
+    private function prepareWrite(EntityDefinition $definition, EntityReference $reference, string $locale, array $values, array $expectedSourceHashes): array
     {
-        $definition  = $this->registry->forReference($reference);
         $submissions = $this->validateSubmissions($definition, [
             $locale => ['values' => $values, 'hashes' => $expectedSourceHashes],
         ]);
@@ -570,13 +615,14 @@ final readonly class TranslationService
             : $this->prepareTranslations($definition, $reference, $submissions);
     }
 
-    private function guardedRepository(): GuardedTranslationRepositoryInterface
+    private function guardedRepository(EntityDefinition $definition): GuardedTranslationRepositoryInterface
     {
-        if (! $this->repository instanceof GuardedTranslationRepositoryInterface) {
+        $repository = $this->repositoryFor($definition);
+        if (! $repository instanceof GuardedTranslationRepositoryInterface) {
             throw InvalidTranslation::because('guardedTranslationRepository');
         }
 
-        return $this->repository;
+        return $repository;
     }
 
     /**
@@ -663,12 +709,13 @@ final readonly class TranslationService
         }
 
         $db            = $model->db;
-        $sharedStorage = $this->repository instanceof ConnectionAwareTranslationRepositoryInterface && $this->repository->usesConnection($db);
+        $repository    = $this->repositoryFor($definition);
+        $sharedStorage = $repository instanceof ConnectionAwareTranslationRepositoryInterface && $repository->usesConnection($db);
         if ($db->transDepth > 0 && ! $sharedStorage) {
             throw InvalidTranslation::because('separateSourceTransaction');
         }
 
-        $outcome = TranslationTransaction::run($db, function () use ($write, $definition, $model, $submissions, $db, $sharedStorage): array|false {
+        $outcome = TranslationTransaction::run($db, function () use ($write, $definition, $model, $submissions, $db, $sharedStorage, $repository): array|false {
             [$result, $id] = $write();
             if ($result === false) {
                 return false;
@@ -684,7 +731,7 @@ final readonly class TranslationService
             $reference = $definition->reference($id);
             $prepared  = $this->prepareTranslations($definition, $reference, $submissions);
 
-            return [$result, $reference, $sharedStorage ? $this->repository->upsertMany($prepared) : $prepared];
+            return [$result, $reference, $sharedStorage ? $repository->upsertMany($prepared) : $prepared];
         });
         if ($outcome === false) {
             return false;
@@ -693,9 +740,9 @@ final readonly class TranslationService
         [$result, $reference, $translations] = $outcome;
         // A separate storage connection can publish only after the source commits.
         if ($sharedStorage) {
-            $this->notifySaved($reference, $translations);
+            $this->notifySaved($repository, $reference, $translations);
         } else {
-            $this->upsertAndNotify($reference, $translations);
+            $this->upsertAndNotify($repository, $reference, $translations);
         }
 
         return $result;
@@ -774,8 +821,7 @@ final readonly class TranslationService
                 }
 
                 $prepared[] = new Translation([
-                    'db_connection' => $reference->dbConnection,
-                    'entity_type'   => $reference->entityType,
+                    'entity_type' => $reference->entityType,
                     ...$idColumns,
                     'locale'           => $target,
                     'field_name'       => $field,
@@ -791,23 +837,20 @@ final readonly class TranslationService
 
     public function delete(EntityReference $reference, string $locale, string $field): bool
     {
-        $this->registry->forReference($reference)->assertField($field);
+        $definition = $this->registry->forReference($reference);
+        $definition->assertField($field);
 
-        return $this->deleteAndNotify($reference, $this->locales->target($locale), $field) > 0;
+        return $this->deleteAndNotify($definition, $reference, $this->locales->target($locale), $field) > 0;
     }
 
     public function deleteLocale(EntityReference $reference, string $locale): int
     {
-        $this->registry->forReference($reference);
-
-        return $this->deleteAndNotify($reference, $this->locales->target($locale));
+        return $this->deleteAndNotify($this->registry->forReference($reference), $reference, $this->locales->target($locale));
     }
 
     public function deleteAll(EntityReference $reference): int
     {
-        $this->registry->forReference($reference);
-
-        return $this->deleteAndNotify($reference);
+        return $this->deleteAndNotify($this->registry->forReference($reference), $reference);
     }
 
     /**
@@ -823,7 +866,7 @@ final readonly class TranslationService
     {
         $definition = $this->registry->forModel($model);
         $target     = $this->locales->target($locale);
-        $repository = $this->repository;
+        $repository = $this->repositoryFor($definition);
         if (! $repository instanceof BatchTranslationDeletionRepositoryInterface || ! $repository->usesConnection($model->db)) {
             throw InvalidTranslation::because('batchDeletionStorage');
         }
@@ -883,7 +926,7 @@ final readonly class TranslationService
         // Report each deleted field like delete() so listeners never see a locale-wide removal.
         foreach ($deleted as $key => $removed) {
             foreach ($removed as $field) {
-                $this->notify(new TranslationDeleted($references[$key], $target, $field, 1));
+                $this->notify($repository, new TranslationDeleted($references[$key], $target, $field, 1));
             }
         }
 
@@ -907,11 +950,12 @@ final readonly class TranslationService
         }
     }
 
-    private function deleteAndNotify(EntityReference $reference, ?string $locale = null, ?string $field = null): int
+    private function deleteAndNotify(EntityDefinition $definition, EntityReference $reference, ?string $locale = null, ?string $field = null): int
     {
-        $affected = $this->repository->delete($reference, $locale, $field);
+        $repository = $this->repositoryFor($definition);
+        $affected   = $repository->delete($reference, $locale, $field);
         if ($affected > 0) {
-            $this->notify(new TranslationDeleted($reference, $locale, $field, $affected));
+            $this->notify($repository, new TranslationDeleted($reference, $locale, $field, $affected));
         }
 
         return $affected;
@@ -935,7 +979,7 @@ final readonly class TranslationService
 
     private function emptyDataset(): TranslationDataset
     {
-        return new TranslationDataset($this->repository, $this->locales, $this->config->batchSize, $this->stalePolicy, $this->requested);
+        return new TranslationDataset($this->repositories, $this->locales, $this->config->batchSize, $this->stalePolicy, $this->requested);
     }
 
     /**

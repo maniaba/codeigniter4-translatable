@@ -2,13 +2,13 @@
 
 ## The migration or service is missing
 
-Run Spark from the CI4 application where the library is installed. Use `composer show maniaba/codeigniter4-translatable` to check that Composer loaded the package. Look for `CreateTranslationsTable` in `php spark migrate:status`, adding `-g localization` if you use a dedicated group. Check the application's CI4 module discovery settings if the command, migration or service cannot be resolved.
+Run Spark from the CI4 application where the library is installed. Use `composer show maniaba/codeigniter4-translatable` to check that Composer loaded the package. Run `php spark translatable:check-storage` with the application's translatable models to see which connection lacks a package migration. Check the application's CI4 module discovery settings if the command, migration or service cannot be resolved.
 
 Use `config('Translatable')` and `service('translatable')` to let CI4 select application overrides. Check the file and namespace of `app/Config/Translatable.php` and refresh any deployed config cache. See [Configuration](configuration.md).
 
 ## The translation table cannot be found
 
-Check the resolved storage `DBGroup`, `table` and the database group's `DBPrefix`. Run the [migration](installation.md#run-the-migration) for that group. A model's source `$DBGroup` can differ from the storage group. If the storage connection uses a driver other than MySQLi, prepare a compatible [application-managed table](database-layouts.md#application-managed-storage).
+Check the resolved `table` and the `DBPrefix` of the model's database group. The table lives on the model's own connection, so run [`translatable:migrate`](installation.md#run-the-migration) with that model, for example after [adding a connection](installation.md#add-a-database-connection). `php spark migrate -g` does not switch the connection of the package migration. With a custom table, compare it with the [translation table layout](database-layouts.md#translation-table-layout).
 
 ## Static analysis connects to the translation database
 
@@ -38,7 +38,7 @@ If the translation changed after the page's dataset had already loaded it, inval
 
 ## An SQL filter returns unexpected records or fails
 
-Check that the query uses the registered source table as its outer table and the same shared connection as translation storage. Confirm which exact locale the filter uses and that the requested field is declared. Filters match stored rows, including stale rows, while display methods apply fallback and stale policies. A record can therefore match the filter and show original text in the response.
+Check that the query uses the registered source table as its outer table and that a custom repository resolver returns a repository on the model's connection. Confirm which exact locale the filter uses and that the requested field is declared. Filters match stored rows, including stale rows, while display methods apply fallback and stale policies. A record can therefore match the filter and show original text in the response.
 
 Run the [development schema check](usage.md#identifier-schema) to inspect ID column types, collations and indexes. When keys look numeric but differ by leading zeros, choose the string declaration and the matching schema. For example, `'00042'` and `'42'` are distinct string keys and have the same canonical numeric ID. Text keys preserve their case, so use the database's required binary collation for direct comparison.
 

@@ -20,7 +20,7 @@ class Translatable extends \Maniaba\Translatable\Config\Translatable
 }
 ```
 
-Use `config('Translatable')` to inspect the resolved config and `service('translatable')` to obtain the shared service. Set the [storage group, table and prefix](installation.md#choose-translation-storage) before migrating. The [configuration reference](reference.md#settings) lists every default.
+Use `config('Translatable')` to inspect the resolved config and `service('translatable')` to obtain the shared service. Set the [table name and connection prefixes](installation.md#choose-translation-storage) before migrating. The [configuration reference](reference.md#settings) lists every default.
 
 CI4 also supports environment overrides for scalar properties. For example, set these values in the application's `.env` during development.
 
@@ -65,11 +65,11 @@ Include `de-CH` and `de` in `supportedLocales` if the app restricts targets. Def
 
 ## Override the service
 
-Most applications can use the discovered service directly. To supply a different repository, add a `translatable()` factory to the application's `Config\Services`. Use CI4's shared-instance branch and inject the repository and resolved config in the other branch. This example shows the default repository factory, which can also serve as a starting point in a test application.
+Most applications can use the discovered service directly. To supply a different store, add a `translatable()` factory to the application's `Config\Services`. Use CI4's shared-instance branch and inject a repository resolver and the resolved config in the other branch. This example shows the default factory, which can also serve as a starting point in a test application.
 
 ```php
-use Maniaba\Translatable\Models\TranslationModel;
-use Maniaba\Translatable\Repositories\TranslationRepository;
+use Maniaba\Translatable\Config\Services as PackageServices;
+use Maniaba\Translatable\Repositories\TranslationRepositoryResolver;
 use Maniaba\Translatable\TranslationService;
 
 // Inside the application's Config\Services class.
@@ -82,10 +82,11 @@ public static function translatable(bool $getShared = true): TranslationService
     $config = config('Translatable');
 
     return new TranslationService(
-        new TranslationRepository(new TranslationModel($config)),
+        new TranslationRepositoryResolver($config),
         $config,
+        PackageServices::translatableRequests(),
     );
 }
 ```
 
-A custom repository implements [`TranslationRepositoryInterface`](reference.md#storage-extension) for persistence. Implement the optional filter capability to support model SQL filters and the development schema check.
+Passing the package's `translatableRequests()` collector keeps the shared [requested-translation](events.md#requested-translations) collection. A custom store implements [`TranslationRepositoryResolverInterface`](reference.md#storage-extension), whose `forConnection($db)` returns the [`TranslationRepositoryInterface`](reference.md#storage-extension) for the translation table on that source connection. Implement the optional filter capability to support model SQL filters and the development schema check.

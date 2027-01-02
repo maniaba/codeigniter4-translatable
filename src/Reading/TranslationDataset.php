@@ -4,7 +4,8 @@ declare(strict_types=1);
 
 namespace Maniaba\Translatable\Reading;
 
-use Maniaba\Translatable\Contracts\TranslationRepositoryInterface;
+use CodeIgniter\Database\BaseConnection;
+use Maniaba\Translatable\Contracts\TranslationRepositoryResolverInterface;
 use Maniaba\Translatable\Definition\EntityDefinition;
 use Maniaba\Translatable\Definition\EntityReference;
 use Maniaba\Translatable\Entities\Translation;
@@ -21,7 +22,7 @@ use Maniaba\Translatable\TranslationService;
 final class TranslationDataset
 {
     /**
-     * @var array<string, array{reference: EntityReference, original: array<string, mixed>, fields: list<string>, sourceLocale: ?string, localeColumn: ?string}>
+     * @var array<string, array{reference: EntityReference, original: array<string, mixed>, fields: list<string>, sourceLocale: ?string, localeColumn: ?string, database: int}>
      */
     private array $entries = [];
 
@@ -36,10 +37,15 @@ final class TranslationDataset
     private array $loaded = [];
 
     /**
+     * @var array<int, BaseConnection<mixed, mixed>> Source connections by object identity. Sources can share a logical name.
+     */
+    private array $connections = [];
+
+    /**
      * @internal Construct datasets with TranslationService.
      */
     public function __construct(
-        private readonly TranslationRepositoryInterface $repository,
+        private readonly TranslationRepositoryResolverInterface $repositories,
         private readonly Locales $locales,
         private readonly int $batchSize,
         private readonly StalePolicyEnum $stalePolicy,
@@ -81,12 +87,15 @@ final class TranslationDataset
             throw InvalidTranslation::because('inconsistentProjection');
         }
 
-        $this->entries[$key] = [
+        $database                                    = $definition->database();
+        $this->connections[spl_object_id($database)] = $database;
+        $this->entries[$key]                         = [
             'reference'    => $reference,
             'original'     => $original,
             'fields'       => $definition->fields,
             'sourceLocale' => $sourceLocale,
             'localeColumn' => $definition->sourceLocaleField,
+            'database'     => spl_object_id($database),
         ];
 
         if ($projectionKey !== null) {
@@ -303,13 +312,15 @@ final class TranslationDataset
                 continue;
             }
 
-            $reference                                                                  = $entry['reference'];
-            $groups[$reference->dbConnection][$reference->entityType]['ids'][]          = $reference->entityId;
-            $groups[$reference->dbConnection][$reference->entityType]['primaryKeyType'] = $reference->primaryKeyType;
+            $reference = $entry['reference'];
+            $database  = $entry['database'];
+            $name      = $reference->dbConnection;
+            $type      = $reference->entityType;
+            $fields    = array_fill_keys(array_keys($entry['original']), true);
 
-            foreach (array_keys($entry['original']) as $field) {
-                $groups[$reference->dbConnection][$reference->entityType]['fields'][$field] = true;
-            }
+            $groups[$database][$name][$type]['ids'][]          = $reference->entityId;
+            $groups[$database][$name][$type]['primaryKeyType'] = $reference->primaryKeyType;
+            $groups[$database][$name][$type]['fields']         = ($groups[$database][$name][$type]['fields'] ?? []) + $fields;
         }
 
         $values = [];
@@ -317,14 +328,19 @@ final class TranslationDataset
             $this->locales->target($locale);
         }
 
-        foreach ($groups as $connection => $types) {
-            foreach ($types as $type => $group) {
-                foreach (array_chunk($group['ids'], $this->batchSize) as $ids) {
-                    $rows = $this->repository->fetchBatch((string) $connection, (string) $type, $ids, $locale, array_keys($group['fields']), $group['primaryKeyType']);
+        foreach ($groups as $database => $connections) {
+            // Resolve the store at read time, so it follows the connection's current table prefix.
+            $store = $this->repositories->forConnection($this->connections[$database]);
 
-                    foreach ($rows as $row) {
-                        $reference                                        = new EntityReference($row->db_connection, $row->entity_type, $row->entity_id, primaryKeyType: $group['primaryKeyType']);
-                        $values[$this->key($reference)][$row->field_name] = $row;
+            foreach ($connections as $connection => $types) {
+                foreach ($types as $type => $group) {
+                    foreach (array_chunk($group['ids'], $this->batchSize) as $ids) {
+                        $rows = $store->fetchBatch((string) $type, $ids, $locale, array_keys($group['fields']), $group['primaryKeyType']);
+
+                        foreach ($rows as $row) {
+                            $reference                                        = $row->reference((string) $connection);
+                            $values[$this->key($reference)][$row->field_name] = $row;
+                        }
                     }
                 }
             }

@@ -14,10 +14,13 @@ use CodeIgniter\Test\CIUnitTestCase;
 use CodeIgniter\Test\Filters\CITestStreamFilter;
 use Config\App;
 use Config\Database;
+use Config\Migrations;
 use Config\Services as AppServices;
 use Error;
+use Maniaba\Translatable\Attributes\Translatable as TranslationAttribute;
 use Maniaba\Translatable\Config\Translatable;
 use Maniaba\Translatable\Contracts\ConnectionAwareTranslationRepositoryInterface;
+use Maniaba\Translatable\Database\StorageMigrations;
 use Maniaba\Translatable\Definition\EntityReference;
 use Maniaba\Translatable\Entities\Translation;
 use Maniaba\Translatable\Enums\TranslationStatusEnum;
@@ -37,9 +40,11 @@ use Maniaba\Translatable\Exceptions\TranslationVersionConflict;
 use Maniaba\Translatable\Exceptions\UnboundEntity;
 use Maniaba\Translatable\Models\TranslationModel;
 use Maniaba\Translatable\Repositories\TranslationRepository;
+use Maniaba\Translatable\Repositories\TranslationRepositoryResolver;
 use Maniaba\Translatable\Tests\Support\Article;
 use Maniaba\Translatable\Tests\Support\ArticleModel;
 use Maniaba\Translatable\Tests\Support\ErpModel;
+use Maniaba\Translatable\Tests\Support\FixedRepositoryResolver;
 use Maniaba\Translatable\Tests\Support\InjectedPortalModel;
 use Maniaba\Translatable\Tests\Support\NullableArticleModel;
 use Maniaba\Translatable\Tests\Support\PortalModel;
@@ -75,7 +80,6 @@ final class ManualTranslationTest extends CIUnitTestCase
         Factories::injectMock('config', Database::class, self::$database);
 
         $this->translations                   = new Translatable();
-        $this->translations->DBGroup          = 'localization';
         $this->translations->table            = 'stored_translations';
         $this->translations->supportedLocales = ['de', 'de-CH', 'ar', 'en'];
         Factories::injectMock('config', Translatable::class, $this->translations);
@@ -103,7 +107,11 @@ final class ManualTranslationTest extends CIUnitTestCase
             $forge->addPrimaryKey('external_id');
             $this->assertTrue($forge->createTable('search_articles'));
 
-            $this->assertTrue(service('migrations')->setNamespace('Maniaba\\Translatable')->latest('localization'));
+            // Each source connection holds its own translation table. The portal group shares the tests database,
+            // and localization serves a custom resolver that stores translations on another connection.
+            foreach (['tests', 'erp', 'localization'] as $group) {
+                (new StorageMigrations(Database::connect($group), $group))->migrate();
+            }
         }
     }
 
@@ -138,7 +146,7 @@ final class ManualTranslationTest extends CIUnitTestCase
     public function testTranslationEventsDescribeCommittedChangesAndSkipNoOps(): void
     {
         $reference = $this->service->reference(new ArticleModel(), $this->sourceRecords());
-        $observer  = Database::connect('localization', false);
+        $observer  = Database::connect('tests', false);
         $visible   = fn (): int => $observer->table($this->translations->table)
             ->where('entity_id', $reference->entityId)
             ->countAllResults();
@@ -193,14 +201,14 @@ final class ManualTranslationTest extends CIUnitTestCase
     #[DataProvider('provideModelTranslationEventRunsAfterBothWritesCommit')]
     public function testModelTranslationEventRunsAfterBothWritesCommit(bool $sharedStorage): void
     {
-        if ($sharedStorage) {
-            $this->useSharedStorage();
+        if (! $sharedStorage) {
+            $this->useSeparateStorage();
         }
 
         $model           = new ArticleModel();
         $id              = $this->sourceRecords();
         $sourceObserver  = Database::connect('tests', false);
-        $storageObserver = Database::connect($this->translations->DBGroup, false);
+        $storageObserver = Database::connect($sharedStorage ? 'tests' : 'localization', false);
         $events          = [];
         $listener        = function (TranslationSaved $event) use (&$events, $id, $sourceObserver, $storageObserver): void {
             $events[] = $event;
@@ -232,7 +240,6 @@ final class ManualTranslationTest extends CIUnitTestCase
 
     public function testCallerOwnedTransactionsDoNotDispatchTranslationEvents(): void
     {
-        $this->useSharedStorage();
         $model     = new ArticleModel();
         $id        = $this->sourceRecords();
         $reference = $this->service->reference($model, $id);
@@ -263,14 +270,14 @@ final class ManualTranslationTest extends CIUnitTestCase
     {
         $id        = $this->sourceRecords();
         $reference = $this->service->reference(new PortalModel(), $id);
-        $db        = Database::connect('localization');
+        $db        = Database::connect('tests');
         $this->assertTrue($db->transBegin());
 
         try {
             $this->service->putMany($reference, 'ar', ['title' => 'أهلاً', 'body' => 'مثال']);
             $this->assertSame(1, $db->transDepth);
             $this->assertCount(2, $this->service->listTranslations($reference));
-            $observer = Database::connect('localization', false);
+            $observer = Database::connect('tests', false);
             $this->assertSame(0, $observer->table($this->translations->table)->where('entity_id', $id)->countAllResults());
         } finally {
             $this->assertTrue($db->transRollback());
@@ -282,17 +289,19 @@ final class ManualTranslationTest extends CIUnitTestCase
     {
         $reference = $this->service->reference(new PortalModel(), $this->sourceRecords());
         $stored    = $this->service->put($reference, 'de', 'title', 'Titel');
-        $db        = Database::connect('localization');
+        $db        = Database::connect('tests');
 
         $missing        = clone $this->translations;
         $missing->table = 'unmigrated_translations';
-        $service        = new TranslationService(new TranslationRepository(new TranslationModel($missing)), $missing);
+        $service        = new TranslationService(new TranslationRepositoryResolver($missing), $missing);
         $this->assertTrue($db->transBegin());
 
         try {
             $service->find($reference, 'de', 'title');
             $this->fail('A failed query must report a storage failure.');
-        } catch (StorageFailure) {
+        } catch (StorageFailure $e) {
+            // An unmigrated connection names its table, its database and the command that creates the table.
+            $this->assertSame(lang('Translatable.storageTableMissing', [$db->prefixTable('unmigrated_translations'), 'translatable_portal']), $e->getMessage());
             $this->assertFalse($db->transStatus());
             $this->assertSame(1, $db->transDepth);
         } finally {
@@ -301,6 +310,100 @@ final class ManualTranslationTest extends CIUnitTestCase
         }
 
         $this->assertSame($stored->id, $this->service->find($reference, 'de', 'title')->id);
+    }
+
+    public function testFailedWritesNameTheMissingTable(): void
+    {
+        $model          = new PortalModel();
+        $id             = $this->sourceRecords();
+        $reference      = $this->service->reference($model, $id);
+        $missing        = clone $this->translations;
+        $missing->table = 'unmigrated_translations';
+        $service        = new TranslationService(new TranslationRepositoryResolver($missing), $missing);
+        $expected       = lang('Translatable.storageTableMissing', [$model->db->prefixTable('unmigrated_translations'), 'translatable_portal']);
+        $writes         = [
+            'upsert'        => static fn () => $service->put($reference, 'de', 'title', 'Titel'),
+            'guarded write' => static fn () => $service->putIfMissing($reference, 'de', 'title', 'Titel'),
+            'batch'         => static fn () => $service->putBatch($model, 'de', [$id => ['title' => 'Titel']]),
+        ];
+
+        // Each write runs in a package transaction, where CI4 returns false instead of throwing.
+        foreach ($writes as $path => $write) {
+            try {
+                $write();
+                $this->fail("The {$path} succeeded without a table.");
+            } catch (BatchTranslationFailed|StorageFailure $e) {
+                $failure = $e instanceof BatchTranslationFailed ? $e->getPrevious() : $e;
+                $this->assertInstanceOf(StorageFailure::class, $failure, $path);
+                $this->assertSame($expected, $failure->getMessage(), $path);
+                $this->assertSame(0, $model->db->transDepth, $path);
+            }
+        }
+    }
+
+    public function testATablePrefixSwitchUsesTheTableOfTheCurrentPrefix(): void
+    {
+        $model     = new PortalModel();
+        $id        = $this->sourceRecords();
+        $reference = $this->service->reference($model, $id);
+        $this->service->put($reference, 'de', 'title', 'Mandant A');
+        $db     = $model->db;
+        $prefix = $db->DBPrefix;
+
+        // A second tenant uses the same connection with its own prefix, source table and translation table.
+        $db->setPrefix($prefix . 't2_');
+
+        try {
+            $forge = Database::forge($db);
+            $forge->addField([
+                'article_id' => ['type' => 'BIGINT'],
+                'title'      => ['type' => 'TEXT'],
+                'body'       => ['type' => 'TEXT', 'null' => true],
+                'language'   => ['type' => 'VARCHAR', 'constraint' => 64],
+                'deleted_at' => ['type' => 'DATETIME', 'null' => true],
+            ]);
+            $forge->addPrimaryKey('article_id');
+            $this->assertTrue($forge->createTable('articles'));
+            $this->assertTrue($db->table('articles')->insert(['article_id' => $id, 'title' => 'Tenant', 'language' => 'bs']));
+            (new StorageMigrations($db, 'tests'))->migrate();
+
+            $this->assertNull($this->service->find($reference, 'de', 'title'));
+            $this->service->put($reference, 'de', 'title', 'Mandant B');
+            $this->assertSame('Mandant B', $this->service->find($reference, 'de', 'title')?->translated_value);
+            // A CI4 model keeps its prefixed table too, so each tenant reads its source through a fresh model.
+            $tenant = new PortalModel();
+            $this->assertSame('Mandant B', $this->service->dataset($tenant, [$tenant->asArray()->find($id)])->localized('de')[0]['title']);
+
+            $db->setPrefix($prefix);
+            $this->assertSame('Mandant A', $this->service->find($reference, 'de', 'title')?->translated_value);
+            $first = new PortalModel();
+            $this->assertSame('Mandant A', $this->service->dataset($first, [$first->asArray()->find($id)])->localized('de')[0]['title']);
+        } finally {
+            $db->setPrefix($prefix . 't2_');
+
+            foreach (['articles', $this->translations->table, config(Migrations::class)->table] as $table) {
+                Database::forge($db)->dropTable($table, true);
+            }
+            $db->setPrefix($prefix);
+        }
+    }
+
+    public function testSourcesSharingALogicalNameKeepTheirOwnConnections(): void
+    {
+        $id     = $this->sourceRecords();
+        $portal = CatalogPortalArticle::bind();
+        $erp    = CatalogErpArticle::bind();
+        $this->service->put($this->service->reference($portal, $id), 'de', 'title', 'Portal DE');
+        $this->service->put($this->service->reference($erp, $id), 'de', 'title', 'ERP DE');
+
+        $dataset = $this->service->datasetFrom([
+            ['model' => $portal, 'rows' => [$portal->asArray()->find($id)]],
+            ['model' => $erp, 'rows' => [$erp->asArray()->find($id)]],
+        ]);
+        $this->assertSame(['Portal DE', 'ERP DE'], array_column($dataset->localized('de'), 'title'));
+
+        $connections = $this->service->storageConnections([CatalogPortalArticle::class, CatalogErpArticle::class]);
+        $this->assertSame([['catalog', $portal->db], ['catalog', $erp->db]], $connections);
     }
 
     public function testModelReadPropagatesApplicationErrors(): void
@@ -422,7 +525,7 @@ final class ManualTranslationTest extends CIUnitTestCase
     {
         $reference = $this->service->reference(new PortalModel(), $this->sourceRecords());
         $before    = $this->service->put($reference, 'de', 'title', 'Before');
-        $db        = Database::connect('localization');
+        $db        = Database::connect('tests');
         $this->assertTrue($db->transBegin());
 
         try {
@@ -446,7 +549,7 @@ final class ManualTranslationTest extends CIUnitTestCase
         try {
             foreach (['eins', 'zwei'] as $value) {
                 $process = proc_open(
-                    [PHP_BINARY, SUPPORTPATH . 'ConcurrentWrite.php', self::$database->localization['DBPrefix'], (string) $id, $value, $guard],
+                    [PHP_BINARY, SUPPORTPATH . 'ConcurrentWrite.php', self::$database->portal['DBPrefix'], (string) $id, $value, $guard],
                     [['pipe', 'r'], ['pipe', 'w'], ['pipe', 'w']],
                     $pipes,
                 );
@@ -502,7 +605,7 @@ final class ManualTranslationTest extends CIUnitTestCase
             $this->service->putMany($reference, 'de', ['title' => 'Titel', 'body' => 'Text']);
             $this->fail('The failed write returned successfully.');
         } catch (StorageFailure) {
-            $this->assertSame(0, Database::connect('localization')->transDepth);
+            $this->assertSame(0, Database::connect('tests')->transDepth);
             $this->assertSame([], $this->service->listTranslations($reference));
         } finally {
             Events::removeListener('DBQuery', $listener);
@@ -614,7 +717,7 @@ final class ManualTranslationTest extends CIUnitTestCase
         $reference = $this->service->reference(InjectedPortalModel::forErpStorage(), $id);
         $saved     = $this->service->put($reference, 'de', 'title', 'Ersatzteile');
         $legacy    = hash('sha256', '["v1","bs","ERP"]');
-        $this->assertTrue(Database::connect('localization')->table($this->translations->table)
+        $this->assertTrue(Database::connect('erp')->table($this->translations->table)
             ->where('id', $saved->id)->update(['source_hash' => $legacy]));
 
         CITestStreamFilter::registration();
@@ -1086,7 +1189,7 @@ final class ManualTranslationTest extends CIUnitTestCase
 
         $missing        = clone $this->translations;
         $missing->table = 'unmigrated_translations';
-        AppServices::injectMock('translatable', new TranslationService(new TranslationRepository(new TranslationModel($missing)), $missing));
+        AppServices::injectMock('translatable', new TranslationService(new TranslationRepositoryResolver($missing), $missing));
 
         try {
             $model->saveLocalized($article, 'en');
@@ -1207,6 +1310,7 @@ final class ManualTranslationTest extends CIUnitTestCase
 
     public function testSeparateStorageRejectsAnOpenSourceTransaction(): void
     {
+        $this->useSeparateStorage();
         $id    = $this->sourceRecords();
         $model = new ArticleModel();
         $db    = Database::connect('tests');
@@ -1226,8 +1330,8 @@ final class ManualTranslationTest extends CIUnitTestCase
     #[DataProvider('provideTranslationWriteFailureRollsBackOwnedTransactions')]
     public function testTranslationWriteFailureRollsBackOwnedTransactions(bool $shared, string $expectedTitle): void
     {
-        if ($shared) {
-            $this->useSharedStorage();
+        if (! $shared) {
+            $this->useSeparateStorage();
         }
 
         $id        = $this->sourceRecords();
@@ -1253,7 +1357,7 @@ final class ManualTranslationTest extends CIUnitTestCase
             $this->fail('The storage failure was hidden.');
         } catch (StorageFailure) {
             $this->assertSame(0, $model->db->transDepth);
-            $this->assertSame(0, Database::connect($this->translations->DBGroup)->transDepth);
+            $this->assertSame(0, Database::connect($shared ? 'tests' : 'localization')->transDepth);
             $this->assertSame([], $this->service->listTranslations($reference));
             $this->assertSame($expectedTitle, $model->find($id)->title);
         } finally {
@@ -1275,19 +1379,17 @@ final class ManualTranslationTest extends CIUnitTestCase
     #[DataProvider('provideModelWritesJoinAnExistingTransactionOnSharedStorage')]
     public function testModelWritesJoinAnExistingTransactionOnSharedStorage(bool $useCustomRepository): void
     {
-        $this->useSharedStorage();
-
         $model     = new ArticleModel();
         $id        = $this->sourceRecords();
         $reference = $this->service->reference($model, $id);
         $db        = Database::connect('tests');
         if ($useCustomRepository) {
-            $native = new TranslationRepository(new TranslationModel($this->translations));
+            $native = new TranslationRepository(new TranslationModel($db, $this->translations));
             $custom = $this->createMock(ConnectionAwareTranslationRepositoryInterface::class);
             $custom->expects($this->once())->method('usesConnection')->with($this->identicalTo($db))->willReturn(true);
             $custom->expects($this->once())->method('upsertMany')->willReturnCallback($native->upsertMany(...));
             $custom->method('listTranslations')->willReturnCallback($native->listTranslations(...));
-            $this->service = new TranslationService($custom, $this->translations);
+            $this->service = new TranslationService(new FixedRepositoryResolver($custom), $this->translations);
             AppServices::injectMock('translatable', $this->service);
         }
         $this->assertTrue($db->transBegin());
@@ -1319,7 +1421,6 @@ final class ManualTranslationTest extends CIUnitTestCase
 
     public function testLocalizedValueFiltersAndOrdersBeforePagination(): void
     {
-        $this->useSharedStorage();
         $model   = new PortalModel();
         $current = $this->sourceRecords();
         $stale   = $this->sourceRecords();
@@ -1350,7 +1451,6 @@ final class ManualTranslationTest extends CIUnitTestCase
 
     public function testLocalizedValueConvertsTheOriginalOnlyOnRequest(): void
     {
-        $this->useSharedStorage();
         $model = new PortalModel();
         $id    = $this->sourceRecords();
         $model->update($id, ['body' => 'Vrata']);
@@ -1382,7 +1482,6 @@ final class ManualTranslationTest extends CIUnitTestCase
 
     public function testLocalizedValueConvertsTheOriginalForTheFixedSourceLocale(): void
     {
-        $this->useSharedStorage();
         $model = model(SearchKeyModel::class, false);
         $this->assertTrue($model->builder()->insert(['external_id' => 'fixed', 'title' => 'Vrata']));
 
@@ -1394,7 +1493,6 @@ final class ManualTranslationTest extends CIUnitTestCase
 
     public function testLocalizedValuePreservesAliasesBoundSearchAndJsonEncoding(): void
     {
-        $this->useSharedStorage();
         $model  = new PortalModel();
         $id     = $this->sourceRecords();
         $second = $this->sourceRecords();
@@ -1420,10 +1518,9 @@ final class ManualTranslationTest extends CIUnitTestCase
     {
         $this->translations->fallbackLocales = ['de-CH' => ['de', 'en']];
         $this->translations->defaultLocale   = 'de-CH';
-        $this->useSharedStorage();
-        $model = new PortalModel();
-        $id    = $this->sourceRecords();
-        $ref   = $this->service->reference($model, $id);
+        $model                               = new PortalModel();
+        $id                                  = $this->sourceRecords();
+        $ref                                 = $this->service->reference($model, $id);
         $this->service->put($ref, 'de-CH', 'body', 'Stale');
         $model->update($id, ['body' => 'Current']);
         $this->service->put($ref, 'de', 'body', '');
@@ -1449,7 +1546,6 @@ final class ManualTranslationTest extends CIUnitTestCase
 
     public function testNonCanonicalSourceLocaleIsRejected(): void
     {
-        $this->useSharedStorage();
         $model = new PortalModel();
         $id    = $this->sourceRecords();
         $model->update($id, ['language' => 'DE_ch']);
@@ -1470,16 +1566,14 @@ final class ManualTranslationTest extends CIUnitTestCase
 
     public function testLocalizedValueDistinguishesMissingAndTranslatedNullSource(): void
     {
-        $this->useSharedStorage();
         $model = new PortalModel();
         $id    = $this->sourceRecords();
         $model->update($id, ['body' => null]);
         $value = $this->service->localizedValue($model, 'body', 'de');
         $this->assertNotNull($model->where($value->with("{$value} IS NULL"))->find($id));
 
-        $repository = new TranslationRepository(new TranslationModel($this->translations));
+        $repository = new TranslationRepository(new TranslationModel($model->db, $this->translations));
         $repository->upsertMany([new Translation([
-            'db_connection'    => 'tests',
             'entity_type'      => 'articles',
             'entity_id'        => (string) $id,
             'locale'           => 'de',
@@ -1495,6 +1589,7 @@ final class ManualTranslationTest extends CIUnitTestCase
 
     public function testLocalizedValueRejectsDifferentConnections(): void
     {
+        $this->useSeparateStorage();
         $this->expectException(InvalidTranslation::class);
         $this->expectExceptionMessage(lang('Translatable.translationFilterConnection'));
         $this->service->localizedValue(new PortalModel(), 'title', 'de');
@@ -1509,7 +1604,6 @@ final class ManualTranslationTest extends CIUnitTestCase
 
     public function testWhereTranslationFiltersPrefixedModelsByStoredValueAndSource(): void
     {
-        $this->useSharedStorage();
         $id            = $this->sourceRecords();
         $otherId       = $this->sourceRecords();
         $otherLocaleId = $this->sourceRecords();
@@ -1532,7 +1626,6 @@ final class ManualTranslationTest extends CIUnitTestCase
 
     public function testLikeTranslationEscapesWildcardsAndPreservesJoinAliasesAndPagination(): void
     {
-        $this->useSharedStorage();
         $id      = $this->sourceRecords();
         $otherId = $this->sourceRecords();
         $model   = new ArticleModel();
@@ -1552,7 +1645,6 @@ final class ManualTranslationTest extends CIUnitTestCase
 
     public function testTranslationFiltersKeepTextualPrimaryKeysDistinct(): void
     {
-        $this->useSharedStorage();
         $model = new SearchKeyModel();
 
         foreach (['42', '00042', '42 ', 'Ž', 'ž'] as $id) {
@@ -1567,7 +1659,6 @@ final class ManualTranslationTest extends CIUnitTestCase
 
     public function testTranslationFiltersKeepAdjacentBigintKeysDistinct(): void
     {
-        $this->useSharedStorage();
         $db    = Database::connect('tests');
         $model = new ArticleModel();
         $key   = '-9007199254740993';
@@ -1584,6 +1675,7 @@ final class ManualTranslationTest extends CIUnitTestCase
 
     public function testTranslationFiltersRejectDifferentGroupsBeforeQuerying(): void
     {
+        $this->useSeparateStorage();
         $model    = new ArticleModel();
         $queries  = 0;
         $listener = static function () use (&$queries): void {
@@ -1610,8 +1702,7 @@ final class ManualTranslationTest extends CIUnitTestCase
     public function testPutBatchReadsWritesAndReloadsInBoundedChunks(): void
     {
         $this->translations->batchSize = 25;
-        $this->useSharedStorage();
-        $model = new ArticleModel();
+        $model                         = new ArticleModel();
 
         foreach ([1 => 1, 25 => 1, 51 => 3] as $count => $chunks) {
             $ids     = $this->datasetRows($count);
@@ -1621,8 +1712,8 @@ final class ManualTranslationTest extends CIUnitTestCase
             $onQuery = static function (Query $query) use (&$queries): void {
                 $sql = $query->getQuery();
                 if (str_starts_with($sql, 'SELECT') && str_contains($sql, 'articles')) {
-                    $queries[str_contains($sql, 'shared_translations') ? 'reload' : 'source']++;
-                } elseif (str_starts_with($sql, 'INSERT') && str_contains($sql, 'shared_translations')) {
+                    $queries[str_contains($sql, 'stored_translations') ? 'reload' : 'source']++;
+                } elseif (str_starts_with($sql, 'INSERT') && str_contains($sql, 'stored_translations')) {
                     $queries['write']++;
                 }
             };
@@ -1650,7 +1741,6 @@ final class ManualTranslationTest extends CIUnitTestCase
 
     public function testPutBatchChecksGuardsAndPreservesOmittedFields(): void
     {
-        $this->useSharedStorage();
         $model   = new ArticleModel();
         [$a, $b] = $this->datasetRows(2);
         $model->update($b, ['language' => 'de']);
@@ -1702,14 +1792,11 @@ final class ManualTranslationTest extends CIUnitTestCase
 
     public function testPutBatchRejectsAConcurrentEditAfterItsSourceRead(): void
     {
-        $this->useSharedStorage();
-        $model         = new ArticleModel();
-        $id            = $this->sourceRecords();
-        $reference     = $this->service->reference($model, $id);
-        $before        = $this->service->put($reference, 'en', 'title', 'Before');
-        $peer          = clone $this->translations;
-        $peer->DBGroup = 'portal';
-        $other         = new TranslationRepository(new TranslationModel($peer));
+        $model     = new ArticleModel();
+        $id        = $this->sourceRecords();
+        $reference = $this->service->reference($model, $id);
+        $before    = $this->service->put($reference, 'en', 'title', 'Before');
+        $other     = new TranslationRepository(new TranslationModel(Database::connect('portal'), $this->translations));
         $this->assertNotSame($model->db, Database::connect('portal'));
         $changed = false;
         $writer  = static function (Query $query) use (&$changed, $other, $before): void {
@@ -1739,12 +1826,11 @@ final class ManualTranslationTest extends CIUnitTestCase
     public function testPutBatchRollsBackEarlierChunksAndJoinsCallerTransactions(): void
     {
         $this->translations->batchSize = 1;
-        $this->useSharedStorage();
-        $model   = new ArticleModel();
-        [$a, $b] = $this->datasetRows(2);
-        $values  = [$a => ['title' => 'New'], $b => ['title' => 'Other']];
-        $first   = $this->service->reference($model, $a);
-        $noEvent = function (): never {
+        $model                         = new ArticleModel();
+        [$a, $b]                       = $this->datasetRows(2);
+        $values                        = [$a => ['title' => 'New'], $b => ['title' => 'Other']];
+        $first                         = $this->service->reference($model, $a);
+        $noEvent                       = function (): never {
             $this->fail('A failed or uncommitted batch must stay silent.');
         };
         Events::on(TranslationSaved::name(), $noEvent);
@@ -1784,7 +1870,6 @@ final class ManualTranslationTest extends CIUnitTestCase
 
     public function testPutBatchRejectsUnscopedInvalidOrDuplicateRecords(): void
     {
-        $this->useSharedStorage();
         $model   = new ScopedPortalModel();
         [$a, $b] = $this->datasetRows(2);
         $model->update($a, ['language' => 'en']);
@@ -1807,12 +1892,11 @@ final class ManualTranslationTest extends CIUnitTestCase
 
     public function testPutBatchWritesRowsInIdentityOrder(): void
     {
-        $this->useSharedStorage();
         $model   = new ArticleModel();
         [$a, $b] = $this->datasetRows(2);
         $writes  = [];
         $onQuery = static function (Query $query) use (&$writes): void {
-            if (str_starts_with($query->getQuery(), 'INSERT') && str_contains($query->getQuery(), 'shared_translations')) {
+            if (str_starts_with($query->getQuery(), 'INSERT') && str_contains($query->getQuery(), 'stored_translations')) {
                 $writes[] = $query->getQuery();
             }
         };
@@ -1836,6 +1920,7 @@ final class ManualTranslationTest extends CIUnitTestCase
 
     public function testPutBatchRejectsSeparateStorage(): void
     {
+        $this->useSeparateStorage();
         $this->expectException(InvalidTranslation::class);
         $this->service->putBatch(new ArticleModel(), 'de', [1 => ['title' => 'Titel']]);
     }
@@ -1843,8 +1928,7 @@ final class ManualTranslationTest extends CIUnitTestCase
     public function testDeleteBatchRemovesOnlyTheSelectedPairsInBoundedChunks(): void
     {
         $this->translations->batchSize = 25;
-        $this->useSharedStorage();
-        $model = new ArticleModel();
+        $model                         = new ArticleModel();
 
         foreach ([1 => 1, 25 => 1, 51 => 3] as $count => $chunks) {
             $ids = $this->datasetRows($count);
@@ -1860,7 +1944,7 @@ final class ManualTranslationTest extends CIUnitTestCase
             $events  = [];
             $onQuery = static function (Query $query) use (&$queries): void {
                 $sql = $query->getQuery();
-                if (str_contains($sql, 'shared_translations')) {
+                if (str_contains($sql, 'stored_translations')) {
                     if (str_starts_with($sql, 'SELECT')) {
                         $queries['read']++;
                     } elseif (str_starts_with($sql, 'UPDATE')) {
@@ -1900,7 +1984,6 @@ final class ManualTranslationTest extends CIUnitTestCase
 
     public function testDeleteBatchSkipsAbsentPairsAndKeepsOtherRecords(): void
     {
-        $this->useSharedStorage();
         $model   = new ArticleModel();
         [$a, $b] = $this->datasetRows(2);
         $this->service->putBatch($model, 'en', [$a => ['title' => 'A title', 'body' => 'A body'], $b => ['title' => 'B title', 'body' => 'B body']]);
@@ -1938,12 +2021,11 @@ final class ManualTranslationTest extends CIUnitTestCase
     public function testDeleteBatchChecksVersionsAndRollsBackEarlierChunks(): void
     {
         $this->translations->batchSize = 1;
-        $this->useSharedStorage();
-        $model   = new ArticleModel();
-        [$a, $b] = $this->datasetRows(2);
-        $saved   = $this->service->putBatch($model, 'en', [$a => ['title' => 'A title', 'body' => 'A body'], $b => ['title' => 'B title']]);
-        $first   = $this->service->reference($model, $a);
-        $noEvent = function (): never {
+        $model                         = new ArticleModel();
+        [$a, $b]                       = $this->datasetRows(2);
+        $saved                         = $this->service->putBatch($model, 'en', [$a => ['title' => 'A title', 'body' => 'A body'], $b => ['title' => 'B title']]);
+        $first                         = $this->service->reference($model, $a);
+        $noEvent                       = function (): never {
             $this->fail('A failed or uncommitted batch deletion must stay silent.');
         };
         Events::on(TranslationDeleted::name(), $noEvent);
@@ -1988,12 +2070,9 @@ final class ManualTranslationTest extends CIUnitTestCase
 
     public function testDeleteBatchNeverRemovesAChangeMadeAfterItsRead(): void
     {
-        $this->useSharedStorage();
-        $model         = new ArticleModel();
-        $peer          = clone $this->translations;
-        $peer->DBGroup = 'portal';
-        $other         = new TranslationRepository(new TranslationModel($peer));
-        $edit          = static function (EntityReference $reference) use ($other): void {
+        $model = new ArticleModel();
+        $other = new TranslationRepository(new TranslationModel(Database::connect('portal'), $this->translations));
+        $edit  = static function (EntityReference $reference) use ($other): void {
             $current                 = $other->find($reference, 'en', 'title');
             $draft                   = clone $current;
             $draft->translated_value = 'Concurrent';
@@ -2019,7 +2098,7 @@ final class ManualTranslationTest extends CIUnitTestCase
                     $this->service->put($reference, 'en', 'body', 'Body');
                     $changed = false;
                     $writer  = static function (Query $query) use (&$changed, $change, $reference): void {
-                        if (! $changed && str_starts_with($query->getQuery(), 'SELECT') && str_contains($query->getQuery(), 'shared_translations')) {
+                        if (! $changed && str_starts_with($query->getQuery(), 'SELECT') && str_contains($query->getQuery(), 'stored_translations')) {
                             $changed = true;
                             $change($reference);
                         }
@@ -2051,10 +2130,9 @@ final class ManualTranslationTest extends CIUnitTestCase
     public function testBatchIdsAreValidatedBeforeTheFirstChunk(): void
     {
         $this->translations->batchSize = 1;
-        $this->useSharedStorage();
-        $model     = new ArticleModel();
-        $id        = $this->sourceRecords();
-        $reference = $this->service->reference($model, $id);
+        $model                         = new ArticleModel();
+        $id                            = $this->sourceRecords();
+        $reference                     = $this->service->reference($model, $id);
         $this->service->put($reference, 'en', 'title', 'Kept');
         $writes  = 0;
         $onQuery = static function (Query $query) use (&$writes): void {
@@ -2088,7 +2166,6 @@ final class ManualTranslationTest extends CIUnitTestCase
 
     public function testDeleteBatchRejectsInvalidOrDuplicateSelections(): void
     {
-        $this->useSharedStorage();
         $model   = new ArticleModel();
         [$a, $b] = $this->datasetRows(2);
         $version = $this->service->put($this->service->reference($model, $a), 'en', 'title', 'Kept')->version;
@@ -2123,23 +2200,23 @@ final class ManualTranslationTest extends CIUnitTestCase
 
     public function testDeleteBatchRejectsSeparateStorage(): void
     {
+        $this->useSeparateStorage();
         $this->expectExceptionMessage(lang('Translatable.batchDeletionStorage'));
         $this->service->deleteBatch(new ArticleModel(), 'de', [1 => ['title']]);
     }
 
-    private function useSharedStorage(): void
+    /**
+     * A custom resolver that keeps the translations on a connection other than the source's.
+     */
+    private function useSeparateStorage(): void
     {
-        $this->translations->DBGroup = 'tests';
-        $this->translations->table   = 'shared_translations';
-        $migration                   = AppServices::migrations(null, null, false);
-        $this->assertTrue($migration->setNamespace('Maniaba\\Translatable')->latest('tests'));
-        AppServices::resetSingle('translatable');
-        $this->service = service('translatable');
+        $repository    = new TranslationRepository(new TranslationModel(Database::connect('localization'), $this->translations));
+        $this->service = new TranslationService(new FixedRepositoryResolver($repository), $this->translations);
+        AppServices::injectMock('translatable', $this->service);
     }
 
     public function testBatchAndSqlProjectionRespectOptionalNullSources(): void
     {
-        $this->useSharedStorage();
         $model = model(NullableArticleModel::class, false);
         $id    = $this->sourceRecords();
         $model->update($id, ['body' => null]);
@@ -2179,8 +2256,7 @@ final class ManualTranslationTest extends CIUnitTestCase
 
     public function testCopyCurrentTranslationsToIndependentDrafts(): void
     {
-        $this->translations->stalePolicy = 'use_stale';
-        $this->useSharedStorage();
+        $this->translations->stalePolicy  = 'use_stale';
         $model                            = model(PortalModel::class, false);
         $service                          = $this->service;
         [$first, $second, $draft, $other] = $this->datasetRows(4);
@@ -2425,5 +2501,23 @@ final class ManualTranslationTest extends CIUnitTestCase
         }
 
         return $id;
+    }
+}
+
+#[TranslationAttribute(key: 'portal_catalog', fields: ['title', 'body'], sourceLocaleField: 'language', sourceConnection: 'catalog', sourceFactory: [self::class, 'bind'])]
+final class CatalogPortalArticle extends PortalModel
+{
+    public static function bind(): self
+    {
+        return new self(Database::connect('portal'));
+    }
+}
+
+#[TranslationAttribute(key: 'erp_catalog', fields: ['title', 'body'], sourceLocaleField: 'language', sourceConnection: 'catalog', sourceFactory: [self::class, 'bind'])]
+final class CatalogErpArticle extends PortalModel
+{
+    public static function bind(): self
+    {
+        return new self(Database::connect('erp'));
     }
 }

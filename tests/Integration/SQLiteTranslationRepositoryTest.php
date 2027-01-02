@@ -24,6 +24,7 @@ use Maniaba\Translatable\Exceptions\InvalidTranslation;
 use Maniaba\Translatable\Exceptions\StorageFailure;
 use Maniaba\Translatable\Models\TranslationModel;
 use Maniaba\Translatable\Repositories\TranslationRepository;
+use Maniaba\Translatable\Tests\Support\FixedRepositoryResolver;
 use Maniaba\Translatable\Tests\Support\SQLiteSearchKeyModel;
 use Maniaba\Translatable\TranslationService;
 use PHPUnit\Framework\Attributes\RequiresPhpExtension;
@@ -39,9 +40,8 @@ final class SQLiteTranslationRepositoryTest extends CIUnitTestCase
         $this->useSqliteGroups();
 
         $config                = new Translatable();
-        $config->DBGroup       = 'translationSqlite';
         $config->defaultLocale = 'DE';
-        $model                 = new TranslationModel($config);
+        $model                 = new TranslationModel(Database::connect('translationSqlite'), $config);
         $repository            = new TranslationRepository($model);
         $reference             = new EntityReference('source', 'articles', '42');
 
@@ -55,7 +55,6 @@ final class SQLiteTranslationRepositoryTest extends CIUnitTestCase
         $forge = $this->createTranslationTable('translationSqlite', $config->table);
 
         $translation = new Translation([
-            'db_connection'    => 'source',
             'entity_type'      => 'articles',
             'entity_id'        => '42',
             'locale'           => 'de',
@@ -71,7 +70,7 @@ final class SQLiteTranslationRepositoryTest extends CIUnitTestCase
         [$updated]                     = $repository->upsertMany([$translation]);
         $this->assertSame($first->id, $updated->id);
         $this->assertSame('Neuer Titel', $repository->find($reference, 'de', 'title')->translated_value);
-        $this->assertCount(1, $repository->fetchBatch('source', 'articles', ['42'], 'de', ['title'], $reference->primaryKeyType));
+        $this->assertCount(1, $repository->fetchBatch('articles', ['42'], 'de', ['title'], $reference->primaryKeyType));
 
         try {
             $repository->delete($reference, field: 'title');
@@ -92,7 +91,7 @@ final class SQLiteTranslationRepositoryTest extends CIUnitTestCase
             $model->db->table('articles')->insert(['external_id' => $id, 'title' => 'Original']);
         }
 
-        $service = new TranslationService($repository, $config);
+        $service = new TranslationService(new FixedRepositoryResolver($repository), $config);
         Services::injectMock('translatable', $service);
         $source = new SQLiteSearchKeyModel();
 
@@ -109,13 +108,13 @@ final class SQLiteTranslationRepositoryTest extends CIUnitTestCase
 
         $customRepository = $this->createMock(TranslationRepositoryInterface::class);
         $customRepository->expects($this->once())->method('upsertMany')->willReturnCallback(static fn (array $rows): array => $rows);
-        $customService = new TranslationService($customRepository, $config);
+        $customService = new TranslationService(new FixedRepositoryResolver($customRepository), $config);
         $prepared      = $customService->put($customService->reference($source, '00042'), 'fr', 'title', 'Titel');
         $this->assertSame('00042', $prepared->entity_id);
         $this->assertNull($prepared->toRawArray()['entity_id']);
         $this->assertSame('00042', $prepared->toRawArray()['entity_id_string']);
         $customRepository->expects($this->once())->method('fetchBatch')
-            ->with('translationSqlite', 'articles', ['00042'], 'fr', ['title'], PrimaryKeyTypeEnum::String)
+            ->with('articles', ['00042'], 'fr', ['title'], PrimaryKeyTypeEnum::String)
             ->willReturn([$prepared]);
         $dataset = $customService->dataset($source, [['external_id' => '00042', 'title' => 'Original']]);
         $this->assertSame('Titel', $dataset->localized('fr')[0]['title']);
@@ -123,7 +122,7 @@ final class SQLiteTranslationRepositoryTest extends CIUnitTestCase
         $filterRepository = $this->createMock(TranslationFilterRepositoryInterface::class);
         $filterRepository->expects($this->once())->method('matchingTranslation')->with(
             $this->callback(static fn (TranslationFilterSource $binding): bool => $binding->database === $source->db
-                && $binding->dbConnection === 'translationSqlite' && $binding->entityType === 'articles'
+                && $binding->entityType === 'articles'
                 && $binding->table === 'articles' && $binding->primaryKey === 'external_id'
                 && $binding->primaryKeyType === PrimaryKeyTypeEnum::String),
             'fr',
@@ -132,7 +131,7 @@ final class SQLiteTranslationRepositoryTest extends CIUnitTestCase
             null,
             true,
         )->willReturn(new RawSql('1 = 0'));
-        Services::injectMock('translatable', new TranslationService($filterRepository, $config));
+        Services::injectMock('translatable', new TranslationService(new FixedRepositoryResolver($filterRepository), $config));
         $this->assertSame([], $source->whereMissingTranslation('title', 'fr')->asArray()->findAll());
         Services::injectMock('translatable', $service);
 
@@ -172,12 +171,11 @@ final class SQLiteTranslationRepositoryTest extends CIUnitTestCase
     public function testBatchDeletionBoundsGuardedPredicatesAtTheDefaultBatchSize(): void
     {
         $this->useSqliteGroups();
-        $config          = new Translatable();
-        $config->DBGroup = 'batchSqlite';
-        $config->table   = 'batch_translations';
+        $config        = new Translatable();
+        $config->table = 'batch_translations';
         $this->assertSame(500, $config->batchSize);
         $this->createTranslationTable('batchSqlite', $config->table);
-        $model      = new TranslationModel($config);
+        $model      = new TranslationModel(Database::connect('batchSqlite'), $config);
         $repository = new TranslationRepository($model);
         $now        = '2027-01-01 00:00:00.000000';
         $rows       = [];
@@ -194,9 +192,9 @@ final class SQLiteTranslationRepositoryTest extends CIUnitTestCase
                 $version             = bin2hex(random_bytes(16));
                 $guards[$id][$field] = $version;
                 $rows[]              = [
-                    'db_connection' => 'source', 'entity_type' => 'articles', 'entity_id' => $id, 'entity_id_string' => null,
-                    'locale'        => 'de', 'field_name' => $field, 'translated_value' => 'Text', 'source_locale' => 'en',
-                    'source_hash'   => str_repeat('a', 64), 'version' => $version, 'created_at' => $now, 'updated_at' => $now,
+                    'entity_type' => 'articles', 'entity_id' => $id, 'entity_id_string' => null,
+                    'locale'      => 'de', 'field_name' => $field, 'translated_value' => 'Text', 'source_locale' => 'en',
+                    'source_hash' => str_repeat('a', 64), 'version' => $version, 'created_at' => $now, 'updated_at' => $now,
                 ];
             }
         }
@@ -248,8 +246,8 @@ final class SQLiteTranslationRepositoryTest extends CIUnitTestCase
 
     private function createTranslationTable(string $group, string $table): Forge
     {
-        $identity = ['db_connection', 'entity_type', 'entity_id', 'locale', 'field_name'];
-        $text     = ['db_connection', 'entity_type', 'locale', 'field_name', 'translated_value', 'source_locale', 'source_hash', 'version', 'created_at', 'updated_at'];
+        $identity = ['entity_type', 'entity_id', 'locale', 'field_name'];
+        $text     = ['entity_type', 'locale', 'field_name', 'translated_value', 'source_locale', 'source_hash', 'version', 'created_at', 'updated_at'];
         $forge    = Database::forge($group);
         $forge->addField([
             'id'               => ['type' => 'INTEGER', 'auto_increment' => true],
@@ -259,7 +257,7 @@ final class SQLiteTranslationRepositoryTest extends CIUnitTestCase
         $forge->addField('CHECK ((entity_id IS NULL) <> (entity_id_string IS NULL))');
         $forge->addPrimaryKey('id');
         $forge->addUniqueKey($identity);
-        $forge->addUniqueKey(['db_connection', 'entity_type', 'entity_id_string', 'locale', 'field_name']);
+        $forge->addUniqueKey(['entity_type', 'entity_id_string', 'locale', 'field_name']);
         $this->assertTrue($forge->createTable($table));
 
         return $forge;

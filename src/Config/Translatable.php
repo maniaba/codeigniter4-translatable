@@ -9,7 +9,6 @@ use Maniaba\Translatable\Enums\StalePolicyEnum;
 
 class Translatable extends BaseConfig
 {
-    public ?string $DBGroup             = null;
     public string $table                = 'translations';
     public ?string $defaultLocale       = null;
     public ?string $defaultSourceLocale = null;
