@@ -6,7 +6,7 @@ Subscribe to translation changes with CI4's native `Events` class. The service s
 | --- | --- | --- |
 | `translation.saved` | `TranslationSaved` | A translation write stores at least one field. Covers service writes, `saveLocalized()` in a target locale, and `withTranslations()`. |
 | `translation.deleted` | `TranslationDeleted` | A service or model delete actually removes translation rows. |
-| `translation.requested` | `TranslationsRequested` | A read during the request or command missed the current translation. Sent once at its end. See [Requested translations](#requested-translations). Since 3.0.0. |
+| `translation.requested` | `TranslationsRequested` | A read during the request or command missed the current translation. Sent once at its end. See [Requested translations](#requested-translations). Since 2.1.0. |
 
 ## Register listeners
 

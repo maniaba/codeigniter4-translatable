@@ -12,7 +12,7 @@
 | `batchSize` | `500` | Maximum number of source identities per translation query. |
 | `stalePolicy` | `fallback` | Use `StalePolicyEnum::UseStale->value` in PHP or `use_stale` in `.env` to display stored translations from previous source versions. |
 | `maxValueBytes` | `1048576` | Maximum translated UTF-8 bytes per field. |
-| `requestedTranslationsLimit` | `1000` | Number of [requested translations](events.md#requested-translations) collected before `translation.requested` is sent early. Since 3.0.0. |
+| `requestedTranslationsLimit` | `1000` | Number of [requested translations](events.md#requested-translations) collected before `translation.requested` is sent early. Since 2.1.0. |
 
 See [Configuration](configuration.md) for application overrides and CI4 discovery.
 
@@ -72,7 +72,7 @@ Obtain `Maniaba\Translatable\TranslationService` with `service('translatable')`.
 | `localizedValue($model, $field, $locale = null, $tableAlias = null, $convertOriginal = false)` | CI4 `RawSql` for the [displayed text](usage.md#query-the-displayed-value) on a supported driver. `convertOriginal` converts or collates the original like the translation column. `convertOriginal` since 2.0.0. |
 | `datasetFrom($selections)` | Deferred dataset for a list of `['model' => $model, 'rows' => $rows]` selections in output order. |
 | `attach($model, $entities)` | Deferred dataset bound to the supplied eligible CI4 entities. |
-| `flushRequestedTranslations()` | Send the [requested translations](events.md#requested-translations) collected so far in one `translation.requested` event. Returns the number of entries sent. Since 3.0.0. |
+| `flushRequestedTranslations()` | Send the [requested translations](events.md#requested-translations) collected so far in one `translation.requested` event. Returns the number of entries sent. Since 2.1.0. |
 
 ## Model trait
 
