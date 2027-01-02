@@ -274,7 +274,8 @@ final class CrossDriverTranslationTest extends CIUnitTestCase
 
         $keys  = $this->packageKeys($db, $config->table);
         $limit = TranslationSchema::NAME_LIMITS[$driver] ?? PHP_INT_MAX;
-        $this->assertCount(4, array_unique($keys));
+        // Oracle adds the index of its unique constraint over both ID columns.
+        $this->assertCount($driver === 'OCI8' ? 5 : 4, array_unique($keys));
         $this->assertSame([], array_filter($keys, static fn (string $key): bool => strlen($key) > $limit), implode(', ', $keys));
 
         $reference = $service->reference($model, 1);
