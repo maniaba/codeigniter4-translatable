@@ -98,6 +98,7 @@ Import `TranslationDataset` and `TranslationCoverage` from `Maniaba\Translatable
 | Dataset method | Return and behavior |
 | --- | --- |
 | `getTranslation($reference, $field, $locale = null)` | Exact usable translation or `null` for a member of the dataset. |
+| `stored($reference, $field, $locale = null)` | The stored `Translation` for the exact locale, current or stale, or `null`. No fallback and no requested-translation report. Reads the dataset's batch. See [Read the stored row before a write](reading.md#read-the-stored-row-before-a-write). Since 3.1.0. |
 | `coverage($reference, $field, $locale = null)` | Exact translation status and display locale. Available on trait entities as `translationCoverage($field, $locale = null)`. |
 | `localized($locale = null)` | Localized projection of the result supplied to `dataset()` or `datasetFrom()`. |
 | `preload($locale = null)` | Loads the requested locale if necessary. |

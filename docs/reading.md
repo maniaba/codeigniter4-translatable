@@ -42,6 +42,26 @@ $coverage->displayLocale; // e.g. de when German supplies the fallback
 
 The status describes the exact requested locale. With `use_stale`, a stale translation can still supply the display locale. An intentionally empty current translation counts as current. When the lookup falls back to the original, `displayLocale` is the source language. Use `$dataset->coverage($reference, 'title', 'de-CH')` for an explicit dataset. Coverage shares the same lazy batches as localized reads.
 
+### Read the stored row before a write
+
+A write flow needs the row that is actually stored, including a stale one: to remove a field an editor cleared, or to pass its `version` as a guard. `stored()` returns that `Translation` from the dataset's batch, with no per-record query. It is available since 3.1.0.
+
+```php
+$dataset = $translations->dataset($model, $rows);
+
+foreach ($rows as $id => $row) {
+    $reference = $translations->reference($model, $id);
+    $stored    = $dataset->stored($reference, 'title', 'de');
+
+    if ($stored !== null) {
+        $expectedVersions[$id]['title'] = $stored->version;
+        $isStale = $stored->source_hash !== TranslationService::sourceHash('bs', $row['title']);
+    }
+}
+```
+
+`stored()` reads only the exact locale, so a `de-CH` read does not return a `de` row. It returns `null` for the source locale and for a field without a row. It ignores the source hash and the stale policy, so compare `source_hash` with `TranslationService::sourceHash()` or use `coverage()` to tell a stale row from a current one. Unlike `getTranslation()` and `localized()`, it records no [requested translation](events.md#requested-translations), so preparing a write does not dispatch `translation.requested` for the fields being saved. Member, field and projection checks match the other dataset reads.
+
 ## Localize an entity page
 
 A normal CI4 find or paginated query attaches one dataset to the selected entities when the model uses the [model trait](usage.md#model-and-entity-integration).
