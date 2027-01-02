@@ -15,7 +15,7 @@ final readonly class RequestedTranslation
     /**
      * @param TranslationStatusEnum $status        Missing or Stale for the requested locale.
      * @param string                $sourceHash    Fingerprint of the original seen by the read.
-     * @param string|null           $storedVersion Version of the stale row, or null when the translation is missing.
+     * @param string|null           $storedVersion Version of the stale row, always set for Stale, or null when the translation is missing.
      */
     public function __construct(
         public EntityReference $reference,

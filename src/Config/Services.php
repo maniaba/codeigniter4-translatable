@@ -27,7 +27,13 @@ class Services extends BaseService
     public static function translatableRequests(bool $getShared = true): RequestedTranslationCollector
     {
         if ($getShared) {
-            return static::getSharedInstance('translatableRequests');
+            $shared = static::getSharedInstance('translatableRequests');
+            if ($shared instanceof RequestedTranslationCollector) {
+                return $shared;
+            }
+
+            // Without service discovery Config\Services cannot reach this factory, so share the instance here.
+            return static::$instances['translatablerequests'] = static::translatableRequests(false);
         }
 
         /** @var Translatable $config */

@@ -54,9 +54,11 @@ A read records a field when it displays a value for a target locale whose own tr
 - `coverage()` and `translationCoverage()`, so an editor overview of many locales does not count as a request;
 - a read in the record's source locale;
 - an original that is `null` or an empty string;
+- a stale row whose `version` is not the 32-character hexadecimal token the guarded write expects. A custom store that returns stale rows without that token leaves those fields to editors, because a write without the version guard could overwrite a later manual edit;
+- a read inside a `translation.requested` listener, so a listener that checks a field again is not dispatched recursively;
 - SQL from `localizedValue()` and `translationExists()`, because the database resolves those values.
 
-Each field and locale is reported once per collection. A repeated read keeps the newest state. The package registers listeners for CI4's `post_system` and `post_command` events that send the collected entries in one `TranslationsRequested` event. `post_system` runs before CI4 sends the response, so keep the listener short: store the entries or push a queue job, and translate in the job.
+Each field and locale is reported once per collection. A repeated read keeps the newest state, and a later display read that finds the current translation, for example after `refresh()`, withdraws the pending entry. The package registers listeners for CI4's `post_system` and `post_command` events that send the collected entries in one `TranslationsRequested` event. `post_system` runs before CI4 sends the response, so keep the listener short: store the entries or push a queue job, and translate in the job.
 
 ```php
 use CodeIgniter\Events\Events;
@@ -78,15 +80,19 @@ Each entry is a `Maniaba\Translatable\Reading\RequestedTranslation`:
 | `status` | `TranslationStatusEnum::Missing` or `TranslationStatusEnum::Stale`. |
 | `sourceLocale` | Language of the original that was read. |
 | `sourceHash` | [Fingerprint](reference.md#values-and-freshness) of that original. |
-| `storedVersion` | `version` of the stale row, or `null` for a missing translation. |
+| `storedVersion` | `version` of the stale row, always set for `Stale`, or `null` for a missing translation. |
 
 The payload carries no original or translated text. A job reloads the current original, translates it, and writes with the reported guards: `put($reference, $locale, $field, $value, $sourceHash, $storedVersion)` for a stale row, or `putIfMissing($reference, $locale, $field, $value, $sourceHash)` for a missing one. A `putBatch()` call takes the same values in `expectedSourceHashes` and `expectedVersions`. If an editor or another job wrote the field first, or the original changed after the read, the write raises `TranslationVersionConflict` or `SourceRevisionConflict`, or `putIfMissing()` returns `null`. The manual value is preserved. Deduplicate entries across requests in the application, for example with a cache key or a unique key in its own demand table.
 
-A long-running process has no `post_system` event and reaches `post_command` only when the command exits. A queue worker should call `service('translatable')->flushRequestedTranslations()` at the end of each job. When the collection reaches `requestedTranslationsLimit` entries (1000 by default), it is sent immediately and collection starts again. The entries are cleared before listeners run, so a listener exception does not resend them.
+A long-running process has no `post_system` event and reaches `post_command` only when the command exits. A queue worker should call `service('translatable')->flushRequestedTranslations()` at the end of each job. When the collection reaches `requestedTranslationsLimit` entries (1000 by default), it is sent immediately and collection starts again. The entries are cleared before listeners run, so a listener exception does not resend them, and collection resumes after it.
 
-The package's `Config/Events.php` registers the end-of-request flush through CI4 event discovery. If the application disables discovery for events or for this package, add the same listener to `app/Config/Events.php`:
+`service('translatable')` shares one collector, the `translatableRequests` service, with the package's service factory. A `TranslationService` constructed directly without a collector uses its own, limited by the `requestedTranslationsLimit` of the config passed to it. The end-of-request flush sends the entries of every collector that holds any, without resolving a service, so it also works when CI4 service discovery is disabled.
+
+The package's `Config/Events.php` registers that flush through CI4 event discovery. If the application disables discovery for events or for this package, add the same listeners to `app/Config/Events.php`:
 
 ```php
-Events::on('post_system', static fn () => service('translatableRequests')->flush());
-Events::on('post_command', static fn () => service('translatableRequests')->flush());
+use Maniaba\Translatable\Reading\RequestedTranslationCollector;
+
+Events::on('post_system', [RequestedTranslationCollector::class, 'flushAll']);
+Events::on('post_command', [RequestedTranslationCollector::class, 'flushAll']);
 ```
